@@ -1264,6 +1264,254 @@ class TestVariantDesigner(unittest.TestCase):
         self.assertAlmostEqual(r0["efficiency"], 0.72, places=4)
         self.assertAlmostEqual(r0["efficiency_pct"], 72.0, places=2)
 
+    def test_20_resolve_effective_chassis_key_air_roles_and_tank_passthrough(self):
+        # 构造含飞机/坦克基础底盘与典型主武器模块的离线规则库
+        mini_db = {
+            "chassis": {
+                "small_plane_airframe_1": {
+                    "key": "small_plane_airframe_1",
+                    "archetype": "small_plane_airframe",
+                    "type": "fighter",
+                    "type_override": "fixed_main_weapon_slot",
+                    "allowed_types": ["fighter", "interceptor", "cas", "naval_bomber", "suicide"],
+                },
+                "cv_small_plane_airframe_1": {
+                    "key": "cv_small_plane_airframe_1",
+                    "archetype": "cv_small_plane_airframe",
+                    "type": "fighter",
+                    "type_override": "fixed_main_weapon_slot",
+                    "allowed_types": ["fighter", "interceptor", "cas", "naval_bomber", "suicide"],
+                },
+                "medium_plane_airframe_1": {
+                    "key": "medium_plane_airframe_1",
+                    "archetype": "medium_plane_airframe",
+                    "type": "tactical_bomber",
+                    "type_override": "fixed_main_weapon_slot",
+                    "allowed_types": ["tactical_bomber", "heavy_fighter", "scout_plane"],
+                },
+                "large_plane_airframe_1": {
+                    "key": "large_plane_airframe_1",
+                    "archetype": "large_plane_airframe",
+                    "type": "strategic_bomber",
+                    "type_override": "fixed_main_weapon_slot",
+                    "allowed_types": ["strategic_bomber", "maritime_patrol_plane"],
+                },
+                "medium_tank_chassis_1": {
+                    "key": "medium_tank_chassis_1",
+                    "archetype": "medium_tank_chassis",
+                    "type": "armor",
+                },
+            },
+            "modules": {
+                "bomb_locks": {"category": "cas_weapon", "add_equipment_type": ["cas"]},
+                "small_bomb_bay": {"category": "cas_weapon", "add_equipment_type": ["cas", "tactical_bomber"]},
+                "torpedo_mounting": {"category": "nav_bomber_weapon", "add_equipment_type": ["naval_bomber", "maritime_patrol_plane"]},
+                "aircraft_cannon_1_2x": {"category": "fighter_weapon", "add_equipment_type": ["fighter", "heavy_fighter"]},
+                "recon_camera": {"category": "recon_camera", "add_equipment_type": ["scout_plane"]},
+                "fixed_explosive_charge": {"category": "kamikaze_bomber_weapon", "add_equipment_type": ["suicide"]},
+                "large_bomb_bay": {"category": "strat_weapon", "add_equipment_type": ["strategic_bomber"]},
+                "medium_bomb_bay": {"category": "tac_weapon", "add_equipment_type": ["cas", "tactical_bomber"]},
+            },
+        }
+        cases = [
+            ("small_plane_airframe_1", {"fixed_main_weapon_slot": "bomb_locks"}, ("small_plane_cas_airframe_1", "cas")),
+            ("small_plane_airframe_1", {"fixed_main_weapon_slot": "small_bomb_bay"}, ("small_plane_cas_airframe_1", "cas")),
+            ("small_plane_airframe_1", {"fixed_main_weapon_slot": "torpedo_mounting"}, ("small_plane_naval_bomber_airframe_1", "naval_bomber")),
+            ("small_plane_airframe_1", {"fixed_main_weapon_slot": "aircraft_cannon_1_2x"}, ("small_plane_airframe_1", "fighter")),
+            ("small_plane_airframe_1", {"fixed_main_weapon_slot": "fixed_explosive_charge"}, ("small_plane_suicide_airframe_1", "suicide")),
+            ("cv_small_plane_airframe_1", {"fixed_main_weapon_slot": "bomb_locks"}, ("cv_small_plane_cas_airframe_1", "cas")),
+            ("cv_small_plane_airframe_1", {"fixed_main_weapon_slot": "torpedo_mounting"}, ("cv_small_plane_naval_bomber_airframe_1", "naval_bomber")),
+            ("medium_plane_airframe_1", {"fixed_main_weapon_slot": "medium_bomb_bay"}, ("medium_plane_airframe_1", "tactical_bomber")),
+            ("medium_plane_airframe_1", {"fixed_main_weapon_slot": "aircraft_cannon_1_2x"}, ("medium_plane_fighter_airframe_1", "heavy_fighter")),
+            ("medium_plane_airframe_1", {"fixed_main_weapon_slot": "recon_camera"}, ("medium_plane_scout_plane_airframe_1", "scout_plane")),
+            ("large_plane_airframe_1", {"fixed_main_weapon_slot": "large_bomb_bay"}, ("large_plane_airframe_1", "strategic_bomber")),
+            ("large_plane_airframe_1", {"fixed_main_weapon_slot": "torpedo_mounting"}, ("large_plane_maritime_patrol_plane_airframe_1", "maritime_patrol_plane")),
+            ("medium_tank_chassis_1", {"main_armament_slot": "tank_medium_howitzer"}, ("medium_tank_chassis_1", "armor")),
+            ("medium_tank_artillery_chassis_1", {"main_armament_slot": "tank_medium_howitzer"}, ("medium_tank_artillery_chassis_1", "armor")),
+        ]
+        for ck, mods, expected in cases:
+            self.assertEqual(DM.resolve_effective_chassis_key(ck, mods, db=mini_db), expected)
+
+    def test_21_design_equipment_uses_derived_air_eq_type_and_guards_mismatch(self):
+        import win_pipeline as WP
+        from types import SimpleNamespace
+
+        # 复现 1938.09.07 CTD 根因：以 small_plane_airframe_1 为请求底盘、主武器 bomb_locks 设计 Ju 87 C-1，
+        # 必须自动切换到派生 CEquipmentType small_plane_cas_airframe_1，绝不把 bomb_locks 写入 small_plane_airframe_1！
+        db_air = {
+            "chassis": {
+                "small_plane_airframe_1": {
+                    "key": "small_plane_airframe_1",
+                    "archetype": "small_plane_airframe",
+                    "type": "fighter",
+                    "type_override": "fixed_main_weapon_slot",
+                    "allowed_types": ["fighter", "interceptor", "cas", "naval_bomber", "suicide"],
+                    "domain": "air",
+                    "xp_branch": "air",
+                    "module_slots": {
+                        "fixed_main_weapon_slot": {"required": True, "allowed_module_categories": ["fighter_weapon", "cas_weapon", "nav_bomber_weapon"]},
+                        "engine_type_slot": {"required": True, "allowed_module_categories": ["plane_engine_type"]},
+                    },
+                    "default_modules": {},
+                    "module_count_limits": [],
+                    "upgrades": [],
+                    "base_stats": {"build_cost_ic": 4.0, "reliability": 0.8},
+                    "base_resources": {"aluminium": 2.0},
+                }
+            },
+            "modules": {
+                "bomb_locks": {
+                    "key": "bomb_locks", "category": "cas_weapon", "add_equipment_type": ["cas"],
+                    "xp_cost": 2.0, "add_stats": {"build_cost_ic": 1.0}, "mission_stats": [{"missions": ["cas"], "add_stats": {"weight": 4.0, "air_ground_attack": 6.0}}],
+                    "required_techs": [], "special_project_only": False,
+                },
+                "engine_2_1x": {
+                    "key": "engine_2_1x", "category": "plane_engine_type", "add_equipment_type": [],
+                    "xp_cost": 2.0, "add_stats": {"thrust": 25.0, "weight": 8.0, "build_cost_ic": 10.0}, "mission_stats": [],
+                    "required_techs": [], "special_project_only": False,
+                },
+            },
+            "upgrades": {},
+            "defines": {"add_xp": 5.0, "replace_xp": 6.0, "convert_xp": 3.0, "remove_xp": 1.0},
+        }
+
+        mem = _FakeMem()
+        ps = mem.alloc_raw(0x200)
+        co_ptr = mem.alloc_raw(0x1000)
+        mem.write(co_ptr + O.CO_PRODUCTION_STATUS, struct.pack("<Q", ps))
+
+        # 两个不同 CEquipmentType：基础 fighter 机身 vs 派生 CAS 机身
+        et_fighter = mem.alloc_raw(0x100)
+        et_cas = mem.alloc_raw(0x100)
+        mem.write(et_fighter + O.ET_ID, struct.pack("<i", 201))
+        _write_fake_str(mem, et_fighter + O.ET_NAME, "small_plane_airframe_1")
+        mem.write(et_cas + O.ET_ID, struct.pack("<i", 202))
+        _write_fake_str(mem, et_cas + O.ET_NAME, "small_plane_cas_airframe_1")
+
+        # 国家已有：1 个空白 small_plane_airframe_1、1 个命名 Bf 109 (fighter)、1 个命名旧 Ju 87 (cas, icon=77)
+        v_blank = mem.alloc_raw(0x500)
+        v_fighter = mem.alloc_raw(0x500)
+        v_old_cas = mem.alloc_raw(0x500)
+        for vp, hid, et_id, et_p, nm, ic in (
+            (v_blank, 101, 201, et_fighter, "", 0),
+            (v_fighter, 102, 201, et_fighter, "Bf 109 E-4", 55),
+            (v_old_cas, 103, 202, et_cas, "Ju 87", 77),
+        ):
+            mem.write(vp + OW.VARIANT_HANDLE, struct.pack("<II", 70, hid))
+            mem.write(vp + O.EV_TYPE_ID, struct.pack("<i", et_id))
+            mem.write(vp + OW.VARIANT_EQ_TYPE, struct.pack("<Q", et_p))
+            mem.write(vp + OW.VARIANT_ICON, struct.pack("<i", ic))
+            mem.write(vp + OW.VARIANT_OBSOLETE, bytes([0]))
+            _write_fake_str(mem, vp + OW.VARIANT_NAME, nm)
+
+        _write_fake_pdx_arr(mem, ps + O.PS_VARIANTS_ACTIVE, struct.pack("<QQQ", v_blank, v_fighter, v_old_cas), 3)
+        _write_fake_pdx_arr(mem, ps + O.PS_VARIANTS_ALL, struct.pack("<QQQ", v_blank, v_fighter, v_old_cas), 3)
+
+        fake_cat = {
+            "modules_by_key": {"bomb_locks": {"ptr": 0x9001, "id": 1, "cat_id": 1}, "engine_2_1x": {"ptr": 0x9002, "id": 2, "cat_id": 2}},
+            "modules_by_ptr": {0x9001: "bomb_locks", 0x9002: "engine_2_1x"},
+            "upgrades_by_key": {}, "upgrades_by_ptr": {},
+            "eq_types_by_key": {
+                "small_plane_airframe_1": {"ptr": et_fighter, "id": 201, "key": "small_plane_airframe_1"},
+                "small_plane_cas_airframe_1": {"ptr": et_cas, "id": 202, "key": "small_plane_cas_airframe_1"},
+            },
+            "eq_types_by_id": {
+                201: {"ptr": et_fighter, "id": 201, "key": "small_plane_airframe_1"},
+                202: {"ptr": et_cas, "id": 202, "key": "small_plane_cas_airframe_1"},
+            },
+        }
+        fake_slots = [
+            {"index": 0, "slot_id": 0, "slot_key": "fixed_main_weapon_slot", "allowed_cat_ids": [1]},
+            {"index": 1, "slot_id": 1, "slot_key": "engine_type_slot", "allowed_cat_ids": [2]},
+        ]
+
+        created_lines = []
+
+        class _AirG:
+            p = mem
+
+            def _c(self, tag=None):
+                return SimpleNamespace(ptr=co_ptr, tag="GER", tag_id=1)
+
+            def researched(self, tag=None):
+                return []
+
+            def create_production_line(self, eq_key, **kw):
+                created_lines.append((eq_key, kw))
+                return {"ok": True, "equipment": eq_key}
+
+        built_kwargs = {}
+        obsoleted = []
+
+        def _capture_build(_g, **kw):
+            built_kwargs.update(kw)
+            return mem.alloc_raw(OW.DESIGN_SIZE_CREATE)
+
+        posted_flag = [False]
+
+        def _fake_post(_self, _cmd, **_kw):
+            posted_flag[0] = True
+            nv = mem.alloc_raw(0x500)
+            mem.write(nv + OW.VARIANT_HANDLE, struct.pack("<II", 70, 104))
+            mem.write(nv + O.EV_TYPE_ID, struct.pack("<i", 202))
+            mem.write(nv + OW.VARIANT_EQ_TYPE, struct.pack("<Q", built_kwargs["eq_type_ptr"]))
+            mem.write(nv + OW.VARIANT_OBSOLETE, bytes([0]))
+            _write_fake_str(mem, nv + OW.VARIANT_NAME, "Ju 87 C-1")
+            _write_fake_pdx_arr(mem, ps + O.PS_VARIANTS_ACTIVE, struct.pack("<QQQQ", v_blank, v_fighter, v_old_cas, nv), 4)
+            _write_fake_pdx_arr(mem, ps + O.PS_VARIANTS_ALL, struct.pack("<QQQQ", v_blank, v_fighter, v_old_cas, nv), 4)
+            return {"posted": 1, "drained": True}
+
+        with mock.patch.object(VW, "load_live_equipment_catalog", return_value=fake_cat), \
+             mock.patch.object(VW, "read_country_xp", side_effect=lambda *_a, **_k: {"army": 0.0, "navy": 0.0, "air": 46.0 if posted_flag[0] else 50.0}), \
+             mock.patch.object(VW, "read_eq_type_slots", return_value=fake_slots), \
+             mock.patch.object(VW, "build_create_variant_cmd", side_effect=_capture_build), \
+             mock.patch.object(WP.WinCommandPipeline, "attach_fake_vtable", return_value=0), \
+             mock.patch.object(WP.WinCommandPipeline, "can_exec", return_value=True), \
+             mock.patch.object(WP.WinCommandPipeline, "post_drained", _fake_post), \
+             mock.patch.object(VW, "set_variant_obsolete", side_effect=lambda _g, h, **_k: (obsoleted.append(h), {"ok": True})[1]):
+            res = VW.design_equipment(
+                _AirG(),
+                chassis="small_plane_airframe_1",
+                name="Ju 87 C-1",
+                modules={"fixed_main_weapon_slot": "bomb_locks", "engine_type_slot": "engine_2_1x"},
+                mark_old_obsolete=True,
+                auto_produce=True,
+                dry_run=False,
+                tag="GER",
+                db=db_air,
+            )
+
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["chassis"], "small_plane_cas_airframe_1")
+        self.assertEqual(res["effective_chassis"], "small_plane_cas_airframe_1")
+        self.assertEqual(res["requested_chassis"], "small_plane_airframe_1")
+        self.assertEqual(res["role_type"], "cas")
+        # 核心红线：命令中必须写入派生 CAS 的 CEquipmentType*，且不能传错配的 fighter 父句柄！
+        self.assertEqual(built_kwargs["eq_type_ptr"], et_cas)
+        self.assertIsNone(built_kwargs["parent_packed_handle"])
+        self.assertEqual(built_kwargs["icon"], 77)
+        # 仅淘汰旧 CAS [70, 103]，绝不误伤战斗机 Bf 109 [70, 102]！
+        self.assertEqual(obsoleted, [[70, 103]])
+        self.assertEqual(created_lines[0][0], "small_plane_cas_airframe_1")
+
+        # 反向硬门禁：活内存缺失派生 CEquipmentType 时，dry_run=False 必须拒绝，绝不回落错配基础机身！
+        missing_cat = dict(fake_cat, eq_types_by_key={"small_plane_airframe_1": fake_cat["eq_types_by_key"]["small_plane_airframe_1"]})
+        _write_fake_pdx_arr(mem, ps + O.PS_VARIANTS_ALL, struct.pack("<QQ", v_blank, v_fighter), 2)
+        with mock.patch.object(VW, "load_live_equipment_catalog", return_value=missing_cat), \
+             mock.patch.object(VW, "read_country_xp", return_value={"army": 0.0, "navy": 0.0, "air": 50.0}), \
+             mock.patch.object(VW, "read_eq_type_slots", return_value=fake_slots):
+            res_block = VW.design_equipment(
+                _AirG(),
+                chassis="small_plane_airframe_1",
+                name="Ju 87 Guard",
+                modules={"fixed_main_weapon_slot": "bomb_locks", "engine_type_slot": "engine_2_1x"},
+                dry_run=False,
+                tag="GER",
+                db=db_air,
+            )
+        self.assertFalse(res_block["ok"])
+        self.assertEqual(res_block["blocked_by"], "derived_eq_type_unresolved")
+
 
 if __name__ == "__main__":
     unittest.main()

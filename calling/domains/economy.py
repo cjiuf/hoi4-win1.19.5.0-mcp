@@ -441,15 +441,33 @@ class EconomyMixin:
         raw_dock = int(getattr(c, "naval_dockyards", 0) or 0)
         raw_civ = int(getattr(c, "civilian_factories", 0) or 0)
 
-        # Windows 1.19.5.0 权威引擎口径（0xede8c0 / 0xeda420）
+        # Windows 1.19.5.0 权威引擎口径（0xede8c0 / 0xeda420 / 0xeda630）
         if sys.platform == "win32" and prod:
             try:
-                mil_tot = int(p.i64(prod + 0x2D0) // 100000)
+                mil_tot = int(p.i64(prod + getattr(O, "PS_MIL_TOTAL_FIXED", 0x2D0)) // 100000)
                 mil_res = max(0, int(p.i32(prod + 0x308)))
                 mil_used_eng = max(0, int(p.i32(prod + 0x2F0)))
-                dock_tot = int(p.i64(prod + 0x330) // 100000)
+                dock_tot = int(p.i64(prod + getattr(O, "PS_DOCK_TOTAL_FIXED", 0x330)) // 100000)
                 dock_res = max(0, int(p.i32(prod + 0x368)))
                 dock_used_eng = max(0, int(p.i32(prod + 0x350)))
+                civ_tot = raw_civ
+                civ_trade = 0
+                civ_with_trade = raw_civ
+                try:
+                    _ct = int(p.i64(prod + getattr(O, "PS_CIV_TOTAL_FIXED", 0x390)) // 100000)
+                    if 0 <= _ct <= 5000 and (_ct > 0 or raw_civ == 0):
+                        civ_with_trade = _ct
+                        try:
+                            _tr = int(p.i32(prod + getattr(O, "PS_CIV_TRADE_EXPORT", 0x3E0)))
+                            if 0 <= _tr <= _ct:
+                                civ_trade = _tr
+                        except Exception:
+                            civ_trade = 0
+                        civ_tot = max(0, _ct - civ_trade)
+                except Exception:
+                    civ_tot = raw_civ
+                    civ_trade = 0
+                    civ_with_trade = raw_civ
 
                 # CGameState + 0x698 (CStrategicNavyManager) -> +0x08[tag_idx] -> +0x1A4 修理占用船坞
                 # 2026-11-23 (复测 8 B-12 根因修复): self._tag2idx 是 list 而非 dict！
@@ -487,8 +505,13 @@ class EconomyMixin:
                     dock_idle = max(0, dock_avail - dock_used_eng)
                     return {
                         "source": "engine_production_status",
-                        "civilian_factories": raw_civ,
+                        "civilian_factories": civ_tot,
+                        "civilian_total_effective": civ_tot,
+                        "civilian_from_trade": civ_trade,
+                        "civilian_total_with_trade": civ_with_trade,
+                        "civilian_raw_buildings": raw_civ,
                         "military_raw_buildings": raw_mil,
+                        "military_total_effective": mil_tot,
                         "military_available": mil_avail,
                         "military_used": mil_used_eng,
                         "military_requested": mil_lines_req,
@@ -740,6 +763,17 @@ class EconomyMixin:
                     break
                 step = int(amount) - ref
                 if step == 0:
+                    # 2026-12-07 (P2 批量同批减厂后立即加厂防假 FAIL):
+                    # 若前一条同批减厂命令刚刚释放出空闲军工，而目标线已有灰格请求 (cur_req >= amount > cur_assigned)，
+                    # 直接 break 会不等 UpdateFactories 结算就误报 failed；短轮询等待分配到位即可消除假阴性。
+                    if has_req_field and cur_assigned < int(amount) <= cur_req:
+                        for _w_settle in range(4):
+                            self._settle(0.18)
+                            _re_cur = p.i32(line + ML_FACTORIES)
+                            if _re_cur >= int(amount):
+                                cur_assigned = _re_cur
+                                tray.append(_re_cur)
+                                break
                     break
                 step = max(-max_step, min(max_step, step))
                 self.send_command("AddProductionLineFactories",

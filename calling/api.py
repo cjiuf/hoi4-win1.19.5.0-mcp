@@ -393,15 +393,68 @@ class Country:
 
     @property
     def stability_parts(self) -> dict:
-        """stability split into its three terms, so the total is auditable."""
+        """stability split into its terms, matching CCountry::GetStability (0x740530..0x7411B5).
+
+        2026-12-07 PE 1.19.5.0 完整反汇编实证：
+          1) `CO_STABILITY_BASE (+0x10D0)` fixed(1e5) 基础稳定度；
+          2) `ruling_party_popularity * (0.15 + party_popularity_stability_factor [0x90])`；
+          3) `CO_STABILITY_PROPAGANDA (+0x14C0)` Q15 (/ 32768.0) 宣传/工人条件等临时稳定度；
+          4) `stability_factor [0x8D]`（取自引擎全来源平铺汇总表 `CO_MODIFIER_TOTALS +0x5B8`）；
+          5) `CO_STABILITY_COASTAL_PROT (+0x1600)` fixed(1e5) 沿海核心州制海保护加成。
+        """
         base = self.stability_base
         mods = self._win_modifier_value("stability_factor") if sys.platform == "win32" else 0.0
+        # 2026-12-07 活档实证：CO_MODIFIER_TOTALS (+0x5B8) 中 mid=0x90 (144) 的真实引擎键名为
+        # "stability_popularity_factor"（脚本侧称 party_popularity_stability_factor）；
+        # 优先查 "stability_popularity_factor"，回退 "party_popularity_stability_factor"，
+        # 若均未注册于 modifier_id 表则按 PE 0x740813 实证编号 0x90 直读汇总表。
+        party_mod = 0.0
+        if sys.platform == "win32":
+            party_mod = self._win_modifier_value("stability_popularity_factor")
+            if party_mod == 0.0:
+                party_mod = self._win_modifier_value("party_popularity_stability_factor")
+            if party_mod == 0.0:
+                try:
+                    _id_a = self.game.modifier_id("stability_popularity_factor")
+                    _id_b = self.game.modifier_id("party_popularity_stability_factor")
+                    if _id_a is None and _id_b is None:
+                        party_mod = self._win_modifier_totals().get(0x90, 0) / O.FIXED
+                except Exception:
+                    pass
+        propaganda = 0.0
+        coastal_prot = 0.0
+        if sys.platform == "win32":
+            p = getattr(self.game, "p", None)
+            if p is not None and hasattr(p, "i64"):
+                try:
+                    raw_prop = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_PROPAGANDA", 0x14C0)))
+                    v_prop = raw_prop / 32768.0
+                    if -1.0 <= v_prop <= 1.0:
+                        propaganda = v_prop
+                except Exception:
+                    propaganda = 0.0
+                try:
+                    raw_cp = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_COASTAL_PROT", 0x1600)))
+                    v_cp = raw_cp / O.FIXED
+                    if -1.0 <= v_cp <= 1.0:
+                        coastal_prot = v_cp
+                except Exception:
+                    coastal_prot = 0.0
         pop = self.ruling_party_popularity
-        party = None if pop is None else round(pop * self.STABILITY_PARTY_COEF, 6)
-        total = base + mods + (party or 0.0)
-        return {"base": round(base, 6), "modifiers": round(mods, 6),
-                "party_popularity": pop, "party_term": party,
-                "total": round(total, 6)}
+        eff_coef = self.STABILITY_PARTY_COEF + party_mod
+        party = None if pop is None else round(pop * eff_coef, 6)
+        raw_total = base + mods + (party or 0.0) + propaganda + coastal_prot
+        total = max(0.0, min(1.0, raw_total))
+        return {
+            "base": round(base, 6),
+            "modifiers": round(mods, 6),
+            "party_popularity": pop,
+            "party_factor_mod": round(party_mod, 6),
+            "party_term": party,
+            "propaganda": round(propaganda, 6),
+            "coastal_protection": round(coastal_prot, 6),
+            "total": round(total, 6),
+        }
 
     @property
     def stability_base(self) -> float:
@@ -454,7 +507,7 @@ class Country:
         except Exception:
             tension = None
         term = None if tension is None else tension * self.WAR_SUPPORT_TENSION_IMPACT
-        total = base + mods + (term or 0.0)
+        total = max(0.0, min(1.0, base + mods + (term or 0.0)))
         return {"base": round(base, 6), "modifiers": round(mods, 6),
                 "world_tension": None if tension is None else round(tension, 6),
                 "tension_term": None if term is None else round(term, 6),
@@ -550,6 +603,27 @@ class Country:
     def _win_modifier_totals(self):
         p = self.game.p
         tot = {}
+        # 2026-12-07 PE 0x5A5210 (CModifierCollection::GetModifier) 实证：
+        # CCountry + 0x5B8 (CO_MODIFIER_TOTALS) 为引擎官方维护的全来源平铺有序汇总表
+        # CPdxArray<{i32 mid; 4 pad; i64 val}>（已合并民族精神、法案、核心圈/人物顾问、
+        # 动态修正、科技与占领加成）；旧路径仅遍历 (0x5D0, 0x5E8) 会漏掉动态修正与部分顾问，
+        # 造成 1938 德国稳定度长期偏低 -3.3%~-4%。优先直读 +0x5B8，不可读时回落 (0x5D0, 0x5E8)。
+        try:
+            flat_off = getattr(O, "CO_MODIFIER_TOTALS", 0x5B8)
+            fd = p.u64(self.ptr + flat_off)
+            fn = p.i32(self.ptr + flat_off + 0x0C)
+            if fd and 0 < fn < 4096:
+                fraw = p.try_read(fd, 16 * fn) if hasattr(p, "try_read") else p.read(fd, 16 * fn)
+                if fraw and len(fraw) >= 16:
+                    valid_flat = {}
+                    for i in range(min(fn, len(fraw) // 16)):
+                        mid, val = struct.unpack_from("<i4xq", fraw, i * 16)
+                        if 0 <= mid < self.CM_MAX_ID:
+                            valid_flat[mid] = val
+                    if valid_flat:
+                        return valid_flat
+        except Exception:
+            pass
         for base in self.CM_ARRAYS:
             d = p.u64(self.ptr + base)
             n = p.i32(self.ptr + base + 0x0C)
@@ -694,23 +768,53 @@ class Country:
     def summary(self) -> dict:
         def rnd(v, n=4):
             return round(v, n) if isinstance(v, (int, float)) else None
+        raw_civ = raw_mil = raw_dock = None
+        factory_source = "raw_buildings"
         if sys.platform == "win32":
-            civ, mil, dock = self._win_building_counts()
-            # 2026-11-19 (live): do NOT synthesise stability/war support from the
-            # modifier table.  `_win_modifier_totals()` does not even contain
-            # `stability_factor` (measured: 52 keys, none of them), so the old
-            # `0.5 + modifier` formula silently answered 0.5 / 0.55 while the game
-            # said 0.528 / 0.35.  The real getters are one read each and are cheap.
+            raw_civ, raw_mil, raw_dock = self._win_building_counts()
+            civ, mil, dock = raw_civ, raw_mil, raw_dock
+            # 2026-12-07 PE 0xEDA6B0..0xEDA70E + 活档实证：
+            # PS_CIV_TOTAL_FIXED (+0x390) 包含贸易出口获利民工 PS_CIV_TRADE_EXPORT (+0x3E0, i32)，
+            # 游戏顶栏总工厂口径不含贸易出口民工（civ_owned_effective = +0x390 - +0x3E0）。
+            civ_from_trade = 0
+            civ_with_trade = None
+            try:
+                p = getattr(self.game, "p", None)
+                prod = p.u64(self.ptr + O.CO_PRODUCTION_STATUS) if (p is not None and hasattr(p, "u64")) else 0
+                if prod and prod > 0x10000:
+                    e_civ_all = int(p.i64(prod + getattr(O, "PS_CIV_TOTAL_FIXED", 0x390)) // O.FIXED)
+                    e_mil = int(p.i64(prod + getattr(O, "PS_MIL_TOTAL_FIXED", 0x2D0)) // O.FIXED)
+                    e_dock = int(p.i64(prod + getattr(O, "PS_DOCK_TOTAL_FIXED", 0x330)) // O.FIXED)
+                    try:
+                        _tr = int(p.i32(prod + getattr(O, "PS_CIV_TRADE_EXPORT", 0x3E0)))
+                        if 0 <= _tr <= e_civ_all:
+                            civ_from_trade = _tr
+                    except Exception:
+                        civ_from_trade = 0
+                    e_civ = max(0, e_civ_all - civ_from_trade)
+                    if (0 <= e_civ_all <= 5000 and 0 <= e_mil <= 5000 and 0 <= e_dock <= 5000
+                            and (e_civ_all + e_mil + e_dock > 0 or (raw_civ + raw_mil + raw_dock) == 0)):
+                        civ, mil, dock = e_civ, e_mil, e_dock
+                        civ_with_trade = e_civ_all
+                        factory_source = "engine_production_status"
+            except Exception:
+                pass
             stab_val, ws_val = self.stability(), self.war_support()
         else:
             civ, mil, dock = self.civilian_factories, self.military_factories, self.naval_dockyards
+            raw_civ, raw_mil, raw_dock = civ, mil, dock
+            civ_from_trade = 0
+            civ_with_trade = civ
             stab_val, ws_val = self.stability(), self.war_support()
         core_civ = core_mil = core_dock = None
         if sys.platform == "win32":
-            # 2026-11-23 (复测 6 P1-4): 通过 CState + 0xB0 真实核心国家 tag_id 数组
-            # 精确统计本国核心州建筑等级；仅当读取本身全部失败时返回 None（不再拿失效
-            # 字段 +0x2F0 凑出 1/1，也不把 0 核心州的流亡政府伪造成全量工厂）。
             core_civ, core_mil, core_dock = self._win_building_counts(core_only=True)
+        wt_val = None
+        if hasattr(self.game, "world_tension"):
+            try:
+                wt_val = self.game.world_tension()
+            except Exception:
+                wt_val = None
         return {
             "tag": self.tag,
             "name": self.name,
@@ -719,21 +823,19 @@ class Country:
             "civilian_factories": civ,
             "military_factories": mil,
             "naval_dockyards": dock,
-            # 2026-11-20 (live, user cross-check): the industry panel's totals are
-            # core states PLUS the occupied (non-core) states weighted by
-            # compliance.  GER 1936: core 35/28/10 + occupied 11/4/3 at 15.1%
-            # compliance = 38/29/10, exactly what the UI and
-            # `get_var num_of_*_factories` report, while the raw sum of every
-            # built level is 46/32/13.  Both numbers are real, so report both
-            # instead of pretending one of them is the other.
+            "civilian_from_trade": civ_from_trade,
+            "civilian_total_with_trade": civ_with_trade if civ_with_trade is not None else civ,
+            "factory_source": factory_source,
+            "raw_buildings": {"civilian": raw_civ, "military": raw_mil, "dockyards": raw_dock},
             "core_factories": {"civilian": core_civ, "military": core_mil,
                                "dockyards": core_dock},
-            "factories_note": "civilian_factories/military_factories are RAW "
-                              "built levels; the industry panel shows core + "
-                              "occupied x compliance (see core_factories)",
+            "factories_note": "civilian_factories/military_factories/naval_dockyards align with "
+                              "CProductionStatus effective totals (core + occupied x compliance + "
+                              "trade/offmap + subject tribute); raw built levels in raw_buildings",
             "political_power": self.political_power,
             "stability": rnd(stab_val),
             "war_support": rnd(ws_val),
+            "world_tension": rnd(wt_val),
             "manpower": self.manpower(),
             "fuel": rnd(self.fuel, 2),
             "nukes": self.nukes,

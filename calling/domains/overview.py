@@ -111,8 +111,15 @@ class OverviewMixin:
                     dock_avail = int(alloc.get("naval_available") or 0)
                     dock_used = int(alloc.get("naval_used") or 0)
                     dock_idle = int(alloc.get("naval_idle") or 0)
+                    civ_eff = alloc.get("civilian_total_effective")
+                    if civ_eff is None:
+                        civ_eff = alloc.get("civilian_factories")
+                    if civ_eff is None:
+                        civ_eff = int((summary or {}).get("civilian_factories") or 0)
                     return {
                         "source": "engine_production_status",
+                        "civ_total": int(civ_eff),
+                        "civ_raw": int(alloc.get("civilian_raw_buildings") if alloc.get("civilian_raw_buildings") is not None else ((summary or {}).get("civilian_factories") or 0)),
                         "mil_total": mil_avail,
                         "mil_raw": int(alloc.get("military_raw_buildings") or raw_mil),
                         "mil_used": mil_used,
@@ -124,8 +131,11 @@ class OverviewMixin:
                     }
         except Exception:
             pass
+        raw_civ = int((summary or {}).get("civilian_factories") or 0)
         return {
             "source": "summary_fallback",
+            "civ_total": raw_civ,
+            "civ_raw": raw_civ,
             "mil_total": raw_mil,
             "mil_raw": raw_mil,
             "mil_used": used_mil_l,
@@ -486,14 +496,24 @@ class OverviewMixin:
             # because "visible" is evaluated globally and only the `visible` trigger
             # carries a `tag = X` guard.  `mine` is the parser's verdict on that
             # guard, so drop everything that is not ours.
+            _raw_dec_rows = (
+                dec_rows if dec_rows is not None
+                else self.decisions(tag, "visible", rich=True)
+            ) or []
+            _mine_dec_rows = [d for d in _raw_dec_rows if isinstance(d, dict) and d.get("mine", True)]
+            # 2026-12-07: 在裁剪精简字段前复用 turnengine._filter_visible_decisions，
+            # 否则裁剪后会丢失 visible / available / days_mission_timeout，导致 turn_brief 底端仍打印未运行计时任务。
+            try:
+                import turnengine as _te_ov
+                _mine_dec_rows = _te_ov._filter_visible_decisions(self, tag, _mine_dec_rows)
+            except Exception:
+                pass
             out["available_decisions"] = [
                 {"key": d["key"], "title": d.get("title"),
                  "cost_pp": d.get("cost_pp"),
                  "days": d.get("days_remove") or d.get("days_mission_timeout"),
                  "category": d.get("category"), "mine": d.get("mine", True)}
-                for d in (dec_rows if dec_rows is not None
-                          else self.decisions(tag, "visible", rich=True))
-                if d.get("mine", True)][:12]
+                for d in _mine_dec_rows][:12]
         except Exception:
             out["available_decisions"] = []
         out["note"] = ("heavy blocks (focus ranking / tech list / build states / ideas) "
@@ -566,7 +586,8 @@ class OverviewMixin:
         return {
             "date": self.date()["text"],
             "alerts": alerts,
-            "factories": {"civ_total": summary.get("civilian_factories"),
+            "factories": {"civ_total": fcounts.get("civ_total", summary.get("civilian_factories")),
+                          "civ_raw_buildings": fcounts.get("civ_raw", summary.get("civilian_factories")),
                           "mil_total": fcounts["mil_total"],
                           "mil_raw_buildings": fcounts["mil_raw"],
                           "mil_used": fcounts["mil_used"],

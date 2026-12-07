@@ -484,6 +484,16 @@ def _scan_raw_body(g, fast=False):
                 opts = []
             kind = inf.get("kind") or "country_event"
             unresolved = bool(opts) and all(o.get("applicable") is None for o in opts)
+            # 2026-12-07: 纯通知风味新闻事件（如 MUN_czech.news.1，针对各国写了带 has_country_flag 的
+            # 多个纯文本选项，但所有选项均无实质脚本效果）一律归入 advisory_news，绝不因 [未知] 强制阻断。
+            _is_flavor_news = False
+            if kind == "news_event":
+                if len(opts) <= 1:
+                    _is_flavor_news = True
+                else:
+                    inf_opts = inf.get("options") or []
+                    if inf_opts and all(not (io.get("effects") or io.get("effect")) for io in inf_opts):
+                        _is_flavor_news = True
             entry = {
                 "event_id": eid,
                 "slot": row.get("slot"),
@@ -498,10 +508,10 @@ def _scan_raw_body(g, fast=False):
                     for o in opts[:6]
                 ],
             }
-            if unresolved:
-                unresolved_list.append(entry)
-            elif kind == "news_event" and len(opts) <= 1:
+            if _is_flavor_news:
                 advisory_news.append(entry)
+            elif unresolved:
+                unresolved_list.append(entry)
             else:
                 decisive.append(entry)
 
@@ -2018,8 +2028,32 @@ def ack(g, code, reason, snooze_days=None, force=False, persist=True):
                     % (code, cur_streak)
                 ),
             }
+        requested_days = days
+        snooze_capped_reason = None
         if code in STREAK_LIMITED_CODES and not pp_no_clear_spend and cur_streak >= max_streak and force:
-            days = min(days, int(CONFIG["strict_max_snooze_days"]))
+            cap_d = int(CONFIG["strict_max_snooze_days"])
+            if days > cap_d:
+                days = cap_d
+                snooze_capped_reason = "streak_force_cap_%dd" % cap_d
+        # 2026-12-07 (P2 根治): 计算 XP/PP 签收锚定档位：
+        # 1) 若预签收时 matched is None，不再写死 tier=1（否则一触发首档 150 立刻失效），
+        #    改为按对应阶梯首档锚定；
+        # 2) 若 ARMY/NAVY/AIR_XP_CAP 距下一档（< 480 硬顶）仅差 <= 25 点（如 278 离 280 仅差 2 点），
+        #    宽容覆盖到即将逼近的下一档，防止签收几小时后涨 1~2 点 XP 就立刻复燃打断推进。
+        ack_tier = matched["tier"] if matched else 1
+        if code in ("ARMY_XP_CAP", "NAVY_XP_CAP", "AIR_XP_CAP"):
+            tiers_xp = sorted(int(t) for t in CONFIG["xp_tiers"])
+            if not matched:
+                ack_tier = tiers_xp[0] if tiers_xp else 150
+            else:
+                cur_xp_val = (matched.get("detail") or {}).get("xp")
+                if isinstance(cur_xp_val, (int, float)):
+                    for t_next in tiers_xp:
+                        if t_next > ack_tier and t_next < tiers_xp[-1] and (t_next - float(cur_xp_val)) <= 25.0:
+                            ack_tier = t_next
+        elif code == "PP_CAP" and not matched:
+            tiers_pp = sorted(int(t) for t in CONFIG["pp_tiers"])
+            ack_tier = tiers_pp[0] if tiers_pp else 500
         # 2026-11-23 (C-4 根因修复): 限时任务 ACTIVE_MISSION 若未显式传 snooze_days，
         # 自动覆盖该任务的完整倒计时周期（上限 365 天），避免 180 天任务每 30 天强拦一次。
         if code == "ACTIVE_MISSION" and matched:
@@ -2057,9 +2091,11 @@ def ack(g, code, reason, snooze_days=None, force=False, persist=True):
             "code": code,
             "reason": reason_s,
             "snooze_days": days,
+            "requested_snooze_days": requested_days,
+            "snooze_capped_reason": snooze_capped_reason,
             "force": bool(force),
             "budget_override": bool(budget_override),
-            "tier": matched["tier"] if matched else 1,
+            "tier": ack_tier,
             "signature": matched["signature"] if matched else ("%s:manual" % code),
             "ack_date_raw": now_raw,
             "expire_date_raw": expire_raw,

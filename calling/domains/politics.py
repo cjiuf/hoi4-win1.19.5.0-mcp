@@ -510,15 +510,53 @@ class PoliticsMixin:
                 rows.append(rec)
                 if sl:
                     by_slot.setdefault(sl, []).append(tok)
+            # 2026-12-07 (P2 根治): 德国 1.19 核心圈三人组（bormann / goring / todt / goebbels /
+            # himmler / speer / hess 等带 `visible = { always = no }` 的核心圈角色）在引擎内由独立核心圈
+            # 槽位承载，不占用常规 3/3 `political_advisor` 槽位；将其单独隔离计入 `inner_circle_active`，
+            # 避免已雇 3 位核心圈 + 2 位常规顾问时误判 `political_advisor` 满槽（实际为 2/3，仍可雇第 3 位）。
+            inner_circle_tokens = set()
+            if str(c.tag or "").upper() == "GER":
+                inner_circle_tokens.update({
+                    "martin_bormann", "ger_hermann_goring", "todt", "fritz_todt",
+                    "joseph_goebbels", "heinrich_himmler", "albert_speer", "rudolf_hess",
+                })
+                try:
+                    import advisors as _adv_ic
+                    for _ar_ic in (_adv_ic.load_advisors("GER") or ()):
+                        if _ar_ic.get("slot") == "political_advisor":
+                            _vb_ic = str(_ar_ic.get("visible_block") or "").lower()
+                            if re.search(r"\balways\s*=\s*no\b", _vb_ic):
+                                _tk_ic = str(_ar_ic.get("idea_token") or "").lower()
+                                _ck_ic = str(_ar_ic.get("character") or "").lower()
+                                if _tk_ic:
+                                    inner_circle_tokens.add(_tk_ic)
+                                if _ck_ic:
+                                    inner_circle_tokens.add(_ck_ic)
+                except Exception:
+                    pass
+
             slots_summary = {}
             for sl_name, cap in self._ADVISOR_SLOT_MAX.items():
-                members = by_slot.get(sl_name, [])
-                slots_summary[sl_name] = {
+                members = list(by_slot.get(sl_name, []))
+                ic_members = []
+                if sl_name == "political_advisor" and inner_circle_tokens:
+                    reg_members = []
+                    for m_tok in members:
+                        if str(m_tok).lower() in inner_circle_tokens:
+                            ic_members.append(m_tok)
+                        else:
+                            reg_members.append(m_tok)
+                    members = reg_members
+                entry_sl = {
                     "used": len(members),
                     "max": cap,
                     "full": len(members) >= cap,
                     "active": members,
                 }
+                if ic_members:
+                    entry_sl["inner_circle_active"] = ic_members
+                    entry_sl["inner_circle_isolated"] = True
+                slots_summary[sl_name] = entry_sl
             for sl_name, members in by_slot.items():
                 if sl_name not in slots_summary:
                     slots_summary[sl_name] = {
@@ -765,12 +803,12 @@ class PoliticsMixin:
             except Exception:
                 adv_rows = []
 
-        # 单次构建 legality._state（仅当需要求值顾问或带脚本触发器的非 law idea 时调用，保持 A3 性能契约）
+        # 单次构建 legality._state（保持 A3 单次调用性能契约）
         need_leg = bool(adv_rows) or any(
             (static_cat.get(k) or {}).get("visible_block")
             or (static_cat.get(k) or {}).get("available_block")
             for k in candidate_keys
-            if not bool((static_cat.get(k) or {}).get("is_law") or k in self._LAW_GATE)
+            if k not in self._LAW_GATE
         )
         _leg = None
         _leg_st = None
@@ -836,8 +874,9 @@ class PoliticsMixin:
                 continue
             meta = static_cat.get(k) or {}
             sl = meta.get("slot") or "unknown"
-            # 跳过纯国家精神（country），除非显式请求或处于 active 状态
-            if sl == "country" and slot_flt != "country" and k not in active_set:
+            # 跳过纯国家精神（country）与隐藏理念（hidden_ideas，如 JAP_army_faction_tier_*），
+            # 除非显式按槽位请求或处于 active 状态
+            if sl in ("country", "hidden_ideas") and slot_flt != sl and k not in active_set:
                 continue
             if slot_flt and sl.lower() != slot_flt:
                 continue
@@ -855,6 +894,20 @@ class PoliticsMixin:
                         k, c, my_tag, summary=_sum_cache, at_war=_at_war_cache,
                         ideology=pol.get("ruling_ideology"),
                     )
+                    # 非 _LAW_GATE 中的特殊法案（如 autarkic_economy_improved / special_economic_zones
+                    # / disarmed_nation / volunteer_only）同样校验脚本 visible/available 与 PP 费用
+                    if gate_reason is None and k not in self._LAW_GATE:
+                        ok_l, blk_l, unver_idea = _eval_blocks(meta)
+                        if not ok_l:
+                            gate_reason = blk_l
+                    if gate_reason is None and cost > 0:
+                        _pp_v = None
+                        if isinstance(_sum_cache, dict) and _sum_cache.get("political_power") is not None:
+                            _pp_v = float(_sum_cache.get("political_power"))
+                        elif pol.get("political_power") is not None:
+                            _pp_v = float(pol.get("political_power"))
+                        if _pp_v is not None and _pp_v < float(cost):
+                            gate_reason = "costs %d political power (have %d)" % (cost, int(_pp_v))
                 else:
                     ok_id, blk_id, unver_idea = _eval_blocks(meta)
                     if not ok_id:

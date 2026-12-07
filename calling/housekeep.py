@@ -126,9 +126,15 @@ class HousekeepMixin:
     def housekeep_construction(self, tag=None, target=None):
         import time as _t
         target = int(target or self._construction_target(tag))
-        q_now = self.construction_queue(tag)
-        before = len(q_now)
-        queued_synth_now = sum(1 for row in q_now if row.get("building") == "synthetic_refinery")
+        q_now = self.construction_queue(tag) or []
+        # 2026-12-07: HOI4 同州同建筑会自动合并为单行（levels 递增），必须按合并后总座数统计，
+        # 防止把 州51×2 误算成 1 座导致 housekeep 误报 failed 或把单州空槽刷爆。
+        before = sum(max(1, int(row.get("levels") or 1)) for row in q_now)
+        queued_synth_now = sum(
+            max(1, int(row.get("levels") or 1))
+            for row in q_now
+            if row.get("building") == "synthetic_refinery"
+        )
         custom_picker = False
         try:
             primary_building = self._pick_building(tag, queued_synth=queued_synth_now)
@@ -173,11 +179,12 @@ class HousekeepMixin:
         for row in q_now:
             sid_q = row.get("state")
             b_q = row.get("building")
+            lv_q = max(1, int(row.get("levels") or 1))
             if sid_q is not None:
                 if b_q in slot_buildings:
-                    queued_by_state[sid_q] = queued_by_state.get(sid_q, 0) + 1
+                    queued_by_state[sid_q] = queued_by_state.get(sid_q, 0) + lv_q
                 if b_q:
-                    queued_same[(b_q, sid_q)] = queued_same.get((b_q, sid_q), 0) + 1
+                    queued_same[(b_q, sid_q)] = queued_same.get((b_q, sid_q), 0) + lv_q
 
         prio = self._state_priority(tag)
         # 预读一次州槽位与建筑映射，供全部批次共享
@@ -279,8 +286,10 @@ class HousekeepMixin:
             if rejected_states:
                 _REJECTED_STATE_CACHE[cache_k] = (now_ts, set(rejected_states))
 
-        after = len(self.construction_queue(tag))
+        q_after = self.construction_queue(tag) or []
+        after = sum(max(1, int(row.get("levels") or 1)) for row in q_after)
         return {"ok": after >= target, "before": before, "after": after,
+                "after_lines": len(q_after),
                 "target": target, "building": primary_building,
                 "plan_batches": [{"building": b, "quota": q} for b, q in plan_batches],
                 "added": added,

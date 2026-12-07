@@ -660,7 +660,7 @@ class ResearchMixin:
         return sorted(filter(None, (self.tech_name(t)
                                     for t in _arr(self.p, self.tech_status(tag), TS_RESEARCHED))))
 
-    def available_research(self, tag=None):
+    def available_research(self, tag=None, wait_s=60):
         """Technologies researchable by the static tree, with ZERO injected calls.
 
         Pure memory read for the live state (researched set + occupied slots) and
@@ -674,14 +674,21 @@ class ResearchMixin:
         # "'NoneType' object is not iterable" and four research slots sat empty
         # until a hoi4_start_research happened to warm the cache.  Load it here and
         # say so when the 30 s vtable scan is still running.
-        self._load_tech_db(wait_s=60)
-        if self._tech_by_name is None:
+        # 2026-12-07: 支持 wait_s=0（供冷启动 hoi4_turn_brief 零阻塞获取候选）：
+        # `_load_tech_db(wait_s=0)` 会立即用磁盘顺序初始化 provisional `_tech_by_id`
+        # 并踢起后台扫描，此时直接以 `techdata.load()` 静态科技全集作为候选池。
+        self._load_tech_db(wait_s=wait_s)
+        defs = techdata.load()
+        if self._tech_by_name is not None:
+            tech_pool = self._tech_by_name
+        elif wait_s == 0 and (getattr(self, "_tech_by_id", None) or defs):
+            tech_pool = defs
+        else:
             raise RuntimeError(
                 "technology database still not ready after waiting 30 s: the "
                 "CTechnologyTemplate vtable scan has not finished (it is ~20-40 s "
                 "on this build, longer on a cold ObjectIndex). Call "
                 "hoi4_status once, wait a few seconds and retry.")
-        defs = techdata.load()
         current_year = self.date()["year"]
         max_year = current_year + 1
         researched = set(self.researched(tag))
@@ -694,7 +701,7 @@ class ResearchMixin:
                  "armor": 3, "air": 4, "artillery": 5,
                  "support": 6, "naval": 7}
         rows = []
-        for nm in self._tech_by_name:
+        for nm in tech_pool:
             d = defs.get(nm)
             if not d or d.get("category") not in order:
                 continue

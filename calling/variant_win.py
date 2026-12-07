@@ -1183,7 +1183,10 @@ def design_equipment(
     techs = set(g.researched(c.tag) or ())
 
     # 查找本国该底盘的父变体（确认底盘已解锁，且获取 eq_type_ptr 与默认槽位/升级基线）
+    base_chassis = _DM.resolve_base_chassis_key(chassis, db=db)
     parent = _find_parent_variant_for_chassis(g, c.tag, chassis, catalog=cat)
+    if not parent and base_chassis and base_chassis != chassis:
+        parent = _find_parent_variant_for_chassis(g, c.tag, base_chassis, catalog=cat)
     if not parent:
         return {
             "ok": False,
@@ -1223,9 +1226,18 @@ def design_equipment(
     xp_cost = float(val.get("xp_cost") or 0.0)
     have_xp = float(xp_before.get(xp_branch, 0.0))
 
+    # 2026-12-07 根治 1938.09.07 CTD (hoi4.exe+0x10A1017)：
+    # 根据主武器 type_override 推导引擎真实的派生装备类型（如 small_plane_airframe_1 + bomb_locks
+    # -> small_plane_cas_airframe_1），杜绝将非战斗机主武器塞入基础 fighter CEquipmentType 引发崩溃。
+    clean_mods = dict(val.get("modules") or {sk: mk for sk, mk in (modules or {}).items() if mk and mk != "empty"})
+    effective_chassis, role_type = _DM.resolve_effective_chassis_key(chassis, clean_mods, db=db)
+
     out: Dict[str, Any] = {
         "tag": c.tag,
-        "chassis": chassis,
+        "chassis": effective_chassis,
+        "requested_chassis": chassis,
+        "effective_chassis": effective_chassis,
+        "role_type": role_type,
         "name": clean_name,
         "domain": val.get("domain") or parent.get("domain"),
         "parent_handle": parent["handle"],
@@ -1259,9 +1271,52 @@ def design_equipment(
         )
         return out
 
-    # 将 slot_key / module_key 翻译为活内存真实 (slot_id, CEquipmentModule*)，按引擎槽位顺序排列
+    # 解析最终引擎侧 CEquipmentType*、父变体句柄与默认图标：
+    # 当发生角色派生切换（effective_chassis != parent["chassis"]）时，
+    # 必须使用派生 CEquipmentType*；且由 CanExecute (0x1A3B0AB) 实证，若传入 parent_packed_handle，
+    # 引擎强制要求 parent->eq_type == cmd->eq_type，否则拒单；无同类型空白父变体时应传 None。
     eq_type_ptr = parent["eq_type_ptr_int"]
+    cmd_parent_var_ptr = parent["ptr_int"]
+    cmd_parent_packed_handle: Optional[int] = parent["packed_handle"]
+    cmd_icon = int(parent.get("icon") or 0)
+
+    if effective_chassis != parent["chassis"]:
+        derived_parent = _find_parent_variant_for_chassis(g, c.tag, effective_chassis, catalog=cat)
+        derived_et_rec = (cat.get("eq_types_by_key") or {}).get(effective_chassis) or {}
+        derived_et_ptr = int(
+            (derived_parent or {}).get("eq_type_ptr_int")
+            or derived_et_rec.get("ptr")
+            or 0
+        )
+        if not derived_et_ptr:
+            if (not dry_run) or probe_can_execute:
+                out.update(
+                    ok=False,
+                    status="rejected",
+                    blocked_by="derived_eq_type_unresolved",
+                    error=(
+                        f"无法在活内存 CEquipmentDatabase 解析派生装备类型 {effective_chassis!r}"
+                        f"（由 {chassis!r} + 角色 {role_type!r} 推导）；为防止制造类型/角色错配变体导致崩溃，已拒绝执行"
+                    ),
+                )
+                return out
+            # 纯 dry_run 静态预览且未加载全量 eq_types 时，仅用于槽位/符号校验预览
+            derived_et_ptr = eq_type_ptr
+        eq_type_ptr = derived_et_ptr
+        if derived_parent and derived_parent.get("is_blank_chassis"):
+            cmd_parent_var_ptr = derived_parent["ptr_int"]
+            cmd_parent_packed_handle = derived_parent["packed_handle"]
+            out["parent_handle"] = derived_parent["handle"]
+        else:
+            cmd_parent_packed_handle = None
+            out["parent_handle"] = None
+        if derived_parent and int(derived_parent.get("icon") or 0) > 0:
+            cmd_icon = int(derived_parent["icon"])
+
+    # 将 slot_key / module_key 翻译为活内存真实 (slot_id, CEquipmentModule*)，按引擎槽位顺序排列
     live_slots = read_eq_type_slots(g, eq_type_ptr)
+    if not live_slots and eq_type_ptr != parent["eq_type_ptr_int"]:
+        live_slots = read_eq_type_slots(g, parent["eq_type_ptr_int"])
     slot_key_to_live = {s["slot_key"]: s for s in live_slots}
     mods_by_key = cat.get("modules_by_key") or {}
 
@@ -1300,12 +1355,12 @@ def design_equipment(
     before_active = set(_arr(p, ps, O.PS_VARIANTS_ACTIVE))
     before_all = set(_arr(p, ps, O.PS_VARIANTS_ALL))
 
-    # 收集同底盘旧的非过时命名设计（绝不把空白父底盘标为过时，以免影响后续继续作为父模板）
+    # 收集同派生底盘旧的非过时命名设计（绝不把空白父底盘或其它角色如战斗机标为过时）
     old_same_chassis = []
     if mark_old_obsolete:
         for row in v_full.get("variants") or ():
             if (
-                row["chassis"] == chassis
+                row["chassis"] == effective_chassis
                 and not row["is_obsolete"]
                 and not row.get("is_blank_chassis")
             ):
@@ -1318,13 +1373,13 @@ def design_equipment(
             _g,
             tag_id=int(c.tag_id),
             eq_type_ptr=eq_type_ptr,
-            parent_var_ptr=parent["ptr_int"],
-            parent_packed_handle=parent["packed_handle"],
+            parent_var_ptr=cmd_parent_var_ptr,
+            parent_packed_handle=cmd_parent_packed_handle,
             name=clean_name,
             slot_module_pairs=slot_module_pairs,
             upgrades=out["upgrades"],
             xp_cost=xp_cost,
-            icon=int(parent.get("icon") or 0),
+            icon=cmd_icon,
             mio_handle=0,
             auto_upgrade_lines=False,
             catalog=cat,
@@ -1363,7 +1418,7 @@ def design_equipment(
                 break
         detail = read_variant_detail(_g, chosen_vp, catalog=cat, active_ptrs=after_active, db=db)
         name_ok = (detail["name"] == clean_name)
-        chassis_ok = (detail["chassis"] == chassis)
+        chassis_ok = (detail["chassis"] == effective_chassis)
         xp_ok = (xp_cost <= 0.01) or (abs(xp_spent - xp_cost) <= 0.5)
         verified = bool(name_ok and chassis_ok and detail["is_active"])
         return {
@@ -1411,13 +1466,13 @@ def design_equipment(
         if auto_produce and out.get("variant_handle"):
             try:
                 prod_res = g.create_production_line(
-                    chassis,
+                    effective_chassis,
                     tag=c.tag,
                     dry_run=False,
                     variant_handle=out["variant_handle"],
                 )
             except TypeError:
-                prod_res = g.create_production_line(chassis, tag=c.tag, dry_run=False)
+                prod_res = g.create_production_line(effective_chassis, tag=c.tag, dry_run=False)
             out["production_line"] = prod_res
     return out
 

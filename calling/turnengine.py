@@ -1572,6 +1572,59 @@ def _render_brief_markdown(data):
     return "\n".join(lines)
 
 
+def _filter_visible_decisions(g, tag, rows):
+    """统一过滤本国可见决议：剔除脚本 visible=False 以及未实际运行的危机/被动计时任务模板。
+
+    2026-12-07: 同时供 `hoi4_inspect(topic='decisions')` 与 `hoi4_turn_brief` 底部
+    `可用决议(本国 N)` 复用，消除两处显示口径不一致。
+    """
+    if not rows:
+        return []
+    running_keys = set()
+    try:
+        if hasattr(g, "decisions"):
+            for rd in (g.decisions(tag, which="active", rich=False) or ()):
+                if isinstance(rd, dict) and rd.get("key"):
+                    running_keys.add(rd["key"])
+    except Exception:
+        running_keys = set()
+    leg_d = None
+    leg_st_d = None
+    try:
+        import legality as _leg_dec
+        leg_d = _leg_dec
+        leg_st_d = _leg_dec._state(g, tag)
+    except Exception:
+        leg_d, leg_st_d = None, None
+    filtered_dec = []
+    for d in rows:
+        if not isinstance(d, dict):
+            continue
+        dk = d.get("key")
+        if dk in running_keys:
+            filtered_dec.append(d)
+            continue
+        vis_txt = d.get("visible")
+        if vis_txt and leg_d is not None and leg_st_d is not None:
+            unk_d = []
+            tri_d = leg_d._eval_tristate(vis_txt, leg_st_d, unk_d)
+            if tri_d is False:
+                continue
+            if d.get("days_mission_timeout") and tri_d is None and any("has_country_flag" in str(u) for u in unk_d):
+                continue
+        if d.get("days_mission_timeout") and dk not in running_keys:
+            avail_l = str(d.get("available") or "").lower()
+            if (
+                not avail_l
+                or "always = no" in avail_l
+                or "has_unsupported_economic_law" in avail_l
+                or "has_naval_treaty_trigger" in avail_l
+            ):
+                continue
+        filtered_dec.append(d)
+    return filtered_dec
+
+
 def build_turn_brief(g, tag=None, memo=None, last_receipt=None, extra_inspect=None,
                      include_focus_candidates=True, include_research_candidates=True,
                      include_data=False, reset_state=False):
@@ -1740,23 +1793,31 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
             selectable_focuses = sf
     _timings["selectable_focuses"] = round((time.perf_counter() - _t) * 1000.0, 2)
 
-    # 4. 条件展开：科研槽空闲且科技库已就绪时列候选（不阻塞冷扫描）
+    # 4. 条件展开：科研槽空闲且科技库或静态 ID 表已就绪时列候选（不阻塞冷扫描）
     _t = time.perf_counter()
     research_slots = ov.get("research") or []
     free_research = sum(1 for s in research_slots if not s.get("slot_busy"))
     research_candidates = []
     if include_research_candidates and free_research > 0:
-        if getattr(g, "_tech_by_name", None):
-            av = _safe_call(lambda: g.available_research(my_tag), None) or []
-            research_candidates = list(av[:25])
+        def _fetch_res_cands():
+            if getattr(g, "_tech_by_name", None):
+                return g.available_research(my_tag)
+            try:
+                return g.available_research(my_tag, wait_s=0)
+            except TypeError:
+                return g.available_research(my_tag)
+
+        av = _safe_call(_fetch_res_cands, None) or []
+        research_candidates = list(av[:25])
     _timings["research_candidates"] = round((time.perf_counter() - _t) * 1000.0, 2)
 
-    # 5. 精简本国决议列表
+    # 5. 精简本国决议列表（与 inspect(topic="decisions") 复用同一套过滤逻辑，剔除未运行危机/计时任务模板）
     cand_block = ov.get("candidates") or {}
-    dec_mine = [
+    dec_raw = [
         d for d in (cand_block.get("available_decisions") or [])
         if isinstance(d, dict) and d.get("mine", True)
     ]
+    dec_mine = _filter_visible_decisions(g, my_tag, dec_raw)
 
     # 精简 country 字段，去掉超大冗余字段；顺手补读纯内存 command_power（0 注入）
     c_raw = ov.get("country") or {}
@@ -1765,7 +1826,7 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
         for k in (
             "tag", "name", "political_power", "political_power_daily",
             "command_power", "command_power_daily", "stability", "war_support",
-            "manpower", "fuel", "experience",
+            "world_tension", "manpower", "fuel", "experience",
         )
         if k in c_raw
     }
@@ -2099,6 +2160,8 @@ def _run_inspect_one(g, topic, q, tag):
         rows = g.decisions(tag, which=which, rich=True) or []
         if q.get("mine_only", True):
             rows = [d for d in rows if isinstance(d, dict) and d.get("mine", True)]
+        if which == "visible" and rows:
+            rows = _filter_visible_decisions(g, tag, rows)
         return rows[:25]
     if topic == "armies":
         arm = g.armies(tag)
@@ -2334,6 +2397,14 @@ def _run_inspect_one(g, topic, q, tag):
         enriched_rows = []
         for r in rows:
             item = dict(r) if isinstance(r, dict) else {"raw": r}
+            if isinstance(r, dict):
+                # 2026-12-07: 同时提供 battalions 别名（与 line 同源）及营数汇总，
+                # 消除调用方读取 t['battalions'] 为空的问题。
+                line_map = dict(item.get("line") or {}) if isinstance(item.get("line"), dict) else {}
+                item["line"] = line_map
+                if not item.get("battalions"):
+                    item["battalions"] = dict(line_map)
+                item["battalion_count"] = sum(int(v or 0) for v in line_map.values())
             if isinstance(r, dict) and r.get("ptr"):
                 kp = str(r["ptr"]).lower()
                 if using_cnt:
@@ -2566,7 +2637,7 @@ def _dispatch_action(g, op, args, tag):
             name=args.get("name"),
             auto_produce=bool(args.get("auto_produce", False)),
             mark_old_obsolete=bool(args.get("mark_old_obsolete", False)),
-            dry_run=bool(args.get("dry_run", True)),
+            dry_run=bool(args.get("dry_run", False)),
             tag=t,
         )
     if op == "design_equipment":
@@ -2577,7 +2648,7 @@ def _dispatch_action(g, op, args, tag):
             upgrades=args.get("upgrades"),
             mark_old_obsolete=bool(args.get("mark_old_obsolete", False)),
             auto_produce=bool(args.get("auto_produce", False)),
-            dry_run=bool(args.get("dry_run", True)),
+            dry_run=bool(args.get("dry_run", False)),
             tag=t,
         )
     if op == "set_variant_obsolete":
@@ -3189,6 +3260,8 @@ def _summarize_action_result(op, args, res):
     if ok is False or blocked or err:
         why = blocked or err or "failed"
         return "[FAIL] %s(%s): %s" % (op, arg_brief, str(why)[:100])
+    # 2026-12-07: 显式区分干跑预览回执与实际写入成功（保留后续 WARN/摘要 extra），杜绝 dry_run=True 冒充 [OK]
+    prefix = "[DRY_RUN]" if (res.get("dry_run") is True or res.get("status") == "dry_run") else "[OK]"
     # 2026-11-27 (D-26 / D-21): 高副作用动作在顶层回执中直出关键结果摘要，不再隐藏于 raw
     extra = ""
     if op == "housekeep" and res.get("summary"):
@@ -3209,7 +3282,7 @@ def _summarize_action_result(op, args, res):
         extra = " -> co_belligerents=%d (est_enemy_divs=%s)" % (
             len(res.get("new_co_belligerents") or ()), res.get("total_enemy_divisions_est")
         )
-    return "[OK] %s(%s)%s" % (op, arg_brief, extra)
+    return "%s %s(%s)%s" % (prefix, op, arg_brief, extra)
 
 
 def execute_plan(g, plan, dry_run=False, tag=None, persist_state=True):

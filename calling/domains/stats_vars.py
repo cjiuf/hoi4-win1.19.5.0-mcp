@@ -235,16 +235,29 @@ class StatsVarsMixin:
         return names
 
     def world_tension(self):
-        """World tension as a 0..1 fraction, or None while its source is unknown.
+        """零注入读取实时世界紧张度（0.0..1.0），无活内存时返回 None。
 
-        2026-11-20: the COEFFICIENT is known -- `WAR_SUPPORT_TENSION_IMPACT = 0.4`
-        in common/defines/00_defines.lua ("total impact of world tension"), and
-        the in-game tooltip decomposes to base 30% + fleet 5% + tension 5.91%,
-        i.e. 14.775% that day, so the formula reproduces the engine exactly.
-        What is missing is the live value: CWorldThreat / CThreatSource (2
-        instances each) carry no 0.05..0.35 float in their first 0x400 bytes and
-        CCountry holds no cached copy, so this returns None rather than 0.
+        2026-12-07 PE 1.19.5.0 静态反汇编实证（`CGameState::GetWorldTension` @ `0x1F1FB0`）：
+          `wt = *(CGameState + 0x6B0)`（`CWorldThreat*`，经 `0x1DD900` 解引用）
+          `tension = i64(wt + 0x08) / 100000.0`（`int64 fixed(1e5)`，非 float！）。
+        配合 `WAR_SUPPORT_TENSION_IMPACT = 0.4`（`0x74201B`），根除战争支持度 `-1% ~ -2%` 漂移。
         """
+        p = getattr(self, "p", None)
+        gs = getattr(self, "gamestate", None)
+        wt_off = getattr(O, "GS_WORLD_THREAT", None)
+        val_off = getattr(O, "WT_TENSION", None)
+        if p is None or not gs or wt_off is None or val_off is None or not hasattr(p, "u64"):
+            return None
+        try:
+            wt = p.u64(int(gs) + int(wt_off))
+            if not wt or wt < 0x10000:
+                return None
+            raw = p.i64(int(wt) + int(val_off))
+            val = raw / float(O.FIXED)
+            if 0.0 <= val <= 1.05:
+                return round(max(0.0, min(1.0, val)), 6)
+        except Exception:
+            pass
         return None
 
     def _native_var(self, name, c):

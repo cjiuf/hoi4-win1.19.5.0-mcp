@@ -3076,6 +3076,12 @@ def _tick_focus(g, st, st_cfg, ctx, dry_run=False):
         if on_blocked == "wait":
             # 显式等待条件就绪，跳过本次不选替代国策
             return out
+        # 2026-12-07 (P2 根治): 若当前仍有未结算的待处理事件（如 GER_anschluss 刚完成但
+        # germany.4 尚未点掉、GER_demand_sudetenland 刚完但 germany.50 尚未结算），
+        # 在此短暂结转窗口内绝不在 on_blocked="skip" 下跳过整条历史主线去乱点支线，
+        # 暂缓本 tick 等待事件结算后再重新评估主线国策。
+        if ctx.get("pending_events"):
+            return out
         # on_blocked == "skip": 本次暂缓（绝不永久丢弃，下次空槽仍按 must/queue 顺位优先重试）并尝试下一项
         if not dry_run and fk not in deferred_focuses:
             deferred_focuses.append(fk)
@@ -3388,7 +3394,77 @@ def _tick_pp_policy(g, st, st_cfg, ctx, dry_run=False):
     done_list = st.setdefault("pp_agenda_done", [])
     done_set = set(done_list)
 
-    pending = [it for it in agenda if it["key"] not in done_set and it["key"] not in active_ideas]
+    # 2026-12-07 (P1 根治): 零注入合并 CCountryCharacters+0x58 已在职人物顾问，
+    # 并通过 advisors.load_advisors 反查 (idea_token <-> character_key) 别名
+    # （如 manstein <-> GER_erich_von_manstein、todt <-> GER_fritz_todt、goering <-> GER_hermann_goring），
+    # 防止重设 Standing Orders 或角色 token 与人物全名不一致时反复购买已在职顾问触发 [FAIL] 与误唤醒。
+    my_tag_u = str(ctx.get("tag") or "").upper()
+    tag_pref_l = (my_tag_u.lower() + "_") if my_tag_u else ""
+    active_adv_low = {str(x).lower() for x in active_ideas if x}
+    if hasattr(g, "active_character_advisors"):
+        try:
+            _ca_pp = g.active_character_advisors(ctx["tag"]) or {}
+            _raw_toks = set()
+            for _row_a in (_ca_pp.get("active") or ()):
+                _tok_a = str(_row_a.get("idea_token") or "").lower()
+                if not _tok_a:
+                    continue
+                _raw_toks.add(_tok_a)
+                active_adv_low.add(_tok_a)
+                if tag_pref_l:
+                    if _tok_a.startswith(tag_pref_l):
+                        active_adv_low.add(_tok_a[len(tag_pref_l):])
+                    else:
+                        active_adv_low.add(tag_pref_l + _tok_a)
+            if _raw_toks:
+                try:
+                    import advisors as _adv_pp
+                    for _ar in (_adv_pp.load_advisors(my_tag_u) or ()):
+                        _a_tok = str(_ar.get("idea_token") or "").lower()
+                        _a_chr = str(_ar.get("character") or "").lower()
+                        if _a_tok in _raw_toks or _a_chr in _raw_toks:
+                            if _a_tok:
+                                active_adv_low.add(_a_tok)
+                            if _a_chr:
+                                active_adv_low.add(_a_chr)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+    def _is_already_active(it):
+        k = it["key"]
+        if k in active_ideas:
+            return True
+        if it.get("kind") == "advisor":
+            kl = str(k).lower()
+            kshort = kl[len(tag_pref_l):] if (tag_pref_l and kl.startswith(tag_pref_l)) else kl
+            if kl in active_adv_low or kshort in active_adv_low:
+                return True
+        return False
+
+    # 清理已过期（30 天）的失败议程冷却表
+    now_raw_pp = ctx.get("date_raw")
+    failed_pp = st.setdefault("pp_agenda_failed", {})
+    if now_raw_pp is not None and failed_pp:
+        cd_pp = 30 * 24
+        for fk in list(failed_pp.keys()):
+            ts_f = failed_pp.get(fk)
+            if ts_f is None or (int(now_raw_pp) - int(ts_f)) >= cd_pp or int(now_raw_pp) < int(ts_f):
+                failed_pp.pop(fk, None)
+
+    pending = []
+    for it in agenda:
+        k = it["key"]
+        if k in done_set:
+            continue
+        if _is_already_active(it):
+            done_list.append(k)
+            done_set.add(k)
+            continue
+        if k in failed_pp:
+            continue
+        pending.append(it)
     if not pending:
         if pp_cfg.get("on_agenda_done") == "save_and_wake" and pp_now >= reserve + 150.0:
             out["wake"].append({"floor": "interrupt_extra:pp_agenda_done", "detail": "PP agenda completed; banked PP=%.0f >= reserve+150" % pp_now})
@@ -3479,6 +3555,10 @@ def _tick_pp_policy(g, st, st_cfg, ctx, dry_run=False):
                 st["known_core_laws"] = known_laws
                 st["last_pp"] = pp_now
             else:
+                # 引擎明确拒绝（非 PP 不足）时记入 30 天跳过冷却，避免连续 tick 重复撞墙触发 no_progress
+                _err_txt = str((res.get("reason") or res.get("error") or "") if isinstance(res, dict) else "").lower()
+                if "not enough political power" not in _err_txt:
+                    failed_pp[key] = int(now_raw_pp) if now_raw_pp is not None else 0
                 if strat == "strict_agenda":
                     break
         except Exception as exc:
@@ -3720,20 +3800,23 @@ def _tick_construction(g, st, st_cfg, ctx, dry_run=False):
         q_now = g.construction_queue(ctx["tag"]) or []
     except Exception:
         q_now = []
-    cur_len = len(q_now)
+    # 2026-12-07 (P1 根治): 同州同建筑在引擎队列自动合并为单行（levels 递增），
+    # 必须按总座数 `sum(levels)` 统计队列长度与同州/同建筑占用，杜绝把单州空槽刷爆（如 州42×7）。
+    cur_len = sum(max(1, int(row.get("levels") or 1)) for row in q_now)
     if cur_len >= target_len:
         return out
 
-    # 统计当前队列已占用的州槽位与同建筑数
+    # 统计当前队列已占用的州槽位与同建筑座数
     queued_by_state = {}
     queued_by_bldg = {}
     for row in q_now:
         sid = row.get("state")
         b = row.get("building")
+        lv = max(1, int(row.get("levels") or 1))
         if sid is not None:
-            queued_by_state[int(sid)] = queued_by_state.get(int(sid), 0) + 1
+            queued_by_state[int(sid)] = queued_by_state.get(int(sid), 0) + lv
         if b:
-            queued_by_bldg[b] = queued_by_bldg.get(b, 0) + 1
+            queued_by_bldg[b] = queued_by_bldg.get(b, 0) + lv
 
     # 清理已超过 30 天冷却期的失败州记录
     now_raw = ctx.get("date_raw")
@@ -3959,10 +4042,15 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
         hyst = float(params.get("hysteresis_factories", 1))
         min_facs = params.get("min_factories") or {}
 
-        # 按大类计算每条产线的目标厂数与底线保护
+        # 2026-12-07 (P2 根治): 手动清零停产的旧产线（如停掉 #13 Bf 109 E-4、新开 #14 Bf 109 E-5）
+        # 当存在其它在产军工线时，不参与 min_factories 回填与闲置军工兜底分配，杜绝 autopilot 自动复原已停产旧线。
+        active_mil = [l for l in mil if int(l.get("factories") or 0) > 0]
+        alloc_mil = active_mil if active_mil else mil
+
+        # 按大类计算每条在产线的目标厂数与底线保护
         target = {}
         for grp, ratio in ratios.items():
-            glines = [l for l in mil if _prod_group(l.get("equipment")) == grp]
+            glines = [l for l in alloc_mil if _prod_group(l.get("equipment")) == grp]
             if not glines:
                 continue
             cur_sum = sum(int(l.get("factories") or 0) for l in glines)
@@ -3970,7 +4058,7 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
                 share = (int(l.get("factories") or 0) / cur_sum) if cur_sum > 0 else (1.0 / len(glines))
                 target[l["index"]] = total_mil * float(ratio) * share
 
-        cur_counts = {l["index"]: int(l.get("factories") or 0) for l in mil}
+        cur_counts = {l["index"]: int(l.get("factories") or 0) for l in alloc_mil}
 
         def _min_floor(l):
             eq = str(l.get("equipment") or "")
@@ -3980,8 +4068,8 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
         if idle_mil > 0:
             desired = dict(cur_counts)
             left = idle_mil
-            # 先补齐低于 min_factories 的产线
-            for l in mil:
+            # 先补齐低于 min_factories 的在产线
+            for l in alloc_mil:
                 if left <= 0:
                     break
                 fl = _min_floor(l)
@@ -3993,7 +4081,7 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
             # 再按目标缺口逐厂分配（有缺口优先填缺口；若均达标则优先补给配比最高的大类，不浪费闲置军工）
             while left > 0:
                 best = max(
-                    mil,
+                    alloc_mil,
                     key=lambda l: (
                         float(target.get(l["index"], desired[l["index"]])) - desired[l["index"]],
                         float(ratios.get(_prod_group(l.get("equipment")), 0.0)),
@@ -4001,9 +4089,9 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
                 )
                 sf = float(target.get(best["index"], desired[best["index"]])) - desired[best["index"]]
                 if sf <= -hyst:
-                    # 所有产线均已超出滞回上限，仍将剩余闲置军工投入最高配比组防 IDLE_MIL
+                    # 所有在产线均已超出滞回上限，仍将剩余闲置军工投入最高配比组防 IDLE_MIL
                     best = max(
-                        mil,
+                        alloc_mil,
                         key=lambda l: (
                             float(ratios.get(_prod_group(l.get("equipment")), 0.0)),
                             -desired[l["index"]],
@@ -4012,7 +4100,7 @@ def _tick_production(g, st, st_cfg, ctx, dry_run=False):
                 desired[best["index"]] += 1
                 left -= 1
 
-            for l in mil:
+            for l in alloc_mil:
                 idx_l = l["index"]
                 if desired[idx_l] <= cur_counts[idx_l]:
                     continue
@@ -4336,7 +4424,29 @@ def _tick_divisions(g, st, st_cfg, ctx, dry_run=False):
                         continue
                 except Exception:
                     pass
-                g_role = army_roles.get(gptr) or str(grp.get("role") or "default")
+                g_role = army_roles.get(gptr) or str(grp.get("role") or "")
+                # 2026-12-07 (P2 根治): 重设 Standing Orders 清空内存 army_roles 后，
+                # 对未标记角色且未满编的既有集团军，抽样其现有师模板推断真实角色，
+                # 避免把新步兵师误建第 4 军而不并入 2/24 的第 3 军。
+                if not g_role:
+                    if role != "default" and role_rules:
+                        try:
+                            import armyops_win as _aw_r
+                            og_i = _parse_ptr(gptr)
+                            if og_i:
+                                mem_divs = list(_aw_r.divisions_of(g, og_i) or ())[:3]
+                                inferred = [
+                                    _match_division_role(_division_template_name(g, md), role_rules)
+                                    for md in mem_divs
+                                ]
+                                non_def = [r_i for r_i in inferred if r_i != "default"]
+                                if non_def:
+                                    g_role = max(set(non_def), key=non_def.count)
+                                    army_roles[gptr] = g_role
+                        except Exception:
+                            pass
+                    if not g_role:
+                        g_role = "default"
                 if role != "default" and g_role != role:
                     continue
                 cand_groups.append(grp)
@@ -4687,12 +4797,15 @@ def status(g, tag=None, journal_limit=15):
         hb_raw = st.get("last_heartbeat_date_raw") or st.get("started_date_raw")
         if hb_raw is not None:
             since_hb = round(max(0.0, (int(d["raw"]) - int(hb_raw)) / 24.0), 2)
+    tail_rows = list((st.get("journal") or [])[-int(journal_limit or 15):])
+    cur_phase = st.get("current_phase")
     return {
         "ok": True,
         "active": True,
         "name": compiled.get("name"),
         "tag": compiled.get("tag"),
-        "current_phase": st.get("current_phase"),
+        "phase": cur_phase,
+        "current_phase": cur_phase,
         "phases": [p["name"] for p in compiled.get("phases") or ()],
         "sticky_floor_index": st.get("sticky_floor_index"),
         "compiled_at_date": st.get("compiled_at_date"),
@@ -4703,7 +4816,8 @@ def status(g, tag=None, journal_limit=15):
         "no_progress_streak": st.get("no_progress_streak", 0),
         "kernel_floor": dict(kf),
         "last_wake_trigger": st.get("last_wake_trigger"),
-        "journal_tail": list((st.get("journal") or [])[-int(journal_limit or 15):]),
+        "journal": list(tail_rows),
+        "journal_tail": tail_rows,
     }
 
 
@@ -4724,7 +4838,7 @@ def format_briefing_section(st_summary):
     ]
     tail = st_summary.get("journal_tail") or []
     recent_ops = [
-        "%s:%s" % (x.get("domain"), x.get("action"))
+        "%s:%s%s" % (x.get("domain"), x.get("action"), "" if x.get("ok", True) else "[FAIL]")
         for x in tail[-5:]
         if x.get("domain") not in ("system",)
     ]

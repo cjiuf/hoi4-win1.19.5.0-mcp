@@ -93,6 +93,8 @@ DOC_ACTIVE_TPL = 0x10            # 槽内 CGrandDoctrineTemplate* 指针
 DOC_TPL_KEY = 0x28               # CGrandDoctrineTemplate+0x28 std::string 键("GRAND_DOCTRINE_*")
 GS_MAJORS = 0x328                # cap 9 size 7
 GS_ARMIES = 0x640                # CPdxArray<CArmy*>      42 / 35
+GS_WORLD_THREAT = 0x6B0          # 2026-12-07 PE 0x1F1FB0 (GetWorldTension) 实证: -> CWorldThreat*
+WT_TENSION = 0x08                # CWorldThreat+0x08: int64 fixed(1e5) 世界紧张度 (0.0..1.0)
 GS_DIV_TEMPLATES = 0x6F0         # CReferencedDivisionTemplate 711 / 705
 GS_EQUIPMENT = 0x708             # CEquipmentVariant      5395 / 4513
 GS_PAUSE_HOURS = None            # UNVERIFIED
@@ -121,6 +123,7 @@ CO_STATES_C = 0x4A8              # third state list
 CO_CONTROLLER_AREAS = 0x548      # 2026-12-06 0注入实证: CPdxArray<CControllerArea*> 逐省真实实控连通块
 CA_PROVINCES = 0x30              # CControllerArea+0x30: CPdxArray<CProvince*> 该控制块内全部实控省
 CO_ARMIES = 0x290                # CPdxArray<CArmy*> 42 / 30
+CO_MODIFIER_TOTALS = 0x5B8       # 2026-12-07 PE 0x5A5210 (GetModifier) 实证: CPdxArray<{i32 mid; 4 pad; i64 val}> 引擎全来源汇总表
 CO_MODIFIERS = 0x5D0             # CPdxArray<CModifier*>
 CO_STABILITY_BASE = 0x10D0       # int64 fixed(1e5): BASE stability only.
                                  #   GER 0.70 / FRA 0.45 / ENG 0.596 / SOV 0.50.
@@ -128,6 +131,8 @@ CO_STABILITY_BASE = 0x10D0       # int64 fixed(1e5): BASE stability only.
                                  #   +11 points; the computed value is not stored.
 CO_WARSUPPORT_BASE = 0x10D8      # int64 fixed(1e5): BASE war support.
                                  #   GER 0.30 (UI 35%), FRA 0.10, ENG 0.10, SOV 0.30.
+CO_STABILITY_PROPAGANDA = 0x14C0 # 2026-12-07 PE 0x7409DD (GetStability) 实证: int64 Q15 (/ 32768.0) STABILITY_PROPAGANDA
+CO_STABILITY_COASTAL_PROT = 0x1600 # 2026-12-07 PE 0x740EF2 (GetStability) 实证: int64 fixed(1e5) 沿海核心州制海稳定度加成
 
 # status sub-objects (all RTTI-verified pointers)
 CO_TECHNOLOGY_STATUS = 0xF60     # CTechnologyStatus*
@@ -796,6 +801,10 @@ PS_MIL_LINES = 0x58
 PS_CONSTRUCTION = 0x70
 PS_VARIANTS_ALL = 0xA0
 PS_VARIANTS_ACTIVE = 0xB8
+PS_MIL_TOTAL_FIXED = 0x2D0       # 2026-12-07 PE 0xEDA676 实证: int64 fixed(1e5) 军工有效总厂(含合规/离岸/进贡)
+PS_DOCK_TOTAL_FIXED = 0x330      # 2026-12-07 PE 0xEDA64D 实证: int64 fixed(1e5) 船坞有效总厂(含合规/离岸/进贡)
+PS_CIV_TOTAL_FIXED = 0x390       # 2026-12-07 PE 0xEDA640 实证: int64 fixed(1e5) 民工总可用(含合规/离岸/进贡+贸易出口民工)
+PS_CIV_TRADE_EXPORT = 0x3E0      # 2026-12-07 PE 0xEDA70E + 活档实证: int32 贸易出口获利民工(顶栏总厂口径不含此项)
 ML_OWNER = 0x20
 ML_PRIORITY = 0xF0
 ML_FACTORIES = 0x18

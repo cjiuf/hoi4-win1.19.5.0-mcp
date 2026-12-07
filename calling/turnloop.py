@@ -753,6 +753,7 @@ class TurnLoop:
                     "research finished:",
                     "research slot freed",
                     "idle military factories:",
+                    "idle naval dockyards:",
                     "construction queue empty",
                     "divisions ready to deploy:",
                     "new event:",
@@ -766,7 +767,9 @@ class TurnLoop:
                     or (now_h_ap is not None and last_ap_tick_h is not None
                         and (now_h_ap - last_ap_tick_h) >= ap_interval_h)
                 )
+                ap_ran_this_iter = False
                 if ap_due:
+                    ap_ran_this_iter = True
                     ap_res = ap_mod.run_tick(g, prev_snap=prev, cur_snap=cur)
                     ap_ticks += 1
                     ap_actions_total += len(ap_res.get("actions") or ())
@@ -836,16 +839,53 @@ class TurnLoop:
             # 2026-11-23: 闸门 A 跑表期红点巡检 —— 任意新阻塞红点立即强制停表唤醒模型
             # 2026-11-25: 尊重全局开关 reddots.CONFIG['enabled']，使 hoi4_red_dot_guard(enabled=false)
             # 与闸门 B/C 语义完全统一。
+            # 2026-12-07 (P1 竞态根治): 当 Standing Orders 激活时，若闸门 A 命中可由自动驾驶
+            # 接管的例行红点（NO_FOCUS / IDLE_RESEARCH / IDLE_MIL / IDLE_DOCK / EMPTY_CONSTRUCTION /
+            # UNASSIGNED_DIVS / ARMY_NO_GENERAL / PENDING_EVENT / PP_CAP / *_XP_CAP）且本轮尚未执行
+            # autopilot.run_tick()，先当帧补跑一次 run_tick() 消化红点再复评，杜绝红点门禁抢跑停表！
+            _AP_SOLVABLE_RD = frozenset({
+                "NO_FOCUS", "IDLE_RESEARCH", "IDLE_MIL", "IDLE_DOCK",
+                "EMPTY_CONSTRUCTION", "UNASSIGNED_DIVS", "ARMY_NO_GENERAL",
+                "PENDING_EVENT", "PP_CAP", "ARMY_XP_CAP", "NAVY_XP_CAP", "AIR_XP_CAP",
+            })
             red_dot_blocking = []
             _obs_acked_in_rd = False
             if respect_red_dots:
                 try:
                     import reddots as _rd
                     if _rd.CONFIG.get("enabled", True):
-                        try:
-                            _rd_ev = _rd.evaluate(g, fast=True, ignore_codes=ignore_red_dots)
-                        except TypeError:
-                            _rd_ev = _rd.evaluate(g, fast=True)
+                        def _eval_rd_once():
+                            try:
+                                return _rd.evaluate(g, fast=True, ignore_codes=ignore_red_dots)
+                            except TypeError:
+                                return _rd.evaluate(g, fast=True)
+
+                        _rd_ev = _eval_rd_once()
+                        if (
+                            _rd_ev.get("has_blocking")
+                            and ap_on
+                            and ap_mod is not None
+                            and not locals().get("ap_ran_this_iter", False)
+                        ):
+                            _hit_codes = {
+                                x.get("code") for x in (_rd_ev.get("blocking") or ())
+                                if isinstance(x, dict)
+                            }
+                            if _hit_codes & _AP_SOLVABLE_RD:
+                                _ap_res_rd = ap_mod.run_tick(g, prev_snap=prev, cur_snap=cur)
+                                ap_ticks += 1
+                                ap_actions_total += len(_ap_res_rd.get("actions") or ())
+                                if cur.get("date_raw") is not None:
+                                    last_ap_tick_h = cur.get("date_raw")
+                                if _ap_res_rd.get("actions"):
+                                    cur = snapshot(g, signals)
+                                if _ap_res_rd.get("wake_triggers"):
+                                    ap_floor_woke = True
+                                    ap_wake_triggers = list(_ap_res_rd["wake_triggers"])
+                                    for _t in ap_wake_triggers[:5]:
+                                        reasons.append("autopilot[%s]: %s" % (_t.get("floor"), _t.get("detail")))
+                                _rd_ev = _eval_rd_once()
+
                         _obs_acked_in_rd = any(
                             isinstance(x, dict) and x.get("code") == "OBSOLETE_LINE"
                             for x in (_rd_ev.get("acked") or ())

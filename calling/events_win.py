@@ -116,7 +116,7 @@ _BUILTIN_COUNTRY_NAMES = {
     "SWE": ("瑞典", "瑞典的", "Sweden", "Swedish"),
 }
 
-# 从事件 ID 片段启发式推断常见 FROM 国家（仅在事件上下文未给出显式 FROM 时启用）
+# 从事件 ID 片段启发式推断常见 FROM 国家（仅在事件上下文未给出显式 FROM 且不等于本国时启用）
 _EVENT_ID_FROM_HINTS = (
     ("switzerland", "SWI"),
     ("toa_ven_", "VEN"),
@@ -125,6 +125,23 @@ _EVENT_ID_FROM_HINTS = (
     ("persia", "PER"),
     ("japan", "JAP"),
     ("soviet", "SOV"),
+    ("turkey", "TUR"),
+    ("greece", "GRE"),
+    ("bulgaria", "BUL"),
+    ("czech", "CZE"),
+    ("poland", "POL"),
+    ("austria", "AUS"),
+    ("hungary", "HUN"),
+    ("romania", "ROM"),
+    ("italy", "ITA"),
+    ("france", "FRA"),
+    ("britain", "ENG"),
+    ("spain", "SPR"),
+    ("finland", "FIN"),
+    ("sweden", "SWE"),
+    ("norway", "NOR"),
+    ("denmark", "DEN"),
+    ("china", "CHI"),
 )
 
 
@@ -205,7 +222,8 @@ def _load_scripted_loc_defs():
             if os.path.isdir(sdir):
                 for fp in sorted(_glob.glob(os.path.join(sdir, "*.txt"))):
                     try:
-                        raw = open(fp, encoding="utf-8", errors="replace").read()
+                        with open(fp, encoding="utf-8", errors="replace") as _fh:
+                            raw = _fh.read()
                     except OSError:
                         continue
                     clean = _re.sub(r"#[^\n]*", "", raw)
@@ -251,9 +269,14 @@ def _country_display_name(tag, kind, lg, g=None):
     tu = str(tag or "").strip().upper()
     if not tu or len(tu) != 3:
         return None
-    is_adj = kind.lower() in ("getadjective", "getadj")
-    # 1) 活进程零注入读取（精确反映当前政体/意识形态国名）
-    if g is not None and getattr(g, "p", None) is not None and hasattr(g, "country"):
+    # HOI4 内部脚本别名：SOU 为苏联动态标签别名
+    if tu == "SOU":
+        tu = "SOV"
+    kind_l = str(kind or "").lower()
+    is_adj = kind_l in ("getadjective", "getadj")
+    is_non_ideo = kind_l in ("getnonideologyname", "getnonideologynamecap")
+    # 1) 活进程零注入读取（精确反映当前政体/意识形态国名；non-ideology 跳过直接读基础国名）
+    if not is_non_ideo and g is not None and getattr(g, "p", None) is not None and hasattr(g, "country"):
         try:
             from domains._shared import item_name as _it_nm
             co = g.country(tu)
@@ -266,11 +289,12 @@ def _country_display_name(tag, kind, lg, g=None):
     # 2) 游戏本地化表（含政体后缀优先）
     full_loc = _load_full_loc(lg)
     if full_loc:
-        cand_keys = (
-            [tu + "_ADJ", tu + "_fascism_ADJ", tu + "_democratic_ADJ", tu + "_communism_ADJ", tu + "_neutrality_ADJ"]
-            if is_adj
-            else [tu + "_DEF", tu, tu + "_neutrality_DEF", tu + "_fascism_DEF", tu + "_democratic_DEF", tu + "_communism_DEF"]
-        )
+        if is_adj:
+            cand_keys = [tu + "_ADJ", tu + "_fascism_ADJ", tu + "_democratic_ADJ", tu + "_communism_ADJ", tu + "_neutrality_ADJ"]
+        elif is_non_ideo:
+            cand_keys = [tu, tu + "_neutrality", tu + "_DEF", tu + "_neutrality_DEF"]
+        else:
+            cand_keys = [tu + "_DEF", tu, tu + "_neutrality_DEF", tu + "_fascism_DEF", tu + "_democratic_DEF", tu + "_communism_DEF"]
         for ck in cand_keys:
             v = full_loc.get(ck)
             if v:
@@ -414,15 +438,67 @@ def _eval_scripted_loc(name, scope_tag, lg, g=None, root_tag=None):
             fb = ("莫洛托夫-里宾特洛甫条约" if sov_comm else "德俄互不侵犯条约") if lg == "zh" else "Molotov-Ribbentrop Pact"
         return _lookup_event_loc_fallback(lkey, lg) or fb
 
-    # 3) 通用 common/scripted_localisation/*.txt 规则求值（支持 check_variable 与 has_government）
+    # 3) 通用 common/scripted_localisation/*.txt 规则求值
+    # 2026-12-07: 同时支持 check_variable 与完整 legality._eval_tristate
+    # （覆盖 has_government / has_completed_focus / OR / NOT，如 GetAutobahnName /
+    # GetStrengthenKriegsmarineName / GetKfdWagenNames / GetReichsWerkeName 等全游戏规则）。
     sdefs = _load_scripted_loc_defs()
     entries = sdefs.get(sname)
     if not entries:
         return None
     c_vars = None
+    leg_mod = None
+    leg_st = None
+
+    def _get_leg_state():
+        nonlocal leg_mod, leg_st
+        if leg_st is not None:
+            return leg_mod, leg_st
+        try:
+            import legality as _leg_sl
+            leg_mod = _leg_sl
+            gov = None
+            focuses = set()
+            ideas = None
+            if g is not None:
+                try:
+                    pol_sl = g.politics(eff_tag) if hasattr(g, "politics") else None
+                    if isinstance(pol_sl, dict):
+                        gov = pol_sl.get("ruling_ideology")
+                        if pol_sl.get("active_ideas") is not None:
+                            ideas = set(pol_sl.get("active_ideas") or ())
+                except Exception:
+                    pass
+                if gov is None:
+                    try:
+                        gov = _leg_sl.ruling_ideology(g, eff_tag)
+                    except Exception:
+                        gov = None
+                if hasattr(g, "completed_focuses"):
+                    try:
+                        rf = g.completed_focuses(eff_tag) or []
+                        if isinstance(rf, dict):
+                            rf = rf.get("focuses") or []
+                        focuses = {f if isinstance(f, str) else f.get("key") for f in rf}
+                    except Exception:
+                        focuses = set()
+            if gov is None and eff_tag == "GER":
+                gov = "fascism"
+            leg_st = {
+                "tag": eff_tag,
+                "government": gov,
+                "focuses": focuses,
+                "active_ideas": ideas,
+            }
+        except Exception:
+            leg_mod, leg_st = None, {}
+        return leg_mod, leg_st
+
     for trig_txt, lkey in entries:
         t_clean = trig_txt.strip()
         if not t_clean:
+            if lkey == "empty_key":
+                return ""
             val = _lookup_event_loc_fallback(lkey, lg)
             return _expand_dollar_refs(val, lg) if val else None
         # 支持简单单条 check_variable = { var = N }
@@ -430,15 +506,25 @@ def _eval_scripted_loc(name, scope_tag, lg, g=None, root_tag=None):
             r"check_variable\s*=\s*\{\s*([A-Za-z0-9_]+)\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\}",
             t_clean,
         )
-        if m_cv and g is not None and hasattr(g, "country_variables"):
-            if c_vars is None:
-                try:
-                    c_vars = g.country_variables(eff_tag) or {}
-                except Exception:
-                    c_vars = {}
-            want_v = float(m_cv.group(2))
-            got_v = c_vars.get(m_cv.group(1).lower())
-            if got_v is not None and abs(float(got_v) - want_v) < 1e-3:
+        if m_cv:
+            if g is not None and hasattr(g, "country_variables"):
+                if c_vars is None:
+                    try:
+                        c_vars = g.country_variables(eff_tag) or {}
+                    except Exception:
+                        c_vars = {}
+                want_v = float(m_cv.group(2))
+                got_v = c_vars.get(m_cv.group(1).lower())
+                if got_v is not None and abs(float(got_v) - want_v) < 1e-3:
+                    if lkey == "empty_key":
+                        return ""
+                    val = _lookup_event_loc_fallback(lkey, lg)
+                    return _expand_dollar_refs(val, lg) if val else None
+            continue
+        lm, lst = _get_leg_state()
+        if lm is not None and lst:
+            unk_sl = []
+            if lm._eval_tristate(t_clean, lst, unk_sl) is True:
                 if lkey == "empty_key":
                     return ""
                 val = _lookup_event_loc_fallback(lkey, lg)
@@ -463,11 +549,26 @@ def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, even
 
     from_u = str(from_tag).upper() if from_tag else None
     if not from_u and event_id:
-        eid_low = str(event_id).lower()
+        eid_s = str(event_id)
+        eid_low = eid_s.lower()
         for hint, htag in _EVENT_ID_FROM_HINTS:
-            if hint in eid_low:
+            if hint in eid_low and htag != root_u:
                 from_u = htag
                 break
+        # 2026-12-07: 自动推导 `TAG_*` 事件前缀（如 AUS_political_events.15 -> AUS,
+        # AFG_political_events.20 -> AFG），自动跳过 DLC/通用前缀。
+        if not from_u:
+            _NON_COUNTRY_PREFS = frozenset({
+                "WUW", "BBA", "TOA", "MTG", "NSB", "LAR", "AAT", "DOD", "TFV",
+                "WTT", "BFT", "GOE", "DLC", "NEW", "GEN", "WAR", "AI_",
+            })
+            m_pref = _re.match(r"^([A-Z]{3})_", eid_s)
+            if m_pref:
+                cand_t = m_pref.group(1)
+                if cand_t not in _NON_COUNTRY_PREFS and cand_t != root_u:
+                    # 若在游戏本地化或内置国名中能解析出真实国名，则确认为发送方 TAG
+                    if _country_display_name(cand_t, "GetName", lg, g=g):
+                        from_u = cand_t
 
     if "[" in cur and "]" in cur:
         br_pat = _re.compile(r"\[([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)\]")
@@ -527,7 +628,10 @@ def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, even
                 scope_parts, fn = parts[:-1], parts[-1]
                 sc_tag = _resolve_scope_chain(scope_parts)
                 fn_l = fn.lower()
-                if fn_l in ("getnamedef", "getnamedefcap", "getname", "getnamecap", "getadjective", "getadj"):
+                if fn_l in (
+                    "getnamedef", "getnamedefcap", "getname", "getnamecap",
+                    "getadjective", "getadj", "getnonideologyname", "getnonideologynamecap",
+                ):
                     if sc_tag:
                         nm = _country_display_name(sc_tag, fn, lg, g=g)
                         if nm:

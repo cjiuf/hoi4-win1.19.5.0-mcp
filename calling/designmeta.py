@@ -23,7 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 import session_state as _SS
 
-_CACHE_SCHEMA = 2
+_CACHE_SCHEMA = 3
 
 # 源自 HOI4 1.19.5.0 common/defines/00_defines.lua 的权威默认 XP 成本
 DEFAULT_MODULE_ADD_XP = 5.0
@@ -345,11 +345,14 @@ def _parse_modules(
             scalars, subblocks = _parse_block_items(mblk)
             kv: Dict[str, str] = {}
             allow_eq: List[str] = []
+            add_eq: List[str] = []
             forbid_eq: List[str] = []
             forbid_exact: List[str] = []
             for k, v in scalars:
                 if k == "allow_equipment_type":
                     allow_eq.append(v)
+                elif k == "add_equipment_type":
+                    add_eq.append(v)
                 elif k == "forbid_equipment_type":
                     forbid_eq.append(v)
                 elif k == "forbid_equipment_type_exact_match":
@@ -364,7 +367,9 @@ def _parse_modules(
             convert_from: List[Dict[str, Any]] = []
             mission_stats: List[Dict[str, Any]] = []
             for sk, sblk in subblocks:
-                if sk == "add_stats":
+                if sk == "add_equipment_type":
+                    add_eq.extend(_parse_token_list(sblk))
+                elif sk == "add_stats":
                     add_stats.update(_parse_float_map(sblk, macros))
                 elif sk == "multiply_stats":
                     mult_stats.update(_parse_float_map(sblk, macros))
@@ -427,6 +432,7 @@ def _parse_modules(
                 "mission_stats": mission_stats,
                 "build_cost_resources": resources,
                 "can_convert_from": convert_from,
+                "add_equipment_type": add_eq,
                 "allow_equipment_type": allow_eq,
                 "forbid_equipment_type": forbid_eq,
                 "forbid_equipment_type_exact_match": forbid_exact,
@@ -484,12 +490,15 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
             resources: Dict[str, float] = {}
             upgrades: List[str] = []
             limits: List[Dict[str, Any]] = []
+            allowed_types: List[str] = []
             if kv.get("module_slots") == "inherit":
                 slots_mode = "inherit"
 
             for sk, sblk in subblocks:
                 if sk == "module_slots":
                     slots_mode = _parse_module_slots_block(sblk)
+                elif sk == "allowed_types":
+                    allowed_types.extend(_parse_token_list(sblk))
                 elif sk == "default_modules":
                     dm_sc, _ = _parse_block_items(sblk)
                     for dk, dv in dm_sc:
@@ -526,6 +535,8 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
                 "is_archetype": kv.get("is_archetype", "no").lower() == "yes",
                 "is_buildable": kv.get("is_buildable", "yes").lower() != "no",
                 "type": kv.get("type", ""),
+                "type_override": kv.get("type_override", ""),
+                "allowed_types": allowed_types,
                 "interface_category": kv.get("interface_category", ""),
                 "file": fn,
                 "slots_mode": slots_mode,
@@ -563,6 +574,8 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
         merged_limits: List[Dict[str, Any]] = []
         inherited_iface = ""
         inherited_type = ""
+        inherited_type_override = ""
+        inherited_allowed_types: List[str] = []
 
         for base in base_chain:
             merged_stats.update(base.get("base_stats") or {})
@@ -584,6 +597,10 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
                 inherited_iface = base["interface_category"]
             if base.get("type"):
                 inherited_type = base["type"]
+            if base.get("type_override"):
+                inherited_type_override = base["type_override"]
+            if base.get("allowed_types"):
+                inherited_allowed_types = list(base["allowed_types"])
 
         # 叠加当前定义
         merged_stats.update(cur["stats"])
@@ -617,6 +634,8 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
 
         iface = cur["interface_category"] or inherited_iface
         eq_type = cur["type"] or inherited_type
+        type_override = cur["type_override"] or inherited_type_override
+        allowed_types_merged = list(cur["allowed_types"]) if cur["allowed_types"] else list(inherited_allowed_types)
         domain = _infer_domain(key, f"{iface} {eq_type}", cur["file"])
 
         res = {
@@ -627,6 +646,8 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
             "is_archetype": bool(cur["is_archetype"]),
             "is_buildable": bool(cur["is_buildable"]),
             "type": eq_type,
+            "type_override": type_override,
+            "allowed_types": allowed_types_merged,
             "interface_category": iface,
             "domain": domain,
             "xp_branch": _domain_to_xp_branch(domain),
@@ -648,6 +669,46 @@ def _parse_chassis(gdir: str, eq_to_techs: Dict[str, List[str]]) -> Dict[str, Di
         if r.get("module_slots"):
             out[k] = r
     return out
+
+
+def _parse_derived_archetypes(gdir: str) -> Dict[str, str]:
+    """解析 ``common/units/equipment/*.txt`` 中的 ``duplicate_archetypes`` 角色派生映射。
+
+    返回 ``{"<base_archetype>:<role_type>": "<derived_archetype>"}``，例如：
+    ``"small_plane_airframe:cas" -> "small_plane_cas_airframe"``。
+    自动跳过 ``module_slots = none`` 的非设计器旧兼容条目（如 ``jet_fighter_equipment``）。
+    """
+    mapping: Dict[str, str] = {}
+    eq_glob = os.path.join(gdir, "common", "units", "equipment", "*.txt")
+    for ef in sorted(glob.glob(eq_glob)):
+        try:
+            with open(ef, "r", encoding="utf-8", errors="ignore") as fh:
+                clean = _strip_comments(fh.read())
+        except OSError:
+            continue
+        if "duplicate_archetypes" not in clean:
+            continue
+        for dkey, dblk in _iter_container_blocks(clean, "duplicate_archetypes"):
+            scalars, subblocks = _parse_block_items(dblk)
+            kv = dict(scalars)
+            if (
+                str(kv.get("module_slots", "")).lower() == "none"
+                or str(kv.get("only_duplicate_archetype", "")).lower() == "yes"
+            ):
+                continue
+            base_arch = kv.get("archetype")
+            if not base_arch:
+                continue
+            role_types: List[str] = []
+            if kv.get("type"):
+                role_types.append(kv["type"])
+            for sk, sblk in subblocks:
+                if sk == "type":
+                    role_types.extend(_parse_token_list(sblk))
+            for rt in role_types:
+                if rt and rt != "armor":
+                    mapping.setdefault(f"{base_arch}:{rt}", dkey)
+    return mapping
 
 
 def _parse_upgrades(gdir: str) -> Dict[str, Dict[str, Any]]:
@@ -764,6 +825,7 @@ def load_design_db(gdir: Optional[str] = None, force_rebuild: bool = False) -> D
     mod_to_techs, eq_to_techs, sp_modules = _parse_tech_and_sp_unlocks(gd)
     modules = _parse_modules(gd, mod_to_techs, sp_modules)
     chassis = _parse_chassis(gd, eq_to_techs)
+    derived_archetypes = _parse_derived_archetypes(gd)
     upgrades = _parse_upgrades(gd)
 
     db = {
@@ -771,6 +833,7 @@ def load_design_db(gdir: Optional[str] = None, force_rebuild: bool = False) -> D
         "fingerprint": fp,
         "modules": modules,
         "chassis": chassis,
+        "derived_archetypes": derived_archetypes,
         "upgrades": upgrades,
         "defines": {
             "add_xp": DEFAULT_MODULE_ADD_XP,
@@ -953,6 +1016,130 @@ def resolve_base_chassis_key(chassis_key: str, db: Optional[Dict[str, Any]] = No
     return ck
 
 
+# HOI4 1.19.5.0 x_plane_airframes.txt / plane_airframes.txt 静态权威兜底表（供离线单测/精简 db 使用）
+_FALLBACK_DERIVED_ARCHETYPES: Dict[str, str] = {
+    "small_plane_airframe:cas": "small_plane_cas_airframe",
+    "small_plane_airframe:naval_bomber": "small_plane_naval_bomber_airframe",
+    "small_plane_airframe:suicide": "small_plane_suicide_airframe",
+    "cv_small_plane_airframe:cas": "cv_small_plane_cas_airframe",
+    "cv_small_plane_airframe:naval_bomber": "cv_small_plane_naval_bomber_airframe",
+    "cv_small_plane_airframe:suicide": "cv_small_plane_suicide_airframe",
+    "medium_plane_airframe:heavy_fighter": "medium_plane_fighter_airframe",
+    "medium_plane_airframe:scout_plane": "medium_plane_scout_plane_airframe",
+    "large_plane_airframe:maritime_patrol_plane": "large_plane_maritime_patrol_plane_airframe",
+}
+
+_FALLBACK_PLANE_ARCH_DEFAULTS: Dict[str, Tuple[str, str, Tuple[str, ...]]] = {
+    # archetype: (base_type, type_override_slot, allowed_types)
+    "small_plane_airframe": (
+        "fighter",
+        "fixed_main_weapon_slot",
+        ("fighter", "interceptor", "cas", "naval_bomber", "suicide"),
+    ),
+    "cv_small_plane_airframe": (
+        "fighter",
+        "fixed_main_weapon_slot",
+        ("fighter", "interceptor", "cas", "naval_bomber", "suicide"),
+    ),
+    "medium_plane_airframe": (
+        "tactical_bomber",
+        "fixed_main_weapon_slot",
+        ("tactical_bomber", "heavy_fighter", "scout_plane"),
+    ),
+    "large_plane_airframe": (
+        "strategic_bomber",
+        "fixed_main_weapon_slot",
+        ("strategic_bomber", "maritime_patrol_plane"),
+    ),
+}
+
+_FALLBACK_CATEGORY_EQ_TYPES: Dict[str, Tuple[str, ...]] = {
+    "fighter_weapon": ("fighter", "heavy_fighter"),
+    "cas_weapon": ("cas", "tactical_bomber"),
+    "tac_weapon": ("cas", "tactical_bomber"),
+    "nav_bomber_weapon": ("naval_bomber", "maritime_patrol_plane"),
+    "recon_camera": ("scout_plane",),
+    "kamikaze_bomber_weapon": ("suicide",),
+    "strat_weapon": ("strategic_bomber",),
+}
+
+
+def resolve_effective_chassis_key(
+    chassis_key: str,
+    modules: Optional[Dict[str, str]],
+    db: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, str]:
+    """根据底盘 ``type_override`` 槽位主武器推导引擎真实的派生装备类型键。
+
+    2026-12-07 根治 1938.09.07 CTD (hoi4.exe+0x10A1017)：
+    在 BBA 飞机设计器中，轻型机身装 ``bomb_locks`` 时引擎要求 ``CEquipmentType``
+    必须切换为派生类型 ``small_plane_cas_airframe_<N>``（装 ``torpedo_mounting``
+    须切换为 ``small_plane_naval_bomber_airframe_<N>``，中型机身装机炮/机枪须切换为
+    ``medium_plane_fighter_airframe_<N>``，装侦察相机须切换为 ``medium_plane_scout_plane_airframe_<N>``，
+    大型机身装鱼雷须切换为 ``large_plane_maritime_patrol_plane_airframe_<N>``）。
+    若错用基础 ``small_plane_airframe_1``，会导致 ``type_mask`` 为 ``cas`` 而 ``eq_type``
+    为 ``fighter``，令 ``0xCAECD0`` 查找 ``CSubUnitDefinition*`` 返回 ``NULL`` 触发必现崩溃。
+
+    返回 ``(effective_chassis_key, role_type)``。
+    """
+    ck = str(chassis_key or "").strip()
+    if not ck:
+        return ck, ""
+    db = db or load_design_db()
+    base_ck = resolve_base_chassis_key(ck, db=db)
+    chassis_map = db.get("chassis") or {}
+    ch = chassis_map.get(base_ck) or {}
+    mods_db = db.get("modules") or {}
+
+    base_arch = str(ch.get("archetype") or "")
+    if not base_arch:
+        m_sfx = re.match(r"^(.+?)_(\d+)$", base_ck)
+        base_arch = m_sfx.group(1) if m_sfx else base_ck
+
+    fb = _FALLBACK_PLANE_ARCH_DEFAULTS.get(base_arch)
+    base_type = str(ch.get("type") or (fb[0] if fb else ""))
+    override_slot = str(ch.get("type_override") or (fb[1] if fb else ""))
+    allowed_types = list(ch.get("allowed_types") or (fb[2] if fb else ()))
+
+    # 无 type_override（如坦克/舰船底盘）：保持传入底盘键原样
+    if not override_slot:
+        return ck, base_type
+
+    clean_mods = {sk: mk for sk, mk in (modules or {}).items() if mk and mk != "empty"}
+    main_mod_key = clean_mods.get(override_slot)
+    if not main_mod_key:
+        return base_ck, base_type
+
+    mdef = mods_db.get(main_mod_key) or {}
+    mod_eq_types = list(mdef.get("add_equipment_type") or ())
+    if not mod_eq_types:
+        mcat = str(mdef.get("category") or "")
+        mod_eq_types = list(_FALLBACK_CATEGORY_EQ_TYPES.get(mcat, ()))
+
+    role_type = base_type
+    if mod_eq_types:
+        if allowed_types:
+            allowed_set = set(allowed_types)
+            for t in mod_eq_types:
+                if t in allowed_set:
+                    role_type = t
+                    break
+        else:
+            role_type = mod_eq_types[0]
+
+    if not role_type or role_type == base_type:
+        return base_ck, role_type or base_type
+
+    derived_map = dict(_FALLBACK_DERIVED_ARCHETYPES)
+    derived_map.update(db.get("derived_archetypes") or {})
+    derived_arch = derived_map.get(f"{base_arch}:{role_type}")
+    if not derived_arch:
+        return base_ck, role_type
+
+    suffix = base_ck[len(base_arch):] if base_ck.startswith(base_arch) else ""
+    return f"{derived_arch}{suffix}", role_type
+
+
 def estimate_design_stats(
     chassis_key: str,
     modules: Dict[str, str],
@@ -1053,7 +1240,8 @@ def validate_design(
 ) -> Dict[str, Any]:
     """全面静态校验装备设计合法性，返回 ``{ok, errors, warnings, xp_cost, xp_branch, preview_stats, resources}``。"""
     db = db or load_design_db()
-    ch = (db.get("chassis") or {}).get(chassis_key)
+    base_ck = resolve_base_chassis_key(chassis_key, db=db)
+    ch = (db.get("chassis") or {}).get(base_ck)
     if not ch:
         return {"ok": False, "errors": [f"未知的可设计底盘: {chassis_key}"], "warnings": []}
 
@@ -1155,9 +1343,14 @@ def validate_design(
             cbl = float((ups_db.get(uk) or {}).get("cost_by_level", 1.0))
             xp_cost += (new_lv - old_lv) * cbl
 
+    effective_ck, role_type = resolve_effective_chassis_key(chassis_key, clean_mods, db=db)
+
     return {
         "ok": len(errors) == 0,
-        "chassis": chassis_key,
+        "chassis": effective_ck,
+        "requested_chassis": chassis_key,
+        "effective_chassis": effective_ck,
+        "role_type": role_type,
         "domain": ch.get("domain"),
         "xp_branch": ch.get("xp_branch"),
         "xp_cost": round(xp_cost, 2),
