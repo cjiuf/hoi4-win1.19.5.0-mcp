@@ -1112,8 +1112,27 @@ def plan_front_allocation(
     local_enemy = tgt_divs_cnt + sum(int(f.get("enemy_divisions") or 0) for f in sec_fronts)
     if local_enemy <= 0:
         local_enemy = total_enemy
+    # 2026-12-06 (#7 根治): 区分“本次宣战新拉入联军 + 陆路接壤威胁”与“早已交战且无陆地接触的
+    # 跨海/流亡国（如 ENG 239 师、0 领土流亡国）”。若 diplo 提供了 effective_enemy_divisions_est
+    # 或 co_belligerent_details，则用有效敌军规模评估 suicidal，避免已对英开战时连备战对苏都被卡死。
+    overseas_already_war_divs = int(diplo.get("already_at_war_overseas_divisions") or 0)
+    if diplo.get("effective_enemy_divisions_est") is not None:
+        effective_enemy = int(diplo.get("effective_enemy_divisions_est") or 0)
+    elif diplo.get("co_belligerent_details"):
+        border_tags = {str(f.get("tag") or "").upper() for f in sec_fronts}
+        overseas_already_war_divs = sum(
+            int(r.get("divisions") or 0)
+            for r in (diplo.get("co_belligerent_details") or ())
+            if r.get("already_at_war") and str(r.get("tag") or "").upper() not in border_tags
+        )
+        effective_enemy = max(local_enemy, total_enemy - overseas_already_war_divs)
+    else:
+        effective_enemy = total_enemy
+    if effective_enemy <= 0:
+        effective_enemy = total_enemy
     force_ratio = round(my_divs / float(max(1, total_enemy)), 2) if total_enemy > 0 else None
     local_force_ratio = round(my_divs / float(max(1, local_enemy)), 2) if local_enemy > 0 else None
+    effective_force_ratio = round(my_divs / float(max(1, effective_enemy)), 2) if effective_enemy > 0 else None
 
     raw_blockers = list(diplo.get("diplomatic_blockers") or [])
     # 2026-11-26 (B2 根治): 已处于交战态（already at war）不是部署阻断，
@@ -1137,18 +1156,23 @@ def plan_front_allocation(
             % (shortfall, line_pool_divs, my_divs, protected_divs, sec_need_total,
                min(primary_cap_int, max(primary_provs, 4)), reserve_target, min_total_required)
         )
-    if force_ratio is not None and force_ratio < 0.45 and total_enemy >= 60:
+    if effective_force_ratio is not None and effective_force_ratio < 0.45 and effective_enemy >= 60:
         if already_at_war:
             warnings.append(
-                "战中全局兵力显著劣势：%s %d 师 vs 联军合计 %d 师（全局比 %.2f / 接壤局部比 %s），"
+                "战中有效敌军兵力显著劣势：%s %d 师 vs 有效威胁 %d 师（有效比 %.2f / 接壤局部比 %s / 全球含跨海已交战 %d 师），"
                 "已允许战中调兵救急但请优先固守关键战线"
-                % (me, my_divs, total_enemy, force_ratio, local_force_ratio)
+                % (me, my_divs, effective_enemy, effective_force_ratio, local_force_ratio, total_enemy)
             )
         else:
             warnings.append(
-                "战力严重悬殊：%s %d 师 vs 联军合计 %d 师（比值 %.2f），盲目宣战大概率溃败"
-                % (me, my_divs, total_enemy, force_ratio)
+                "战力严重悬殊：%s %d 师 vs 联军合计 %d 师（有效比 %.2f），盲目宣战大概率溃败"
+                % (me, my_divs, effective_enemy, effective_force_ratio)
             )
+    elif overseas_already_war_divs > 0 and force_ratio is not None and force_ratio < 0.45:
+        notes.append(
+            "已剔除早已交战且无陆地接触的跨海/流亡敌军约 %d 师（全局 %d 师 -> 有效新增/陆路威胁 %d 师，有效比 %.2f）"
+            % (overseas_already_war_divs, total_enemy, effective_enemy, effective_force_ratio or 0.0)
+        )
     for sf in sec_fronts:
         if sf["current_divisions_on_border"] < sf["recommended_divisions"]:
             warnings.append(
@@ -1156,16 +1180,18 @@ def plan_front_allocation(
                 % (sf["tag"], sf["current_divisions_on_border"], sf["recommended_divisions"], sf["supply_capacity"])
             )
 
-    # 2026-12-05 (T3 根治): 已处于交战态（already_at_war=True）且无硬阻塞 blockers 时，
-    # 调兵救火绝不应再被全球 27 国联军总数卡成 suicidal 拒绝执行；降级为 risky 放行部署并保留警告。
+    # 2026-12-05 (T3) + 2026-12-06 (#7):
+    #   1) 已处于交战态（already_at_war=True）且无硬阻塞 blockers 时不拦战中救急调兵；
+    #   2) 宣战前评估按 effective_force_ratio（剔除早已交战且无陆地接壤的跨海/流亡国）判定，
+    #      不再因跨海已交战盟友师数虚高卡死对新陆路目标（如 1941.04 备战对苏）的部署。
     if blockers:
         verdict = "suicidal"
     elif (not already_at_war) and (
-        (force_ratio is not None and force_ratio < 0.45 and total_enemy >= 60)
+        (effective_force_ratio is not None and effective_force_ratio < 0.45 and effective_enemy >= 60)
         or shortfall > max(6, line_pool_divs * 0.25)
     ):
         verdict = "suicidal"
-    elif shortfall > 0 or (force_ratio is not None and force_ratio < 0.75) or any(
+    elif shortfall > 0 or (effective_force_ratio is not None and effective_force_ratio < 0.75) or any(
         sf["current_divisions_on_border"] < sf["recommended_divisions"] for sf in sec_fronts
     ):
         verdict = "risky"
@@ -1210,8 +1236,11 @@ def plan_front_allocation(
         "protected_divisions": protected_divs,
         "line_pool_divisions": line_pool_divs,
         "total_enemy_divisions_est": total_enemy,
+        "effective_enemy_divisions_est": effective_enemy,
+        "already_at_war_overseas_divisions": overseas_already_war_divs,
         "local_enemy_divisions_est": local_enemy,
         "force_ratio": force_ratio,
+        "effective_force_ratio": effective_force_ratio,
         "local_force_ratio": local_force_ratio,
         "shortfall_divisions": shortfall,
         "reserve_divisions": total_reserve,

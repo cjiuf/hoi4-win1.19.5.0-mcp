@@ -43,6 +43,132 @@ class ResearchMixin:
         "special_forces_quality": "GRAND_DOCTRINE_SPECIAL_FORCES_QUALITY",
     }
 
+    _DOCTRINE_LOC_TO_KEY = {
+        "GRAND_DOCTRINE_MOBILE_WARFARE": "mobile_warfare",
+        "GRAND_DOCTRINE_SUPERIOR_FIREPOWER": "superior_firepower",
+        "GRAND_DOCTRINE_GRAND_BATTLEPLAN": "grand_battleplan",
+        "GRAND_DOCTRINE_MASS_ASSAULT": "mass_assault",
+        "GRAND_DOCTRINE_FLEET_IN_BEING": "fleet_in_being",
+        "GRAND_DOCTRINE_CONVOY_RAIDING": "convoy_raiding",
+        "GRAND_DOCTRINE_BASE_STRIKE": "base_strike",
+        "GRAND_DOCTRINE_BATTLEFIELD_SUPPORT": "battlefield_support",
+        "GRAND_DOCTRINE_OPERATIONAL_INTEGRITY": "operational_integrity",
+        "GRAND_DOCTRINE_STRATEGIC_DESTRUCTION": "strategic_destruction",
+        "GRAND_DOCTRINE_SPECIAL_FORCES_QUANTITY": "special_forces_quantity",
+        "GRAND_DOCTRINE_SPECIAL_FORCES_QUALITY": "special_forces_quality",
+    }
+
+    _DOCTRINE_SLOT_SERVICES = ("army", "navy", "air", "special_forces")
+
+    @classmethod
+    def _doctrine_service_of(cls, doctrine_or_loc):
+        """将大宗派键或本地化键归类为军种（army/navy/air/special_forces）。"""
+        s = str(doctrine_or_loc or "").lower()
+        if "special_forces" in s:
+            return "special_forces"
+        if any(k in s for k in ("fleet", "base_strike", "convoy", "trade_interdiction", "naval")):
+            return "navy"
+        if any(k in s for k in ("battlefield_support", "operational_integrity", "strategic_destruction", "air")):
+            return "air"
+        return "army"
+
+    def active_grand_doctrines(self, tag=None, force_refresh=False):
+        """零注入读取当前国家已激活的各军种大宗派（army/navy/air/special_forces）。
+
+        PE 1.19.5.0 实证结构（0xDE6340 / 0x14677A4）：
+          `doc_mgr = *(CGameState + 0x400)`
+          `entry   = *(doc_mgr + 0x08) + tag_idx * 0xA0`
+          `arr     = *(entry + 0x10)`（count `*(entry + 0x1C)`，步长 `0x50`）
+          `tpl     = *(arr + i * 0x50 + 0x10)` -> `std::string` 位于 `tpl + 0x28`
+        同时将观测结果按 `(pid, tag)` 写入会话缓存并同步 `_doctrine_service_locked`，
+        防止 Agent 对已有大宗派的存档调用 `unlock_doctrine` 误洗原宗派。
+        """
+        c = self._c(tag)
+        tag_u = str(getattr(c, "tag", None) or tag or "?").upper()
+        pid = getattr(getattr(self, "p", None), "pid", None)
+        cache_key = (pid, tag_u)
+        cache = getattr(self, "_doctrine_active_cache", None)
+        if cache is None:
+            cache = self._doctrine_active_cache = {}
+
+        if not force_refresh and cache_key in cache and sys.platform != "win32":
+            return dict(cache[cache_key])
+
+        by_service = {"army": None, "navy": None, "air": None, "special_forces": None}
+        by_loc = {}
+        source = "unavailable"
+        p = getattr(self, "p", None)
+        if sys.platform == "win32" and p is not None and hasattr(p, "u64"):
+            try:
+                gs = getattr(self, "gamestate", None)
+                doc_mgr = p.u64(gs + O.GS_DOCTRINE_MGR) if gs else 0
+                if doc_mgr and doc_mgr > 0x10000:
+                    base = p.u64(doc_mgr + O.DOC_MGR_BASE)
+                    cnt = int(p.i32(doc_mgr + O.DOC_MGR_COUNT) or 0)
+                    if hasattr(self, "_load_tags"):
+                        self._load_tags()
+                    t2i = getattr(self, "_tag2idx", None)
+                    tid = int(getattr(c, "tag_id", 0) or 0)
+                    idx = None
+                    if t2i is not None and 0 <= tid < len(t2i):
+                        idx = int(t2i[tid])
+                    elif 0 <= tid < cnt:
+                        idx = tid
+                    if base and base > 0x10000 and idx is not None and 0 <= idx < cnt:
+                        entry = base + idx * O.DOC_ENTRY_STRIDE
+                        arr_data = p.u64(entry + O.DOC_ACTIVE_ARR)
+                        arr_cnt = int(p.i32(entry + O.DOC_ACTIVE_COUNT) or 0)
+                        if arr_data and arr_data > 0x10000 and 0 < arr_cnt <= 16:
+                            source = "memory_zero_inject"
+                            for i in range(arr_cnt):
+                                tpl = p.u64(arr_data + i * O.DOC_ACTIVE_STRIDE + O.DOC_ACTIVE_TPL)
+                                if not tpl or tpl < 0x10000:
+                                    continue
+                                loc_nm = p.stdstring(tpl + O.DOC_TPL_KEY)
+                                if not loc_nm:
+                                    continue
+                                dkey = self._DOCTRINE_LOC_TO_KEY.get(loc_nm, loc_nm.lower())
+                                svc = (
+                                    self._DOCTRINE_SLOT_SERVICES[i]
+                                    if i < len(self._DOCTRINE_SLOT_SERVICES)
+                                    else self._doctrine_service_of(loc_nm)
+                                )
+                                by_service[svc] = dkey
+                                by_loc[svc] = loc_nm
+            except Exception:
+                pass
+
+        # 若当前环境无 PE 内存（如离线单测桩），融合此前缓存/已记录状态
+        if source != "memory_zero_inject" and cache_key in cache:
+            prev = cache[cache_key]
+            for svc, val in (prev.get("by_service") or {}).items():
+                if val and not by_service.get(svc):
+                    by_service[svc] = val
+            for svc, val in (prev.get("by_loc") or {}).items():
+                if val and not by_loc.get(svc):
+                    by_loc[svc] = val
+            source = prev.get("source") or "session_cache"
+
+        # 同步到 _doctrine_service_locked 供 reddots/overview 共享（零注入）
+        dlock = getattr(self, "_doctrine_service_locked", None)
+        if dlock is None:
+            dlock = self._doctrine_service_locked = set()
+        for svc, val in by_service.items():
+            if val:
+                dlock.add((pid, tag_u, svc))
+
+        out = {
+            "ok": source != "unavailable",
+            "tag": tag_u,
+            "source": source,
+            "by_service": by_service,
+            "by_loc": by_loc,
+            "active": [v for v in by_service.values() if v],
+        }
+        if source != "unavailable":
+            cache[cache_key] = out
+        return out
+
     # 2026-11-26 (B6 根治): common/technology_tags/00_technology.txt 定义的 DLC 互斥科技树组。
     # 未启用对应 DLC（BBA/NSB/MTG）时，另一侧科技模板虽仍驻留在内存中，但引擎 CanExecute 会
     # 拒绝研发（如未开 BBA 时 bba_early_transport_plane 不可研，实际使用的是 early_transport_plane）。
@@ -51,6 +177,61 @@ class ResearchMixin:
         (("armour_folder",), ("nsb_armour_folder",)),
         (("naval_folder",), ("mtgnavalfolder", "mtgnavalsupportfolder")),
     )
+
+    # 2026-12-06 (#11a 根治): 开启 La Resistance 情报机构 DLC 后，引擎禁用旧版 6 项加解密科技
+    _LAR_DISABLED_TECHS = frozenset({
+        "basic_encryption",
+        "improved_encryption",
+        "advanced_encryption",
+        "basic_decryption",
+        "improved_decryption",
+        "advanced_decryption",
+    })
+
+    def _has_la_resistance_dlc(self, tag=None):
+        """零注入检测当前对局是否启用了 La Resistance 情报机构 DLC。"""
+        # 1) 检查本国或大国 CCountry+CO_INTELLIGENCE_AGENCY (0xFC0) 是否存在真实情报机构指针
+        p = getattr(self, "p", None)
+        ag_off = getattr(O, "CO_INTELLIGENCE_AGENCY", None)
+        if p is not None and ag_off is not None and hasattr(p, "u64"):
+            check_tags = []
+            try:
+                check_tags.append(self._c(tag).tag)
+            except Exception:
+                pass
+            for mt in ("GER", "ENG", "FRA", "SOV", "USA", "ITA", "JAP"):
+                if mt not in check_tags:
+                    check_tags.append(mt)
+            for ct in check_tags:
+                try:
+                    co = self._c(ct)
+                    ag_ptr = p.u64(co.ptr + ag_off)
+                    if ag_ptr and ag_ptr > 0x10000:
+                        return True
+                except Exception:
+                    continue
+        # 2) 检查已知 LaR 专属国策是否存在（如 GER_reorganize_secret_services）
+        try:
+            comp = set(self.completed_focuses(tag) or ()) if hasattr(self, "completed_focuses") else set()
+            if "GER_reorganize_secret_services" in comp or "ENG_mi6" in comp:
+                return True
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "intelligence_agency"):
+                ia = self.intelligence_agency(tag)
+                if isinstance(ia, dict) and (ia.get("has_agency") or ia.get("agency_ptr") or ia.get("upgrades")):
+                    return True
+        except Exception:
+            pass
+        return False
+
+    def _active_dlcs(self, tag=None):
+        """返回纯只读推断的已启用 DLC 名称集合（当前重点支持 La Resistance）。"""
+        dlcs = set()
+        if self._has_la_resistance_dlc(tag=tag):
+            dlcs.add("La Resistance")
+        return dlcs
 
     def _inactive_dlc_folders(self, defs, researched=None, tag=None):
         """纯只读推断当前档未激活的 DLC 互斥科技树 folder 集合（0 注入）。"""
@@ -426,6 +607,8 @@ class ResearchMixin:
         active = {s["researching"] for s in self.research_slots(tag) if s.get("researching")}
         my_tag = self._c(tag).tag
         inactive_folders = self._inactive_dlc_folders(defs, researched=researched, tag=tag)
+        active_dlcs = self._active_dlcs(tag=tag)
+        has_lar = "La Resistance" in active_dlcs
         order = {"infantry": 0, "industry": 1, "computing": 2,
                  "armor": 3, "air": 4, "artillery": 5,
                  "support": 6, "naval": 7}
@@ -437,6 +620,10 @@ class ResearchMixin:
             if nm in researched or nm in active:
                 continue
             if d.get("always_no") or d.get("special_project_gated"):
+                continue
+            # 2026-12-06 (#11a): 过滤被已启用 DLC 禁用的分支科技（如 LaR 下旧加解密 6 项）
+            dis_dlcs = set(d.get("disabled_by_dlcs") or ())
+            if (dis_dlcs & active_dlcs) or (has_lar and nm in self._LAR_DISABLED_TECHS):
                 continue
             # Focus-granted modifier techs have no folder; they are not in the tree.
             folder = d.get("folder")
@@ -660,6 +847,22 @@ class ResearchMixin:
             import techdata as _td
             _defs_all = _td.load() or {}
             _info = _defs_all.get(tech_name) or {}
+            _active_dlcs = self._active_dlcs(tag=tag)
+            _dis_dlcs = set(_info.get("disabled_by_dlcs") or ())
+            if (_dis_dlcs & _active_dlcs) or ("La Resistance" in _active_dlcs and tech_name in self._LAR_DISABLED_TECHS):
+                _hit_dlcs = sorted(_dis_dlcs & _active_dlcs) or ["La Resistance"]
+                return {
+                    "ok": False,
+                    "tech": tech_name,
+                    "slot": slot,
+                    "blocked_by": "disabled_by_dlc",
+                    "failure_class": "content",
+                    "disabled_by_dlcs": _hit_dlcs,
+                    "error": (
+                        "%s 在已启用的 DLC (%s) 下被引擎禁用（La Resistance 改由情报机构破译密码），不可研发"
+                        % (tech_name, ", ".join(_hit_dlcs))
+                    ),
+                }
             _folder = _info.get("folder") or ""
             if _folder:
                 _inactive = self._inactive_dlc_folders(_defs_all, researched=_researched_now, tag=tag)
@@ -987,18 +1190,63 @@ class ResearchMixin:
             return found
         return found
 
-    def unlock_doctrine(self, doctrine, tag=None):
+    def unlock_doctrine(self, doctrine, tag=None, force_switch=False):
         """Unlock a grand doctrine (mobile_warfare / superior_firepower / ...).
 
-        The command is NDoctrines::CUnlockGrandDoctrineCommand (vtable 0x4360C28,
-        +0x28 = CGrandDoctrineTemplate*, +0x30 = 0). Success is verified by
-        finding the template pointer in the country's doctrine store at
-        CCountry+0x15E0, not by trusting the command's return value.
+        HOI4 1.19 中同军种 Grand Doctrine 为覆盖切换而非并行装备“第二门大宗派”。
+        为防止误洗掉玩家/存档原本已点满的主宗派，默认先零注入核查当前已激活大宗派：
+        若同军种已有其他大宗派激活，默认拒绝覆盖，仅当显式传入 `force_switch=True` 时放行。
         """
-        loc = self.DOCTRINE_LOC.get(str(doctrine or "").lower())
+        raw_doc = str(doctrine or "").lower()
+        loc = self.DOCTRINE_LOC.get(raw_doc)
         if not loc:
             return {"ok": False, "error": "unknown doctrine: %s" % doctrine,
                     "available": sorted(self.DOCTRINE_LOC)}
+        canon_key = self._DOCTRINE_LOC_TO_KEY.get(loc, raw_doc)
+        svc = self._doctrine_service_of(loc)
+        c_obj = self._c(tag)
+        tag_u = str(getattr(c_obj, "tag", None) or tag or "?").upper()
+        pid = getattr(getattr(self, "p", None), "pid", None)
+
+        # 2026-12-06 (#1 高危根治): 载入/首次操作时零注入查明当前已激活大宗派，
+        # 同军种已有大宗派时禁止静默覆写，避免洗掉主宗派。
+        cur_docs = None
+        try:
+            cur_docs = self.active_grand_doctrines(tag=tag)
+        except Exception:
+            cur_docs = None
+        cur_svc_doc = (cur_docs or {}).get("by_service", {}).get(svc) if isinstance(cur_docs, dict) else None
+        if cur_svc_doc:
+            if cur_svc_doc == canon_key:
+                return {
+                    "ok": True,
+                    "doctrine": doctrine,
+                    "canonical": canon_key,
+                    "localization": loc,
+                    "xp_service": svc,
+                    "already_active": True,
+                    "assigned": False,
+                    "current_doctrine": cur_svc_doc,
+                    "note": "%s 已处于当前 %s 大宗派激活状态，无需重复解锁" % (cur_svc_doc, svc),
+                }
+            if not force_switch:
+                return {
+                    "ok": False,
+                    "blocked_by": "grand_doctrine_already_assigned",
+                    "doctrine": doctrine,
+                    "canonical": canon_key,
+                    "localization": loc,
+                    "xp_service": svc,
+                    "current_doctrine": cur_svc_doc,
+                    "active_doctrines": (cur_docs or {}).get("by_service"),
+                    "error": (
+                        "拒绝覆盖切换 %s 大宗派：当前已激活 %r，HOI4 1.19 中调用 unlock_doctrine(%r) "
+                        "会覆盖洗掉原主宗派而非叠加第二门大宗派！"
+                        "如确需洗宗派请显式传入 force_switch=True；若只需消耗溢出经验，请改用师编制/装备设计。"
+                        % (svc, cur_svc_doc, doctrine)
+                    ),
+                }
+
         templates = self._doctrine_templates()
         tpl = templates.get(loc)
         if not tpl:
@@ -1012,26 +1260,81 @@ class ResearchMixin:
             # now disassembled (see cmdwin.make_unlock_doctrine): +0x28 = doctrine
             # template ptr, +0x30 = country tag id, vtable 0x2AAA8A0, size 0x38.
             import cmdwin
-            tag_id = int(self._c(tag).tag_id)
+            tag_id = int(c_obj.tag_id)
+            # 兜底：若内存零注入未能读出（如特殊环境）且尚未探测过该非开局存档的学说，
+            # 顺便对同军种其余宗派做一次只读 CanExecute 探测（CanExecute=False 且 XP>=100 说明已激活）并缓存。
+            if not cur_svc_doc and not force_switch and (not cur_docs or not cur_docs.get("ok")):
+                _probe_key = (pid, tag_u, svc)
+                _probed = getattr(self, "_doctrine_probed_services", None)
+                if _probed is None:
+                    _probed = self._doctrine_probed_services = set()
+                if _probe_key not in _probed:
+                    _probed.add(_probe_key)
+                    try:
+                        _xp_val = None
+                        _xp_m = getattr(c_obj, "experience", None)
+                        if not isinstance(_xp_m, dict) and hasattr(c_obj, "summary"):
+                            _xp_m = (c_obj.summary() or {}).get("experience")
+                        if isinstance(_xp_m, dict) and _xp_m.get(svc) is not None:
+                            _xp_val = float(_xp_m[svc])
+                        if _xp_val is not None and _xp_val >= 100.0:
+                            for _loc_k, _dk in self._DOCTRINE_LOC_TO_KEY.items():
+                                if self._doctrine_service_of(_loc_k) != svc or _loc_k == loc:
+                                    continue
+                                _tp_other = templates.get(_loc_k)
+                                if _tp_other and cmdwin.can_unlock_doctrine(self, _tp_other, tag_id) is False:
+                                    cur_svc_doc = _dk
+                                    _ac = getattr(self, "_doctrine_active_cache", None)
+                                    if _ac is None:
+                                        _ac = self._doctrine_active_cache = {}
+                                    _ent = _ac.setdefault((pid, tag_u), {
+                                        "ok": True, "tag": tag_u, "source": "can_execute_probe",
+                                        "by_service": {"army": None, "navy": None, "air": None, "special_forces": None},
+                                        "by_loc": {}, "active": [],
+                                    })
+                                    _ent["by_service"][svc] = _dk
+                                    _ent["by_loc"][svc] = _loc_k
+                                    _ent["active"] = [v for v in _ent["by_service"].values() if v]
+                                    _dlock = getattr(self, "_doctrine_service_locked", None)
+                                    if _dlock is None:
+                                        _dlock = self._doctrine_service_locked = set()
+                                    _dlock.add((pid, tag_u, svc))
+                                    return {
+                                        "ok": False,
+                                        "blocked_by": "grand_doctrine_already_assigned",
+                                        "doctrine": doctrine,
+                                        "canonical": canon_key,
+                                        "localization": loc,
+                                        "xp_service": svc,
+                                        "current_doctrine": _dk,
+                                        "error": (
+                                            "拒绝覆盖切换 %s 大宗派：探测到当前已激活 %r，"
+                                            "HOI4 1.19 调用 unlock_doctrine 会洗掉原主宗派！"
+                                            "如确需洗宗派请显式传 force_switch=True。"
+                                            % (svc, _dk)
+                                        ),
+                                    }
+                    except Exception:
+                        pass
+
             can0 = cmdwin.can_unlock_doctrine(self, tpl, tag_id)
             if can0 is False:
-                _dl = str(doctrine or "").lower()
-                if any(k in _dl for k in ("fleet", "base_strike", "convoy", "trade_interdiction", "naval")):
-                    _svc = "navy"
-                elif any(k in _dl for k in ("battlefield_support", "operational_integrity", "strategic_destruction", "air")):
-                    _svc = "air"
-                else:
-                    _svc = "army"
+                _svc = svc
                 _cur_xp = None
                 try:
-                    _co_d = self._c(tag)
-                    _xp_m = getattr(_co_d, "experience", None)
-                    if not isinstance(_xp_m, dict) and hasattr(_co_d, "summary"):
-                        _xp_m = (_co_d.summary() or {}).get("experience")
+                    _xp_m = getattr(c_obj, "experience", None)
+                    if not isinstance(_xp_m, dict) and hasattr(c_obj, "summary"):
+                        _xp_m = (c_obj.summary() or {}).get("experience")
                     if isinstance(_xp_m, dict) and _xp_m.get(_svc) is not None:
                         _cur_xp = round(float(_xp_m[_svc]), 1)
                 except Exception:
                     _cur_xp = None
+                if _cur_xp is not None and _cur_xp >= 100.0:
+                    # XP 充足但引擎 CanExecute 拒绝 -> 记录该军种大方向学说已解锁/锁定，供 reddots 避开重复建议
+                    _dlock = getattr(self, "_doctrine_service_locked", None)
+                    if _dlock is None:
+                        _dlock = self._doctrine_service_locked = set()
+                    _dlock.add((pid, tag_u, _svc))
                 _likely = (
                     "insufficient %s XP (have %.1f; grand doctrines typically require 100 %s XP)"
                     % (_svc, _cur_xp, _svc)
@@ -1060,8 +1363,20 @@ class ResearchMixin:
             # stale Linux offset and always reads empty on PE, so it is dropped.
             applied = bool(can0 is True and can1 is False)
             accepted = bool(rv & 0xFF)
+            if applied:
+                _dlock = getattr(self, "_doctrine_service_locked", None)
+                if _dlock is None:
+                    _dlock = self._doctrine_service_locked = set()
+                _dlock.add((pid, tag_u, svc))
+                try:
+                    self.active_grand_doctrines(tag=tag, force_refresh=True)
+                except Exception:
+                    pass
             return {"ok": applied or accepted, "doctrine": doctrine,
+                    "canonical": canon_key,
                     "localization": loc, "template": hex(tpl),
+                    "xp_service": svc,
+                    "switched_from": cur_svc_doc if (applied and force_switch and cur_svc_doc) else None,
                     "can_execute_before": can0, "can_execute_after": can1,
                     "assigned": applied, "accepted": accepted, "command": res,
                     "note": (None if applied else

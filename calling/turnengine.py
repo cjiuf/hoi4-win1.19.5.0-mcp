@@ -194,9 +194,9 @@ ACTION_SPECS = {
     },
     "unlock_doctrine": {
         "required": ("doctrine",),
-        "optional": (),
-        "aliases": {"key": "doctrine", "name": "doctrine"},
-        "types": {"doctrine": "str"},
+        "optional": ("force_switch",),
+        "aliases": {"key": "doctrine", "name": "doctrine", "force": "force_switch"},
+        "types": {"doctrine": "str", "force_switch": "bool"},
     },
     "add_construction": {
         "required": ("state", "building"),
@@ -1447,7 +1447,13 @@ def _render_brief_markdown(data):
             pct = x.get("percent")
             if pct is None and x.get("progress") is not None:
                 pct = float(x["progress"]) * 100.0
-            st_part = ("@州%s" % x["state"]) if x.get("state") is not None else ("#%s" % x.get("index", "?"))
+            st_part = (
+                ("@州%s" % x["state"])
+                if x.get("state") is not None
+                else (("@省%s" % x["province"]) if x.get("province") is not None else ("#%s" % x.get("index", "?")))
+            )
+            lv_n = int(x.get("levels") or 1)
+            lv_part = ("×%d" % lv_n) if lv_n > 1 else ""
             tail = ["%s厂" % x.get("factories", 0)]
             if pct is not None:
                 tail.append("%s%%" % _fmt_num(pct, 0))
@@ -1457,7 +1463,10 @@ def _render_brief_markdown(data):
                 tail.append("停滞")
             elif x.get("status") == "queued" or x.get("waiting_for_cic"):
                 tail.append("排队中")
-            c_items.append("%s%s(%s)" % (x.get("building") or "?", st_part, ",".join(tail)))
+            bld_label = x.get("building") or (
+                ("bld#%s" % x["building_type_id"]) if x.get("building_type_id") is not None else "?"
+            )
+            c_items.append("%s%s%s(%s)" % (bld_label, st_part, lv_part, ",".join(tail)))
         extra_c = cons_total - len(shown_c)
         more_c = (" | … +%d 条" % extra_c) if extra_c > 0 else ""
         lines.append("- **建造队列(%d)**: %s%s" % (cons_total, " | ".join(c_items), more_c))
@@ -1939,7 +1948,16 @@ def inspect_topics(g, queries, max_queries=MAX_INSPECT_QUERIES, tag=None):
 
 def _run_inspect_one(g, topic, q, tag):
     if topic == "country":
-        return g.country_stats(tag)
+        cs = g.country_stats(tag)
+        if isinstance(cs, dict) and hasattr(g, "active_grand_doctrines"):
+            try:
+                ad = g.active_grand_doctrines(tag)
+                if isinstance(ad, dict) and ad.get("ok"):
+                    cs = dict(cs)
+                    cs["active_doctrines"] = ad.get("by_service")
+            except Exception:
+                pass
+        return cs
     if topic == "events":
         import events_win
         lang = q.get("lang") or "zh"
@@ -2420,6 +2438,8 @@ def _dispatch_action(g, op, args, tag):
     if op == "start_research":
         return g.start_research(args["technology"], slot=args.get("slot"), tag=t)
     if op == "unlock_doctrine":
+        if args.get("force_switch"):
+            return g.unlock_doctrine(str(args["doctrine"]), tag=t, force_switch=True)
         return g.unlock_doctrine(str(args["doctrine"]), tag=t)
     if op == "add_construction":
         return g.add_construction(
@@ -3306,6 +3326,33 @@ def execute_plan(g, plan, dry_run=False, tag=None, persist_state=True):
         "receipt_text": receipt_text,
         "results": results,
     }
+    # 2026-12-06 (#7 根治): 若本批 Plan 包含 ack_red_dot 或消费 XP/清红点动作，
+    # 在全部动作落地后实时复算一次红点阻塞集合，刷新顶层 `remaining_blocking` 与
+    # 各 ack_red_dot 回执，消除同批先 ack 后消费 XP 时的旧快照残留。
+    if results and not aborted:
+        _ops_in_plan = {r.get("op") for r in results}
+        if (
+            "ack_red_dot" in _ops_in_plan
+            or bool(_ops_in_plan & {
+                "unlock_doctrine", "design_equipment_preset", "design_equipment",
+                "upgrade_template_preset", "edit_template", "duplicate_template",
+                "set_production", "upgrade_production", "rebalance_production",
+                "add_construction", "housekeep", "start_research", "fill_research",
+                "set_focus", "select_event", "add_idea", "hire_advisor",
+            })
+        ):
+            try:
+                import reddots as _rd_post
+                _ev_post = _rd_post.evaluate(g, fast=True)
+                if isinstance(_ev_post, dict) and _ev_post.get("ok"):
+                    _rem_after = [x["code"] for x in (_ev_post.get("blocking") or [])]
+                    plan_out["remaining_blocking"] = _rem_after
+                    for r_item in results:
+                        if r_item.get("op") == "ack_red_dot" and isinstance(r_item.get("raw"), dict):
+                            r_item["raw"]["remaining_blocking_after_plan"] = list(_rem_after)
+                            r_item["raw"]["remaining_blocking"] = list(_rem_after)
+            except Exception:
+                pass
     if adv_hours > 0:
         plan_out["clock_note"] = (
             "game clock advanced by %d hour(s) during post_drained command execution "

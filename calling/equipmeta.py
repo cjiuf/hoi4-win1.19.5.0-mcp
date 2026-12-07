@@ -686,8 +686,9 @@ def analyze_production_lines(lines, available_variants, game_dir: str | None = N
                     "factories": int(line.get("factories") or 0),
                     "output_per_day": float(line.get("output_per_day") or 0.0),
                     "suggested_action": (
-                        'hoi4_set_production_line_equipment(line=%d, equipment="%s")'
-                        % (int(idx), best_eq)
+                        'upgrade_production(line=%d, equipment="%s") '
+                        '(Full: hoi4_set_production_line_equipment(line=%d, equipment="%s"))'
+                        % (int(idx), best_eq, int(idx), best_eq)
                     ),
                 })
         result[int(idx)] = info

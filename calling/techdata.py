@@ -131,12 +131,32 @@ def _parse_block(body):
         or re.search(r"\bis_special_project_completed\s*=", body)
     )
     always_no = bool(re.search(r"\ballow\s*=\s*\{\s*always\s*=\s*no\s*\}", body, re.S))
+    # 2026-12-06 (#11a 根治): 解析 allow_branch 中的 DLC 启用/禁用条件（例如 La Resistance 启用时
+    # basic_decryption / improved_decryption / basic_encryption 等旧加解密分支被引擎禁止研发）。
+    disabled_by_dlcs = []
+    required_dlcs = []
+    m_ab = re.search(r"\ballow_branch\s*=\s*\{", body)
+    if m_ab:
+        j, d = m_ab.end(), 1
+        while d and j < len(body):
+            d += 1 if body[j] == "{" else (-1 if body[j] == "}" else 0)
+            j += 1
+        ab_txt = body[m_ab.end():j - 1]
+        for nm in re.finditer(r"\bNOT\s*=\s*\{([^{}]*)\}", ab_txt, re.S):
+            for dm in re.finditer(r'\bhas_dlc\s*=\s*"([^"]+)"', nm.group(1)):
+                disabled_by_dlcs.append(dm.group(1))
+        # 移除 NOT 块后找正向 has_dlc 要求
+        ab_pos = re.sub(r"\bNOT\s*=\s*\{[^{}]*\}", "", ab_txt, flags=re.S)
+        for dm in re.finditer(r'\bhas_dlc\s*=\s*"([^"]+)"', ab_pos):
+            required_dlcs.append(dm.group(1))
     return {"year": year, "research_cost": research_cost,
             "base_cost_days": round(research_cost * BASE_TECH_COST, 1),
             "folder": folder, "categories": cats,
             "leads_to": leads, "xor": xor,
             "special_project_gated": sp_gated,
-            "always_no": always_no}
+            "always_no": always_no,
+            "disabled_by_dlcs": sorted(set(disabled_by_dlcs)),
+            "required_dlcs": sorted(set(required_dlcs))}
 
 
 def _category(fname, folder, cats):
@@ -165,7 +185,8 @@ def build(force=False):
         if cached and all("xor" in v for v in cached.values()):
             has_cost = all("research_cost" in v for v in cached.values())
             has_sp = all("special_project_gated" in v for v in cached.values())
-            if (has_cost and has_sp) or not config.find_game_dir():
+            has_dlc = all("disabled_by_dlcs" in v for v in cached.values())
+            if (has_cost and has_sp and has_dlc) or not config.find_game_dir():
                 return cached
     game = config.game_dir(required=False)
     if not game:

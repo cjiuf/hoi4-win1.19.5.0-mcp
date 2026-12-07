@@ -140,6 +140,23 @@ def directives():
         return {}
 
 
+def active_spearhead_enemies():
+    """纯只读扫描 army_roles.json 中所有激活的 spearhead_tasks 目标敌国（兼容 Compact 模式）。"""
+    try:
+        import divreserve as _dr
+        st = _dr._load_roles_state()
+        out = set()
+        for tag_tasks in (st.get("spearhead_tasks") or {}).values():
+            if not isinstance(tag_tasks, dict):
+                continue
+            for rec in tag_tasks.values():
+                if isinstance(rec, dict) and rec.get("active", True) and rec.get("target_enemy"):
+                    out.add(str(rec["target_enemy"]).upper())
+        return sorted(out)
+    except Exception:
+        return []
+
+
 def _take_lock():
     _SS.ensure_parent(LOCK_PATH)
     fh = open(LOCK_PATH, "a+b")
@@ -255,10 +272,11 @@ def _run_tick(g):
             return
     if real:
         _log("tick: %s" % json.dumps(
-            [{k: t.get(k) for k in ("enemy", "plugged_gaps", "accepted_total",
-                                    "refused_total", "pinned", "aborted", "ok")}
+            [{k: t.get(k) for k in ("enemy", "mode", "plugged_gaps", "accepted_total",
+                                    "refused_total", "pinned", "aborted", "spearhead_orders", "ok")}
              for t in real], ensure_ascii=False)[:400])
     _beat(state="running" if real else "waiting",
+          last_ts=time.time(),
           last_date=(res or {}).get("date"),
           last_result=real[-1] if real else None,
           tick_seconds=round(time.time() - (_tick_started[0] or time.time()), 1))
@@ -266,7 +284,8 @@ def _run_tick(g):
 
 def _step():
     dirs = directives()
-    if not dirs:
+    sp_enemies = active_spearhead_enemies()
+    if not dirs and not sp_enemies:
         _beat(state="idle", last_error=None)
         return
     # A tick can take tens of seconds (the first one of a process builds the map
@@ -288,6 +307,11 @@ def _step():
             newest = max(newest, float(lt.get("wall_ts") or 0))
         except Exception:
             pass
+    if not newest:
+        try:
+            newest = float(_me.get("last_ts") or 0.0)
+        except Exception:
+            newest = 0.0
     if newest and (time.time() - newest) < MIN_SPACING:
         _beat(state="waiting", last_error=None)
         return

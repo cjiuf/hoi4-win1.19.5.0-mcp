@@ -96,6 +96,41 @@ def _date_raw(g):
 
 
 _TICK_COUNT = {"n": 0}
+_SPEARHEAD_TICK_STATE = {}  # (pid, enemy_tag) -> {"raw": int|None, "wall_ts": float}
+_SS.register_cache("directives._SPEARHEAD_TICK_STATE", container=_SPEARHEAD_TICK_STATE)
+
+
+def _run_spearhead_only_tick(g, enemy_tag, dry_run=False):
+    """Compact 模式纯矛头调度 tick：仅驱动注册了 spearhead_task 的装甲矛头集团军。
+
+    2026-12-06 (#2 根治):
+      绝不调用 _plug_state / _fill_reserve_hubs / _forward_rear_divisions / plan_front，
+      严格零干扰普通填线集团军与驻防军，仅运行 _front_state + spearhead_tactical_step。
+    """
+    from .front_state import _front_state
+    from .tactics import spearhead_tactical_step
+
+    enemy = str(enemy_tag).upper()
+    st = _front_state(g, enemy)
+    with g:
+        spearhead = spearhead_tactical_step(g, st, directive=None, dry_run=dry_run)
+    _TICK_COUNT["n"] = _TICK_COUNT.get("n", 0) + 1
+    if _TICK_COUNT["n"] % 10 == 0:
+        import gc
+        gc.collect()
+    return {
+        "ok": bool(spearhead.get("orders")),
+        "mode": "spearhead_only",
+        "enemy": enemy,
+        "date": _game_date(g).get("text"),
+        "border_provinces": len(st.get("border") or ()),
+        "exempt_paratroopers": int(st.get("para_count", 0)),
+        "protected_spearhead_divisions": len(st.get("spearhead_rows") or ()),
+        "protected_manual_divisions": len(st.get("manual_rows") or ()),
+        "spearhead_orders": int(spearhead.get("orders") or 0),
+        "dry_run": bool(dry_run),
+        "laws": {"spearhead": spearhead},
+    }
 
 
 def _run_front_tick(g, directive, dry_run=False):
@@ -308,7 +343,10 @@ def _run_front_tick(g, directive, dry_run=False):
                    or spearhead.get("orders")),
         "enemy": enemy, "stance": stance, "date": _game_date(g).get("text"),
         "border_provinces": len(st["border"]),
-        "exempt_paratroopers": st.get("reserved_count", 0),
+        "exempt_paratroopers": int(st.get("para_count", st.get("reserved_count", 0))),
+        "protected_spearhead_divisions": len(st.get("spearhead_rows") or ()),
+        "protected_manual_divisions": len(st.get("manual_rows") or ()),
+        "protected_total": int(st.get("reserved_count", 0)),
         "roles": roles["counts"],
         "required_garrison": st.get("required") or {},
         "plugged_gaps": gaps.get("plugged_gaps", 0),
@@ -503,17 +541,75 @@ def front_directives(g=None):
 
 
 def tactical_front_tick(g, enemy_tag=None, force=False, dry_run=False):
-    """Run the five CA laws for every armed directive, at most once per 2 game days."""
+    """Run tactical laws for armed directives AND active Compact spearhead_tasks."""
     st = _load_front_state()
-    if not st["directives"]:
-        return {"ok": True, "ticks": [],
-                "note": "no front directive; call hoi4_set_front_directive"}
-    keys = [str(enemy_tag).upper()] if enemy_tag else list(st["directives"])
+    dirs = st.get("directives") or {}
+    # 2026-12-06 (#2 根治): 同步发现 army_roles.json 中激活的 spearhead_tasks；
+    # Compact 模式未配置 front_directives.json 时也能自动驱动纯矛头微操，且不干扰填线军。
+    sp_enemies = set()
+    try:
+        import divreserve as _dr
+        for _t in (_dr.get_spearhead_tasks(g, active_only=True) or ()):
+            _en = str(_t.get("target_enemy") or "").upper()
+            if _en:
+                sp_enemies.add(_en)
+    except Exception:
+        sp_enemies = set()
+
+    if not dirs and not sp_enemies:
+        return {
+            "ok": True,
+            "ticks": [],
+            "note": "no front directive or active spearhead task; call set_spearhead_task or set_front_directive",
+        }
+    if enemy_tag:
+        keys = [str(enemy_tag).upper()]
+    else:
+        keys = list(dirs) + [e for e in sorted(sp_enemies) if e not in dirs]
     raw = _date_raw(g)
+    pid_now = getattr(getattr(g, "p", None), "pid", None)
     out = []
     for key in keys:
-        d = st["directives"].get(key)
+        d = dirs.get(key)
         if not d:
+            if key in sp_enemies:
+                sp_key = (pid_now, key)
+                sp_lt = _SPEARHEAD_TICK_STATE.get(sp_key) or {}
+                sp_last = sp_lt.get("raw")
+                if sp_last is not None and raw is not None and raw < sp_last:
+                    sp_last = None
+                    sp_lt = {}
+                sp_wall = time.time() - float(sp_lt.get("wall_ts") or 0)
+                sp_gate = bool(
+                    not force and not dry_run and raw is not None and sp_last
+                    and raw >= sp_last and raw - sp_last < TICK_HOURS
+                )
+                if sp_gate and sp_wall >= 8.0:
+                    try:
+                        import session as _sess
+                        sp_gate = bool(_sess.is_paused(g))
+                    except Exception:
+                        sp_gate = False
+                if sp_gate:
+                    out.append({
+                        "enemy": key, "mode": "spearhead_only", "ok": True,
+                        "skipped": True,
+                        "hours_until_next": TICK_HOURS - (raw - sp_last),
+                        "date": _game_date(g).get("text"),
+                    })
+                    continue
+                try:
+                    res = _run_spearhead_only_tick(g, key, dry_run=dry_run)
+                except Exception as e:
+                    res = {
+                        "ok": False, "mode": "spearhead_only", "enemy": key,
+                        "error": "%s: %s" % (type(e).__name__, e),
+                        "date": _game_date(g).get("text"),
+                    }
+                if not dry_run:
+                    _SPEARHEAD_TICK_STATE[sp_key] = {"raw": raw, "wall_ts": time.time()}
+                out.append(res)
+                continue
             out.append({"enemy": key, "ok": False, "error": "no directive for this tag"})
             continue
         lt = d.get("last_tick") or {}

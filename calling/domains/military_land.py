@@ -1614,11 +1614,15 @@ class MilitaryLandMixin:
 
     def move_divisions(self, divisions=None, province=None, orders_group=None, tag=None,
                        mode="move", wait=12.0, limit=60, force=False,
-                       spread=False, max_per_province=None):
+                       spread=False, max_per_province=None, cancel_attack=None,
+                       safe_route=True):
         import movemicro
-        return movemicro.move_divisions(self, divisions, province, orders_group, tag,
-                                        mode=mode, wait=wait, limit=limit, force=force,
-                                        spread=spread, max_per_province=max_per_province)
+        return movemicro.move_divisions(
+            self, divisions, province, orders_group, tag,
+            mode=mode, wait=wait, limit=limit, force=force,
+            spread=spread, max_per_province=max_per_province,
+            cancel_attack=cancel_attack, safe_route=safe_route,
+        )
 
     def deploy_to_border(self, target_tag, orders_group=None, include_unassigned=True, tag=None,
                          protect_borders=None, min_other_garrison=0,

@@ -21,9 +21,9 @@ class OverviewMixin:
     THRESHOLDS = {"political_power": 1000, "army": 100, "navy": 100, "air": 100}
     SPEND_HINT = {
         "political_power": "切法案 / 雇佣军官团顾问 / 点决议 / 装备设计",
-        "army": "第二门 Grand Doctrine（100 XP）/ 改师编制",
-        "navy": "海军学说 / 改舰船设计",
-        "air": "空军学说 / 改飞机设计",
+        "army": "改师编制 / 设计坦克变体（仅在尚未选定陆军大宗派时再解锁 Grand Doctrine）",
+        "navy": "改舰船设计（仅在尚未选定海军大宗派时再解锁海军学说）",
+        "air": "改飞机设计（仅在尚未选定空军大宗派时再解锁空军学说）",
     }
 
     def relation_count(self, tag=None):
@@ -177,12 +177,21 @@ class OverviewMixin:
             pass
         try:
             xp = summary.get("experience") or {}
-            for _svc, _label, _spend in (
-                    ("army", "陆军", "第二门 Grand Doctrine / 改师编制"),
-                    ("navy", "海军", "海军学说 / 改舰船设计"),
-                    ("air", "空军", "空军学说 / 改飞机设计")):
+            _active_docs = {}
+            if hasattr(self, "active_grand_doctrines"):
+                try:
+                    _ad_res = self.active_grand_doctrines(tag) or {}
+                    _active_docs = _ad_res.get("by_service") or {}
+                except Exception:
+                    _active_docs = {}
+            for _svc, _label, _spend_no_doc, _spend_has_doc in (
+                    ("army", "陆军", "初始陆军大宗派 / 改师编制 / 设计坦克", "改师编制 / 设计坦克变体（已有主宗派勿覆盖）"),
+                    ("navy", "海军", "初始海军大宗派 / 改舰船设计", "改舰船设计（已有主宗派勿覆盖）"),
+                    ("air", "空军", "初始空军大宗派 / 改飞机设计", "改飞机设计（已有主宗派勿覆盖）")):
                 _v = xp.get(_svc)
                 if _v is not None and _v >= 100:
+                    _cur_doc = _active_docs.get(_svc)
+                    _spend = _spend_has_doc if _cur_doc else _spend_no_doc
                     out.append("XP_READY(%s): %s经验 %.1f（>=100，可花在%s）"
                                % (_svc, _label, _v, _spend))
         except Exception:
@@ -233,7 +242,8 @@ class OverviewMixin:
             mil_free = int(fc.get("mil_free") or 0)
             if mil_free >= 2:
                 out.append("MIL_FACTORY_IDLE: %d 座军工厂闲置未分配"
-                           " -> hoi4_set_production_amount / hoi4_add_production_line"
+                           " -> set_production / create_production_line"
+                           "（Full: hoi4_set_production_amount / hoi4_add_production_line）"
                            % mil_free)
         except Exception:
             pass
@@ -247,7 +257,8 @@ class OverviewMixin:
             dock_free = int(fc.get("dock_free") or 0)
             if dock and dock_free >= 2:
                 out.append("DOCKYARD_IDLE: %d/%d 座船坞闲置未分配"
-                           " -> hoi4_set_production_amount(line=..., amount=...)"
+                           " -> set_production(line=..., amount=...)"
+                           "（Full: hoi4_set_production_amount）"
                            % (dock_free, dock))
         except Exception:
             pass

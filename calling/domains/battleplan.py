@@ -175,8 +175,45 @@ class BattleplanMixin:
             return ords, spec_ords, res_set
 
         if armies:
-            want = {int(a, 16) if isinstance(a, str) else int(a) for a in armies}
-            all_og = [og for og in all_og if og in want]
+            # 2026-12-06 (#3 根治): armies 参数支持集团军中英文名称（如 "第5集团军"）、
+            # 十六进制指针与十进制指针，统一复用 _resolve_orders_group 解析。
+            want = set()
+            want_order = []
+            unresolved = []
+            avail_cands = []
+            for a in armies:
+                if hasattr(self, "_resolve_orders_group"):
+                    og_val, og_err, og_cands = self._resolve_orders_group(a, tag=tag)
+                    if og_val:
+                        if og_val not in want:
+                            want.add(og_val)
+                            want_order.append(og_val)
+                    else:
+                        unresolved.append({"input": a, "error": og_err})
+                        if og_cands and not avail_cands:
+                            avail_cands = og_cands
+                else:
+                    try:
+                        og_val = int(a, 16) if isinstance(a, str) else int(a)
+                        if og_val not in want:
+                            want.add(og_val)
+                            want_order.append(og_val)
+                    except (TypeError, ValueError) as exc:
+                        unresolved.append({"input": a, "error": str(exc)})
+            if unresolved:
+                err_out = {
+                    "ok": False,
+                    "blocked_by": "invalid_orders_group",
+                    "error": "could not resolve armies: %s" % "; ".join(
+                        "%r (%s)" % (x["input"], x["error"]) for x in unresolved
+                    ),
+                    "unresolved_armies": unresolved,
+                }
+                if avail_cands:
+                    err_out["available_order_groups"] = avail_cands[:20]
+                return err_out
+            all_og_set = set(all_og)
+            all_og = [og for og in want_order if og in all_og_set]
             for og in all_og:
                 _, spec_ords, res_set = _collect_special_reserved(og)
                 if spec_ords and res_set:
@@ -632,14 +669,11 @@ class BattleplanMixin:
                 # CompletePlan builds front+arrow in one engine call and the
                 # engine hands the divisions to the child (measured 17/17), and
                 # that plan took 17 Austrian provinces.
-                def _order_matches_slice(ord_row):
+                def _order_on_enemy_section(ord_row):
                     if ord_row.get("type") != 2:
                         return False
                     if int(ord_row.get("root_section") or -1) != int(best["section"]):
                         return False
-                    # 2026-11-23 (复测 11 P1-2): 多国共享同一 CFront+section（如 FRA/BEL/HOL）时，
-                    # 必须校验订单区间与目标敌国区间 [sub_from, sub_to] 显著重叠，绝不把 FRA 段
-                    # 前线订单错当 HOL 段复用！
                     of = int(ord_row.get("from", 0) or 0)
                     ot = int(ord_row.get("to", A.FULL) or A.FULL)
                     if ot <= of:
@@ -647,7 +681,25 @@ class BattleplanMixin:
                     ov = max(0, min(ot, sub_to) - max(of, sub_from))
                     return ov * 2 >= (ot - of)
 
-                reused = [o for o in A.orders(self, og) if _order_matches_slice(o)]
+                def _order_matches_slice(ord_row):
+                    if not _order_on_enemy_section(ord_row):
+                        return False
+                    # 2026-12-06 (#4 根治): 增兵重编切片（如 2 军扩为 3 军）时必须比对旧订单区间
+                    # [of, ot] 与当前集团军新分配的目标切片 [frm, to] 的双向重合度（>=75%），
+                    # 绝不只比对整条边境总区间 [sub_from, sub_to]，防止新旧军切片发生区段重叠！
+                    of = int(ord_row.get("from", 0) or 0)
+                    ot = int(ord_row.get("to", A.FULL) or A.FULL)
+                    if ot <= of or to <= frm:
+                        return True
+                    ov = max(0, min(ot, to) - max(of, frm))
+                    return (ov * 4 >= 3 * (ot - of)) and (ov * 4 >= 3 * (to - frm))
+
+                existing_ords = list(A.orders(self, og) or ())
+                reused = [o for o in existing_ords if _order_matches_slice(o)]
+                stale_section_ords = [
+                    o for o in existing_ords
+                    if _order_on_enemy_section(o) and o not in reused
+                ]
                 root_id = 0
                 fresh = []
                 info = {}
@@ -655,6 +707,21 @@ class BattleplanMixin:
                 flags = []
                 assign_fix = None
                 dropped = None
+                if not reused and stale_section_ords:
+                    # 旧切片与新分配切片 [frm, to] 显著不重合：先删旧订单再画新切片，杜绝重叠
+                    dropped_stale = []
+                    for _so in stale_section_ords:
+                        _dr = self.delete_order(og, _so["id"])
+                        dropped_stale.append({
+                            "army": hex(og), "order": _so["id"],
+                            "old_slice": [_so.get("from"), _so.get("to")],
+                            "new_slice": [frm, to],
+                            "ok": _dr.get("ok"), "error": _dr.get("error"),
+                            "reason": "slice_reallocated",
+                        })
+                    dropped = dropped_stale[0] if len(dropped_stale) == 1 else dropped_stale
+                    out.setdefault("steps", {}).setdefault(
+                        "reallocated_orders", []).extend(dropped_stale)
                 if reused:
                     rid = reused[0]["id"]
                     kids0 = [c for c in A.order_children(self, og)

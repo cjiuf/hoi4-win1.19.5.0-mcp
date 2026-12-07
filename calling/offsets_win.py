@@ -82,6 +82,15 @@ GS_TAG_DB = 0x358                # CPdxArray<std::string> cap 474 size 443, INLI
                                  #    entry 440..442 are the dynamic tags D01..D03)
 GS_STATES = 0x2C8                # CPdxArray<CState*>     cap/size 1082
 GS_PROVINCES = 0x2B0             # cap/size 13414
+GS_DOCTRINE_MGR = 0x400          # 2026-12-06 0注入实证: CGameState+0x400 -> 国家大宗派管理器(0xDE6340)
+DOC_MGR_BASE = 0x08              # CCountryDoctrineEntry* 数组首址(按 tag_idx * 0xA0 索引)
+DOC_MGR_COUNT = 0x14             # int32 国家总数(440)
+DOC_ENTRY_STRIDE = 0xA0          # 单国学说槽记录步长(160B)
+DOC_ACTIVE_ARR = 0x10            # CPdxArray<SActiveGrandDoctrine> data(0=陆/1=海/2=空/3=特种)
+DOC_ACTIVE_COUNT = 0x1C          # int32 大宗派槽数量(4)
+DOC_ACTIVE_STRIDE = 0x50         # 单大宗派槽步长(80B)
+DOC_ACTIVE_TPL = 0x10            # 槽内 CGrandDoctrineTemplate* 指针
+DOC_TPL_KEY = 0x28               # CGrandDoctrineTemplate+0x28 std::string 键("GRAND_DOCTRINE_*")
 GS_MAJORS = 0x328                # cap 9 size 7
 GS_ARMIES = 0x640                # CPdxArray<CArmy*>      42 / 35
 GS_DIV_TEMPLATES = 0x6F0         # CReferencedDivisionTemplate 711 / 705
@@ -99,9 +108,18 @@ CO_TAG_ID = 0x08                 # u32 tag id == country index in this build
 CO_NAME = 0x10                   # std::string, LOCALISED ("德意志第三帝国")
 CO_ADJECTIVE = 0x30              # std::string
 CO_PLAYER = 0x120                # u32 1 == human player (also set on dummy country 0)
+CO_VARIABLES = 0x218             # 2026-12-06 0注入实证: CCountry+0x218 -> CVariables* 国家脚本变量哈希表
+CVAR_TABLE = 0x18                # 开放寻址哈希桶数组首址
+CVAR_COUNT = 0x20                # int32 有效变量数
+CVAR_MASK = 0x24                 # int32 桶容量掩码(cap = mask + 1)
+CVAR_STRIDE = 0x30               # 单桶步长(48B)
+CVAR_KEY_OFF = 0x08              # 桶内变量名 std::string (小写)
+CVAR_VAL_OFF = 0x28              # 桶内变量值 int64 fixed(1e5)
 CO_STATES = 0x460                # CPdxArray<CState*> owned states (GER 24, ENG 94, SOV 152)
 CO_STATES_B = 0x478              # second state list
 CO_STATES_C = 0x4A8              # third state list
+CO_CONTROLLER_AREAS = 0x548      # 2026-12-06 0注入实证: CPdxArray<CControllerArea*> 逐省真实实控连通块
+CA_PROVINCES = 0x30              # CControllerArea+0x30: CPdxArray<CProvince*> 该控制块内全部实控省
 CO_ARMIES = 0x290                # CPdxArray<CArmy*> 42 / 30
 CO_MODIFIERS = 0x5D0             # CPdxArray<CModifier*>
 CO_STABILITY_BASE = 0x10D0       # int64 fixed(1e5): BASE stability only.
@@ -136,6 +154,11 @@ CO_OCCUPATION_STATUS = 0xFD0
 CO_COLLABORATION_STATUS = 0xFD8
 CO_INTEL = 0xFE8
 CO_CHARACTERS = 0xFF0
+CC_ALL_ADVISORS = 0x40           # 2026-12-06 0注入实证: CCountryCharacters+0x40 CPdxArray<CAdvisor*> 全部角色顾问
+CC_ACTIVE_ADVISORS = 0x58        # 2026-12-06 0注入实证: CCountryCharacters+0x58 CPdxArray<CAdvisor*> 当前已雇佣角色顾问
+ADV_CHARACTER = 0x10             # CAdvisor+0x10 -> CCharacter*
+ADV_TOKEN = 0x30                 # CAdvisor+0x30 std::string idea_token
+ADV_SLOT = 0x80                  # CAdvisor+0x80 std::string slot ("high_command"/"army_chief"等)
 CO_SCIENTIST_POOL = 0xFF0        # CCharacterManager*（+0x10 角色表；CCharacter+0xC0 -> CScientist*）
 CO_OPERATIONS_REAL = 0x15A8      # CCountryOperationManager* (2026-12-03 PE 0x2449A0 + 活档实证)
 # 2026-11-26 0 注入 14 国交叉实测证实（1.19.5.0 PE）：
@@ -208,7 +231,12 @@ BLD_DB_ITEMS = 0x160             # CPdxArray<CBuildingTemplate*> inside the db
 # type whose level is the state's infrastructure.  Verified against the campaign
 # autosave: summing type 12203 over GER's 24 states gives 81, and the save's
 # `buildings.infrastructure` total is also 81 (state 5: memory 3, save 3).
-BT_EXTRA = {12203: "infrastructure"}
+BT_EXTRA = {
+    12203: "infrastructure",
+    19649: "rail_way",
+    31319: "energy_infrastructure",
+    31370: "industrial_infrastructure",
+}
 BG_LEVEL = 0x40                  # int16 level on CBuilding
 
 
@@ -605,6 +633,11 @@ COMBAT_LC_SIDE_A = 0x28
 COMBAT_LC_SIDE_B = 0x30
 COMBAT_LC_PROVINCE = 0x38
 COMBAT_LC_TERRAIN = 0x48
+# 2026-12-06 (#1 活档 0 注入实证): CLandCombatant 三个师数组真实映射：
+#   +0x20 = 全部参战师 (front | reserves)，+0xE8 = 前线接战师，+0x100 = 预备队师
+COMBAT_CB_ALL = 0x20
+COMBAT_CB_FRONT = 0xE8
+COMBAT_CB_RESERVES = 0x100
 COMBAT_CB_GROUND_STR = 0x158
 COMBAT_CB_GROUND_ORG = 0x160
 COMBAT_CB_AIR_STR = 0x148
@@ -778,6 +811,8 @@ BL_OWNER = 0x20
 BL_PROGRESS = 0x38
 BL_RATE = 0x30
 BL_COST = 0x28
+BL_COUNT = 0x48                  # 2026-12-06 实证: CBuildingProductionLine+0x48 int32 同行合并排队的建造座数
+BL_PROVINCE = 0x70               # 省级建造/铁路线可能指向 CProvince*
 BL_BUILDING = 0x78
 EV_TYPE_ID = 0x18
 ET_ID = 0x08

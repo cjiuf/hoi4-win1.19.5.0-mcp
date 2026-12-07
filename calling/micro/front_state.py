@@ -115,12 +115,16 @@ def _scan_country_locked(g, tag):
     for r in out:
         t = r["template"]
         key = (p.pid, t)
-        if r["org"] > _PEAK_ORG.get(key, 0.0):
-            _PEAK_ORG[key] = r["org"]
-        if r["str"] > _PEAK_STR.get(key, 0.0):
-            _PEAK_STR[key] = r["str"]
-        peak_org[t] = max(peak_org.get(t, 0.0), _PEAK_ORG[key])
-        peak_str[t] = max(peak_str.get(t, 0.0), _PEAK_STR[key])
+        cur_p_org = _PEAK_ORG.get(key, 0.0)
+        if r["org"] > cur_p_org or key not in _PEAK_ORG:
+            cur_p_org = max(cur_p_org, float(r["org"]))
+            _PEAK_ORG[key] = cur_p_org
+        cur_p_str = _PEAK_STR.get(key, 0.0)
+        if r["str"] > cur_p_str or key not in _PEAK_STR:
+            cur_p_str = max(cur_p_str, float(r["str"]))
+            _PEAK_STR[key] = cur_p_str
+        peak_org[t] = max(peak_org.get(t, 0.0), _PEAK_ORG.get(key, 0.0))
+        peak_str[t] = max(peak_str.get(t, 0.0), _PEAK_STR.get(key, 0.0))
     # 2026-11-10 + P2.1: paratroopers AND spearhead/manual armies are isolated
     # from normal line-filling laws. Carrying army_role/army_ptr/army_key lets
     # spearhead_tactical_step reuse the same snapshot inside frontd's single thread.
@@ -131,16 +135,51 @@ def _scan_country_locked(g, tag):
             role_map = _dr.protected_division_ptrs(g, tag=None) or {}
         except Exception:
             role_map = {}
+    # 2026-12-06 (#6 根治): 识别当前挂有 type=3（区域驻防/海防）订单的集团军，
+    # 防止 _forward_rear_divisions 把驻守西线/海岸的驻防军误当后方闲置师抽往东线。
+    garrison_army_ptrs = set()
+    carmy_og_off = None
+    if tag is None:
+        try:
+            import sys as _sys_fs
+            if _sys_fs.platform == "win32" and getattr(g, "p", None) is not None:
+                import armyops_win as _aw_fs
+                carmy_og_off = getattr(_aw_fs, "CARMY_OG", 0xC0)
+                for _og in (_aw_fs.armies(g, c) or ()):
+                    try:
+                        if p.u8(_og + _aw_fs.OG_IS_GROUP):
+                            continue
+                        _ords = _aw_fs.orders(g, _og) or ()
+                        if any(int(o.get("type") or 0) == 3 for o in _ords):
+                            garrison_army_ptrs.add(int(_og))
+                    except Exception:
+                        continue
+        except Exception:
+            garrison_army_ptrs = set()
+
     for r in out:
+        _ot_val = order_types.get(r["ptr"])
         try:
             if native_para and r["ptr"] in order_types:
                 _res, _why = _dr.is_paradrop_division(
-                    g, r["ptr"], tmpl=r["template"], order_type_val=order_types[r["ptr"]]
+                    g, r["ptr"], tmpl=r["template"], order_type_val=_ot_val
                 )
             else:
                 _res, _why = _dr.is_paradrop_division(g, r["ptr"])
+                if _ot_val is None:
+                    _ot_val = _dr.order_type(g, r["ptr"])
         except Exception:
             _res, _why = False, None
+        r["order_type"] = _ot_val
+        _on_garr = (_ot_val == 3)
+        if not _on_garr and garrison_army_ptrs and carmy_og_off is not None:
+            try:
+                _og_of_d = int(p.u64(int(r["ptr"]) + carmy_og_off) or 0)
+                if _og_of_d in garrison_army_ptrs:
+                    _on_garr = True
+            except Exception:
+                pass
+        r["on_garrison_order"] = bool(_on_garr)
         rm = role_map.get(int(r["ptr"]))
         if rm:
             r["army_role"] = rm["role"]
@@ -186,13 +225,27 @@ def _front_state(g, target_tag):
     # 2026-11-10: the paradrop army is not part of the land front.  Removing the
     # rows here (and not in each law) is the only way to cover all eight laws at
     # once: they all read ours / ours_by / staying / incoming.
+    # 2026-12-06 (#9 根治): 保留过滤前全部我方师 `all_ours` 用于传给 province_controller_map
+    # 叠加控制权并标记 friendly_occupied_provs，避免纯矛头军（spearhead_rows）或手动军
+    # （manual_rows）踩在争议州己控省上却未被纳入 tagged，导致双矛头互相把友军省误判为
+    # ratio=99.0 的敌控空省并乒乓互打！
+    all_ours = list(ours)
+    friendly_occupied_provs = {r["prov"] for r in all_ours if r.get("prov") is not None}
     reserved_rows = [r for r in ours if r.get("reserved")]
+    para_rows = [
+        r for r in reserved_rows
+        if str(r.get("reserved_reason") or "").startswith(("template:", "order:"))
+    ]
     spearhead_rows = [
         r for r in reserved_rows
         if r.get("army_role") == "spearhead"
         and not str(r.get("reserved_reason") or "").startswith(("template:", "order:"))
     ]
-    manual_rows = [r for r in reserved_rows if r.get("army_role") == "manual"]
+    manual_rows = [
+        r for r in reserved_rows
+        if r.get("army_role") == "manual"
+        and not str(r.get("reserved_reason") or "").startswith(("template:", "order:"))
+    ]
     ours = [r for r in ours if not r.get("reserved")]
     ours_by, theirs_by = {}, {}
     for r in ours:
@@ -205,11 +258,19 @@ def _front_state(g, target_tag):
         player_tag = g.player_tag()
     except Exception:
         player_tag = next(iter(own), "ENG")
-    tagged = ([dict(r, tag=player_tag) for r in ours]
+    tagged = ([dict(r, tag=player_tag) for r in all_ours]
               + [dict(r, tag=target_tag) for r in theirs])
     ctrl = mapdata.province_controller_map(g, divisions=tagged)
-    enemy_provs = {p for p, t in ctrl.items()
-                   if t == target_tag and ptype.get(p) == "land"}
+    # 凡我方任意部队（含矛头/手动/伞兵）实际站住且无敌军驻守的陆地省，强锚定为我方控制
+    for fp in friendly_occupied_provs:
+        if fp not in theirs_by and ptype.get(fp) == "land" and ctrl.get(fp) == target_tag:
+            ctrl[fp] = player_tag
+    enemy_provs = {
+        p for p, t in ctrl.items()
+        if t == target_tag
+        and ptype.get(p) == "land"
+        and not (p in friendly_occupied_provs and p not in theirs_by)
+    }
     border = []
     for p, t in ctrl.items():
         if ptype.get(p) != "land":
@@ -320,6 +381,7 @@ def _front_state(g, target_tag):
         "owners": ctrl, "state_owners": state_owners,
         "adj": adj, "ptype": ptype, "terrain": terrain,
         "own_tags": own, "enemy_provs": enemy_provs, "border": border,
+        "friendly_occupied_provs": friendly_occupied_provs,
         "other_front": other_front, "other_front_zone": other_front_zone,
         "threatened": threatened,
         "home_provs": home, "home_count": home_count,
@@ -327,6 +389,7 @@ def _front_state(g, target_tag):
         "reserve_req": reserve_req, "capital_prov": capital_prov,
         "ours": ours, "theirs": theirs,
         "reserved": reserved_rows, "reserved_count": len(reserved_rows),
+        "para_rows": para_rows, "para_count": len(para_rows),
         "spearhead_rows": spearhead_rows, "manual_rows": manual_rows,
         "ours_by": ours_by, "theirs_by": theirs_by,
         "staying": Counter(r["prov"] for r in ours if not r["moving"]),

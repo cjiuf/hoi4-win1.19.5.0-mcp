@@ -578,17 +578,19 @@ def capital_provinces(g):
 
 
 def _win_controller_map(g, divisions=None):
-    """1.19.5 province -> controller tag.
+    """1.19.5 province -> controller tag (逐省真实控制者，0 注入).
 
-    The Linux path walked CProvince objects looking for a CState pointer at
-    +0xE0 and a CControllerArea at +0xF0. On the PE build a province carries a
-    COwnerArea at +0xD8 and a CControllerArea at +0xD0, and no CState pointer,
-    so `province_objects()` (a fixed Linux vtable scan) found nothing and every
-    caller saw an empty map -- `front_changes()` reported provinces_seen=0.
-
-    Occupation in HOI4 flips the *state* controller (CState+0xCC), so this reads
-    that and expands each state to its provinces. Per-province combat occupation
-    within a contested state follows the state controller until the state flips.
+    2026-12-06 (#9 根治):
+      旧实现仅读 `CState+0xCC` (`CS_CONTROLLER`) 并扩展到全州，在战时争议州（如 STATE_201、
+      STATE_192、STATE_78、STATE_96）内无法区分逐省易手，导致我军实控省被误判为敌占（报
+      `no legal land path`）及双矛头互打友军省。
+      经 0 注入实证 PE 1.19.5.0 逐省真源：
+        `CCountry + CO_CONTROLLER_AREAS (0x548)` -> `CPdxArray<CControllerArea*>`
+        `CControllerArea + CA_PROVINCES (0x30)`  -> `CPdxArray<CProvince*>`
+        `CProvince + PROV_ID (0xA4)`             -> `int32 prov_id`
+      优先通过 3 轮 `fastmem.read_batch` 批量读取全图实控块（~3ms，100% 精确到单省，含无驻军
+      己控省与孤立飞地）；若运行在未填充 `CO_CONTROLLER_AREAS` 的轻量离线桩上，自动回落
+      `GS_STATES` 州级控制映射。最后叠加可选 `divisions` 单方驻军覆盖。
     """
     import fastmem as _fm
     import offsets_win as _ow
@@ -606,66 +608,165 @@ def _win_controller_map(g, divisions=None):
             return None
 
     out = {}
-    gs_states = getattr(_ow, "GS_STATES", 0x2C8)
+    pdx_data = getattr(_ow, "PDXARRAY_DATA", 0)
     pdx_size = getattr(_ow, "PDXARRAY_SIZE", 0x0C)
-    st_owner = getattr(_ow, "CS_OWNER", 0xC8)
-    st_ctrl = getattr(_ow, "CS_CONTROLLER", 0xCC)
-    st_provs = getattr(_ow, "ST_PROVINCES", 0x18)
     prov_id_off = getattr(_ow, "PROV_ID", PROV_ID)
+    co_ctrl_areas = getattr(_ow, "CO_CONTROLLER_AREAS", 0x548)
+    ca_provs = getattr(_ow, "CA_PROVINCES", 0x30)
+
+    # 1) 优先读取各国家 CCountry+0x548 -> CControllerArea+0x30 -> CProvince+0xA4（逐省真源）
     try:
-        gs = g.gamestate
-        arr = p.u64(gs + gs_states)      # GS_STATES, CPdxArray<CState*>
-        n = p.i32(gs + gs_states + pdx_size)
-    except Exception:
-        return out
-    try:
-        rows = _fm.read_state_provinces_batch(
-            p,
-            arr,
-            max(0, min(n, 4000)),
-            off_owner=st_owner,
-            off_controller=st_ctrl,
-            off_prov_arr=st_provs,
-            off_prov_count=st_provs + pdx_size,
-            off_prov_id=prov_id_off,
-            max_states=4000,
-            max_provs_per_state=400,
-        )
-    except Exception as _e:
-        try:
-            import diag as _diag
-            _diag.warn("mapdata.win_controller_map.batch_fallback", _e)
-        except Exception:
-            pass
-        rows = None
-    if rows is not None:
-        for _st, _sid, owner_idx, ctrl_idx, pids in rows:
-            ctl = ctrl_idx or owner_idx
-            t = tag_of(ctl)
-            if not t:
+        ptrs = g.country_ptrs() if hasattr(g, "country_ptrs") else []
+        valid_countries = []
+        for tid_i, t in enumerate(tags):
+            if not t or t == "---":
                 continue
-            for pid in pids:
-                out[pid] = t
-    else:
-        for i in range(max(0, min(n, 4000))):
             try:
-                st = p.u64(arr + 8 * i)
-                if not st:
-                    continue
-                ctl = p.i32(st + st_ctrl) or p.i32(st + st_owner)
-                t = tag_of(ctl)
-                if not t:
-                    continue
-                pa = p.u64(st + st_provs)
-                pn = p.i32(st + st_provs + pdx_size)
-                if not pa or not (0 < pn <= 400):
-                    continue
-                for k in range(pn):
-                    pr = p.u64(pa + 8 * k)
-                    if pr:
-                        out[p.i32(pr + prov_id_off)] = t
+                ci = t2i[tid_i]
+                if 0 <= ci < len(ptrs):
+                    cptr = int(ptrs[ci])
+                    if cptr > 0x10000:
+                        valid_countries.append((t, cptr))
             except Exception:
                 continue
+
+        if valid_countries:
+            min_hdr = max(pdx_data + 8, pdx_size + 4)
+            # Round 1: 批读各国 CCountry+CO_CONTROLLER_AREAS 的 CPdxArray 头
+            hdr_batch = _fm.read_batch(p, [(cp + co_ctrl_areas, min_hdr) for _, cp in valid_countries])
+            area_arr_reqs = []
+            area_arr_meta = []
+            if hdr_batch is not None and len(hdr_batch) == len(valid_countries):
+                for (t, _cp), raw in zip(valid_countries, hdr_batch):
+                    if not raw or len(raw) < min_hdr:
+                        continue
+                    d = struct.unpack_from("<Q", raw, pdx_data)[0]
+                    n = struct.unpack_from("<i", raw, pdx_size)[0]
+                    if d > 0x10000 and 0 < n <= 2048:
+                        area_arr_reqs.append((d, 8 * n))
+                        area_arr_meta.append((t, n))
+                area_ptrs_tagged = []
+                if area_arr_reqs:
+                    a_batch = _fm.read_batch(p, area_arr_reqs) or ()
+                    for (t, n), raw in zip(area_arr_meta, a_batch):
+                        if not raw or len(raw) < 8 * n:
+                            continue
+                        for ap in struct.unpack("<%dQ" % n, raw):
+                            if ap > 0x10000:
+                                area_ptrs_tagged.append((t, ap))
+                # Round 2: 批读每个 CControllerArea+CA_PROVINCES 的 CPdxArray 头
+                if area_ptrs_tagged:
+                    ah_batch = _fm.read_batch(p, [(ap + ca_provs, min_hdr) for _, ap in area_ptrs_tagged]) or ()
+                    prov_arr_reqs = []
+                    prov_arr_meta = []
+                    for (t, _ap), raw in zip(area_ptrs_tagged, ah_batch):
+                        if not raw or len(raw) < min_hdr:
+                            continue
+                        d = struct.unpack_from("<Q", raw, pdx_data)[0]
+                        n = struct.unpack_from("<i", raw, pdx_size)[0]
+                        if d > 0x10000 and 0 < n <= 20000:
+                            prov_arr_reqs.append((d, 8 * n))
+                            prov_arr_meta.append((t, n))
+                    # Round 3: 批读每个控制块的 CProvince* 数组，再批读所有 CProvince+PROV_ID
+                    if prov_arr_reqs:
+                        pa_batch = _fm.read_batch(p, prov_arr_reqs) or ()
+                        prov_reqs = []
+                        prov_tags = []
+                        for (t, n), raw in zip(prov_arr_meta, pa_batch):
+                            if not raw or len(raw) < 8 * n:
+                                continue
+                            for pr in struct.unpack("<%dQ" % n, raw):
+                                if pr > 0x10000:
+                                    prov_reqs.append((pr + prov_id_off, 4))
+                                    prov_tags.append(t)
+                        if prov_reqs:
+                            pid_batch = _fm.read_batch(p, prov_reqs)
+                            if pid_batch is not None and len(pid_batch) == len(prov_reqs):
+                                for t, raw in zip(prov_tags, pid_batch):
+                                    if raw and len(raw) >= 4:
+                                        pid_v = struct.unpack("<i", raw)[0]
+                                        if 0 < pid_v < PROV_MAX_ID:
+                                            out[pid_v] = t
+            else:
+                # 纯 Python 回落（HOI4_NO_FASTMEM=1 或 mock 进程不支持 read_batch）
+                from game import _arr as _arr_ctrl
+                for t, cp in valid_countries:
+                    try:
+                        for ap in _arr_ctrl(p, cp, co_ctrl_areas):
+                            if not ap or ap < 0x10000:
+                                continue
+                            for pr in _arr_ctrl(p, ap, ca_provs):
+                                if not pr or pr < 0x10000:
+                                    continue
+                                pid_v = p.i32(pr + prov_id_off)
+                                if 0 < pid_v < PROV_MAX_ID:
+                                    out[pid_v] = t
+                    except Exception:
+                        continue
+    except Exception:
+        out = {}
+
+    # 2) 若逐省实控表为空（例如离线单测仅构造了 GS_STATES），无缝回落州级控制映射
+    if not out:
+        gs_states = getattr(_ow, "GS_STATES", 0x2C8)
+        st_owner = getattr(_ow, "CS_OWNER", 0xC8)
+        st_ctrl = getattr(_ow, "CS_CONTROLLER", 0xCC)
+        st_provs = getattr(_ow, "ST_PROVINCES", 0x18)
+        try:
+            gs = g.gamestate
+            arr = p.u64(gs + gs_states)      # GS_STATES, CPdxArray<CState*>
+            n = p.i32(gs + gs_states + pdx_size)
+        except Exception:
+            arr, n = 0, 0
+        if arr and n > 0:
+            try:
+                rows = _fm.read_state_provinces_batch(
+                    p,
+                    arr,
+                    max(0, min(n, 4000)),
+                    off_owner=st_owner,
+                    off_controller=st_ctrl,
+                    off_prov_arr=st_provs,
+                    off_prov_count=st_provs + pdx_size,
+                    off_prov_id=prov_id_off,
+                    max_states=4000,
+                    max_provs_per_state=400,
+                )
+            except Exception as _e:
+                try:
+                    import diag as _diag
+                    _diag.warn("mapdata.win_controller_map.batch_fallback", _e)
+                except Exception:
+                    pass
+                rows = None
+            if rows is not None:
+                for _st, _sid, owner_idx, ctrl_idx, pids in rows:
+                    ctl = ctrl_idx or owner_idx
+                    t = tag_of(ctl)
+                    if not t:
+                        continue
+                    for pid in pids:
+                        out[pid] = t
+            else:
+                for i in range(max(0, min(n, 4000))):
+                    try:
+                        st = p.u64(arr + 8 * i)
+                        if not st:
+                            continue
+                        ctl = p.i32(st + st_ctrl) or p.i32(st + st_owner)
+                        t = tag_of(ctl)
+                        if not t:
+                            continue
+                        pa = p.u64(st + st_provs)
+                        pn = p.i32(st + st_provs + pdx_size)
+                        if not pa or not (0 < pn <= 400):
+                            continue
+                        for k in range(pn):
+                            pr = p.u64(pa + 8 * k)
+                            if pr:
+                                out[p.i32(pr + prov_id_off)] = t
+                    except Exception:
+                        continue
     if divisions:
         seen = {}
         for r in divisions:

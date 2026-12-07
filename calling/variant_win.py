@@ -420,10 +420,12 @@ def read_variant_detail(
         "modules": mods_map,
         "upgrades": upgrades_map,
     }
-    if estimate_stats and is_designable and db and chassis_key in (db.get("chassis") or {}):
-        est_stats, est_res = _DM.estimate_design_stats(chassis_key, mods_map, upgrades_map, db=db)
-        out["estimated_stats"] = est_stats
-        out["estimated_resources"] = est_res
+    if estimate_stats and is_designable and db:
+        resolved_ck = _DM.resolve_base_chassis_key(chassis_key, db=db)
+        if resolved_ck in (db.get("chassis") or {}):
+            est_stats, est_res = _DM.estimate_design_stats(resolved_ck, mods_map, upgrades_map, db=db)
+            out["estimated_stats"] = est_stats
+            out["estimated_resources"] = est_res
     return out
 
 

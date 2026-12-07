@@ -913,6 +913,46 @@ def _module_slot_xp_cost(
     return float(defines.get("replace_xp", DEFAULT_MODULE_REPLACE_XP))
 
 
+_DERIVED_PLANE_CHASSIS_RE = re.compile(
+    r"^((?:cv_)?(?:small|medium|large)_plane)_(?:cas|naval_bomber|scout_plane|tac_bomber|"
+    r"strat_bomber|maritime_patrol_plane|heavy_fighter|fighter)_airframe(.*)$"
+)
+_DERIVED_TANK_CHASSIS_RE = re.compile(
+    r"^(light|medium|heavy|super_heavy|modern|amphibious)_tank_"
+    r"(?:artillery|destroyer|aa|flame|amphibious)_chassis(.*)$"
+)
+
+
+def resolve_base_chassis_key(chassis_key: str, db: Optional[Dict[str, Any]] = None) -> str:
+    """将引擎运行时派生的角色特化子底盘名映射回静态设计库中的基础底盘键。
+
+    2026-12-06 (#9e 根治): Ju 87 (small_plane_cas_airframe_1)、Do 22
+    (small_plane_naval_bomber_airframe_1)、蟋蟀 (medium_tank_artillery_chassis_1)、
+    IV号坦克歼击车 (medium_tank_destroyer_chassis_1) 等均为角色特化派生子类型，
+    需回落至 small_plane_airframe_1 / medium_tank_chassis_1 读取基础造价与属性。
+    """
+    ck = str(chassis_key or "").strip()
+    if not ck:
+        return ck
+    db = db or load_design_db()
+    chassis_map = db.get("chassis") or {}
+    if ck in chassis_map:
+        return ck
+    m_air = _DERIVED_PLANE_CHASSIS_RE.match(ck)
+    if m_air:
+        cand = "%s_airframe%s" % (m_air.group(1), m_air.group(2))
+        if cand in chassis_map:
+            return cand
+        if cand.startswith("cv_") and cand[3:] in chassis_map:
+            return cand[3:]
+    m_tank = _DERIVED_TANK_CHASSIS_RE.match(ck)
+    if m_tank:
+        cand = "%s_tank_chassis%s" % (m_tank.group(1), m_tank.group(2))
+        if cand in chassis_map:
+            return cand
+    return ck
+
+
 def estimate_design_stats(
     chassis_key: str,
     modules: Dict[str, str],
@@ -921,7 +961,8 @@ def estimate_design_stats(
 ) -> Tuple[Dict[str, float], Dict[str, float]]:
     """根据底盘基础值 + 各模块 add/multiply/average + 升级点数估算核心属性与资源消耗。"""
     db = db or load_design_db()
-    ch = (db.get("chassis") or {}).get(chassis_key) or {}
+    base_ck = resolve_base_chassis_key(chassis_key, db=db)
+    ch = (db.get("chassis") or {}).get(base_ck) or {}
     mods_db = db.get("modules") or {}
     ups_db = db.get("upgrades") or {}
 

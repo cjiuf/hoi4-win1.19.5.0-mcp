@@ -75,14 +75,24 @@ LC_PROVINCE, LC_TERRAIN = O.COMBAT_LC_PROVINCE, O.COMBAT_LC_TERRAIN
 _WIN = sys.platform == "win32"
 if _WIN:
     TERRAIN_NAME = 0x18
-    CB_FRONT, CB_ALL = 0x20, 0xE8
-    CB_RESERVES = CB_RETREAT = None
+    # 2026-12-06 (#1 活档 0 注入 22 场战斗实证):
+    #   +0x20 = 全部参战师 (set(+0x20) == set(+0xE8) | set(+0x100))
+    #   +0xE8 = 前线接战师 (front)
+    #   +0x100 = 预备队师 (reserves)
+    CB_ALL = O.COMBAT_CB_ALL
+    CB_FRONT = O.COMBAT_CB_FRONT
+    CB_RESERVES = O.COMBAT_CB_RESERVES
+    CB_RETREAT = None
     DAMAGE_RATES = False
 else:
     TERRAIN_NAME = 0x10
     CB_FRONT, CB_RESERVES, CB_RETREAT = 0xC8, 0xE0, 0xF8
     CB_ALL = None
     DAMAGE_RATES = True
+
+# 2026-12-06 (#1 实证): 开局师句柄类型为 51，战时新训/增援师句柄类型为 4713；
+# 仅过滤非 CArmy 脏对象（如铁路炮 61 或负值），绝不丢弃 4713 新训师！
+_VALID_ARMY_HANDLE_TYPES = frozenset((51, 4713))
 
 CB_GROUND_STR, CB_GROUND_ORG = O.COMBAT_CB_GROUND_STR, O.COMBAT_CB_GROUND_ORG
 CB_AIR_STR, CB_AIR_ORG = O.COMBAT_CB_AIR_STR, O.COMBAT_CB_AIR_ORG
@@ -104,7 +114,10 @@ def _divs(g, combatant, off):
     from game import _arr
     p = g.p
     try:
-        return [d for d in _arr(p, combatant, off) if p.i32(d + A_HANDLE) == 51]
+        return [
+            d for d in _arr(p, combatant, off)
+            if p.i32(d + A_HANDLE) in _VALID_ARMY_HANDLE_TYPES
+        ]
     except Exception:
         return []
 
@@ -122,7 +135,13 @@ def _side(g, combatant, tagof):
     res = _divs(g, combatant, CB_RESERVES)
     ret = _divs(g, combatant, CB_RETREAT)
     every = _divs(g, combatant, CB_ALL)
-    allv = front + res
+    # 合并前线 + 预备队并去重；兼容仅填了 CB_ALL 的极端桩对象
+    allv = []
+    _seen_d = set()
+    for d in (front + res) or every:
+        if d not in _seen_d:
+            _seen_d.add(d)
+            allv.append(d)
     org = sum(_fx(p, d + A_ORG) for d in allv)
     hp = sum(_fx(p, d + A_STR) for d in allv)
     killed = 0

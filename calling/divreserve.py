@@ -59,6 +59,25 @@ def _pid(g):
         return 0
 
 
+def _date_raw_safe(g):
+    if g is None:
+        return None
+    try:
+        if hasattr(g, "date_raw"):
+            v = g.date_raw()
+            return int(v) if v is not None else None
+    except Exception:
+        pass
+    try:
+        if hasattr(g, "date"):
+            d = g.date() or {}
+            if isinstance(d, dict) and d.get("raw") is not None:
+                return int(d["raw"])
+    except Exception:
+        pass
+    return None
+
+
 def _tag_of(g, tag=None) -> str:
     if tag:
         return str(tag).upper()
@@ -253,6 +272,8 @@ def set_army_role(
         "ptr": ident["ptr"],
         "handle": ident["handle"],
         "name": ident["name"],
+        "pid": _pid(g) or None,
+        "date_raw": _date_raw_safe(g),
         "updated_at": round(time.time(), 2),
     }
     tag_roles[ident["key"]] = rec
@@ -283,25 +304,120 @@ def set_army_role(
     }
 
 
+def prune_stale_entries(
+    g,
+    tag: Optional[str] = None,
+    *,
+    state_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """2026-12-06 (#8 根治): 跨存档/重启后自动校验并清理当前活档已不存在的孤儿角色与矛头任务。
+
+    仅在 `g.order_groups(me)` 成功返回非空集团军列表时执行裁剪，不影响无 order_groups 的离线桩。
+    """
+    if g is None or not hasattr(g, "order_groups"):
+        return {"pruned_roles": [], "pruned_tasks": []}
+    me = _tag_of(g, tag)
+    st = _load_roles_state(state_path)
+    tag_roles = (st.get("roles") or {}).get(me) or {}
+    tag_tasks = (st.get("spearhead_tasks") or {}).get(me) or {}
+    if not tag_roles and not tag_tasks:
+        return {"pruned_roles": [], "pruned_tasks": []}
+
+    try:
+        raw_groups = list((g.order_groups(me) or {}).get("groups") or ())
+    except Exception:
+        return {"pruned_roles": [], "pruned_tasks": []}
+    live_armies = [grp for grp in raw_groups if isinstance(grp, dict) and not grp.get("is_army_group")]
+    if not live_armies:
+        return {"pruned_roles": [], "pruned_tasks": []}
+
+    live_keys = set()
+    live_ptrs = set()
+    live_handles = set()
+    live_names = set()
+    for grp in live_armies:
+        gp = _norm_ptr_hex(grp.get("ptr"))
+        gh = grp.get("handle")
+        gn = str(grp.get("name") or "").strip().lower()
+        if gp:
+            live_ptrs.add(gp.lower())
+            live_keys.add(gp.lower())
+        if isinstance(gh, (list, tuple)) and len(gh) == 2:
+            try:
+                ht = (int(gh[0]), int(gh[1]))
+                live_handles.add(ht)
+                live_keys.add("h:%d:%d" % ht)
+            except Exception:
+                pass
+        if gn:
+            live_names.add(gn)
+
+    cur_pid = _pid(g) or None
+    cur_date = _date_raw_safe(g)
+
+    def _entry_exists(k, rec):
+        if not isinstance(rec, dict):
+            return False
+        kl = str(k or "").lower()
+        if kl in live_keys:
+            return True
+        hdl = rec.get("handle")
+        if isinstance(hdl, (list, tuple)) and len(hdl) == 2:
+            try:
+                if (int(hdl[0]), int(hdl[1])) in live_handles:
+                    return True
+            except Exception:
+                pass
+        rp = _norm_ptr_hex(rec.get("ptr"))
+        if rp and rp.lower() in live_ptrs:
+            return True
+        # 若跨存档或换进程且 handle/ptr 均已失配，不靠重名（如“第1集团军”）盲认
+        saved_pid = rec.get("pid")
+        saved_date = rec.get("date_raw")
+        cross_session = bool(
+            (saved_pid and cur_pid and int(saved_pid) != int(cur_pid))
+            or (saved_date is not None and cur_date is not None and int(cur_date) < int(saved_date) - 24 * 14)
+        )
+        if not cross_session:
+            rn = str(rec.get("name") or "").strip().lower()
+            if rn and rn in live_names and not hdl:
+                return True
+        return False
+
+    pruned_roles = [k for k, rec in list(tag_roles.items()) if not _entry_exists(k, rec)]
+    pruned_tasks = [k for k, rec in list(tag_tasks.items()) if not _entry_exists(k, rec)]
+    if pruned_roles or pruned_tasks:
+        for k in pruned_roles:
+            tag_roles.pop(k, None)
+        for k in pruned_tasks:
+            tag_tasks.pop(k, None)
+        _save_roles_state(st, state_path)
+    return {"pruned_roles": pruned_roles, "pruned_tasks": pruned_tasks}
+
+
 def get_army_roles(
     g=None,
     tag: Optional[str] = None,
     *,
     state_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """纯只读查询指定国家的全部集团军角色标签与矛头任务。"""
+    """纯只读查询指定国家的全部集团军角色标签与矛头任务（传入活 game 时自动清理旧档孤儿）。"""
     me = _tag_of(g, tag)
+    pruned = prune_stale_entries(g, tag=me, state_path=state_path) if g is not None else {"pruned_roles": [], "pruned_tasks": []}
     st = _load_roles_state(state_path)
     roles_map = dict((st.get("roles") or {}).get(me) or {})
     tasks_map = dict((st.get("spearhead_tasks") or {}).get(me) or {})
     active_tasks = [t for t in tasks_map.values() if isinstance(t, dict) and t.get("active", True)]
-    return {
+    out = {
         "ok": True,
         "tag": me,
         "roles": roles_map,
         "spearhead_tasks": active_tasks,
         "stored_at": _roles_path(state_path),
     }
+    if pruned.get("pruned_roles") or pruned.get("pruned_tasks"):
+        out["pruned_stale"] = pruned
+    return out
 
 
 def army_role_of(
@@ -374,6 +490,8 @@ def set_spearhead_task(
         "mode": mode_norm,
         "max_tiles": max_t,
         "active": True,
+        "pid": _pid(g) or None,
+        "date_raw": _date_raw_safe(g),
         "updated_at": round(time.time(), 2),
     }
     tag_tasks[ident["key"]] = task
@@ -439,8 +557,10 @@ def get_spearhead_tasks(
     target_enemy: Optional[str] = None,
     state_path: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """纯只读返回指定国家的矛头任务列表。"""
+    """纯只读返回指定国家的矛头任务列表（传入活 game 时自动剔除跨档孤儿任务）。"""
     me = _tag_of(g, tag)
+    if g is not None:
+        prune_stale_entries(g, tag=me, state_path=state_path)
     st = _load_roles_state(state_path)
     tag_tasks = (st.get("spearhead_tasks") or {}).get(me) or {}
     ef = str(target_enemy).upper() if target_enemy else None

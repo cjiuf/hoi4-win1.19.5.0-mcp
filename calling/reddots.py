@@ -471,7 +471,10 @@ def _scan_raw_body(g, fast=False):
             eid = row.get("event_id")
             if not eid:
                 continue
-            inf = _ew.info(eid, lang="zh") or {}
+            try:
+                inf = _ew.info(eid, lang="zh", g=g, tag=tag) or {}
+            except TypeError:
+                inf = _ew.info(eid, lang="zh") or {}
             if inf.get("ok"):
                 try:
                     opts = _ew.applicable_options(eid, tag, lang="zh", g=g)
@@ -821,8 +824,8 @@ def _scan_raw_body(g, fast=False):
             "存在 %d/%d 座空闲军工厂未分配产线" % (mil_idle, mil_total),
             {"military_idle": mil_idle, "military_total": mil_total, "military_used": mil_used},
             [
-                "hoi4_set_production_amount(line=<行号>, amount=<新厂数>) 分配空闲军工",
-                "或调用 hoi4_housekeep() 按库存缺口自动补齐",
+                "set_production(line=<行号>, amount=<新厂数>) 分配空闲军工（Full 模式: hoi4_set_production_amount）",
+                "或调用 housekeep() / hoi4_housekeep() 按库存缺口自动补齐",
             ],
             severity="block",
             tier=mil_idle,
@@ -843,7 +846,7 @@ def _scan_raw_body(g, fast=False):
             },
             [
                 "hoi4_production() 查看海军造船线行号",
-                "hoi4_set_production_amount(line=<船坞行号>, amount=<新船坞数>) 分配空闲船坞",
+                "set_production(line=<船坞行号>, amount=<新船坞数>) 分配空闲船坞（Full 模式: hoi4_set_production_amount）",
             ],
             severity="block",
             tier=dock_idle,
@@ -877,35 +880,99 @@ def _scan_raw_body(g, fast=False):
             s = c.summary() if hasattr(c, "summary") else {}
             xp = s.get("experience") if isinstance(s, dict) else {}
         xp = xp or {}
+        # 2026-12-06 (#9a/#9b 根治): 纯只读判断主力步兵是否已达 9步3炮 及各军种学说是否已锁，
+        # 避免对已 9/3+4支援连 的主力模板误推 inf_9_3 降级，或对已解锁空/海学说反复推必拒的 unlock_doctrine。
+        _main_inf_upgraded = False
+        try:
+            import macros as _mc_xp
+            _inf_tpl, _ = _mc_xp._pick_template_for_role(g, tag, "infantry")
+            if _inf_tpl:
+                _icomp = _mc_xp._read_template_comp(g, _inf_tpl, tag) or {}
+                _il = _icomp.get("line") or {}
+                if int(_il.get("infantry") or 0) >= 9 and int(_il.get("artillery_brigade") or 0) >= 3:
+                    _main_inf_upgraded = True
+        except Exception:
+            _main_inf_upgraded = False
+
+        _pid_xp = getattr(getattr(g, "p", None), "pid", None)
+        _tag_u = str(tag or "").upper()
+        _doc_locked_svcs = set()
+        _active_docs_map = {}
+        # 2026-12-06 (#1 根治): 零注入直读各军种当前已激活大宗派，已有大宗派时彻底禁止建议 unlock_doctrine
+        if hasattr(g, "active_grand_doctrines"):
+            try:
+                _ad_res = g.active_grand_doctrines(tag) or {}
+                _active_docs_map = _ad_res.get("by_service") or {}
+                for _asvc, _adoc in _active_docs_map.items():
+                    if _adoc:
+                        _doc_locked_svcs.add(_asvc)
+            except Exception:
+                _active_docs_map = {}
+        for _lk in (getattr(g, "_doctrine_service_locked", None) or ()):
+            if isinstance(_lk, tuple) and len(_lk) == 3 and _lk[0] == _pid_xp and _lk[1] == _tag_u:
+                _doc_locked_svcs.add(_lk[2])
+        for _dk in (getattr(g, "_doctrine_done", None) or ()):
+            if isinstance(_dk, tuple) and len(_dk) == 3 and _dk[0] == _pid_xp and str(_dk[1]).upper() == _tag_u:
+                _dn = str(_dk[2] or "").lower()
+                if any(k in _dn for k in ("fleet", "base_strike", "convoy", "trade_interdiction", "naval")):
+                    _doc_locked_svcs.add("navy")
+                elif any(k in _dn for k in ("battlefield_support", "operational_integrity", "strategic_destruction", "air")):
+                    _doc_locked_svcs.add("air")
+                else:
+                    _doc_locked_svcs.add("army")
+
+        _xp_tiers_str = "/".join(str(int(t)) for t in CONFIG["xp_tiers"])
         for svc, code, label, spend in (
-            ("army", "ARMY_XP_CAP", "陆军经验", "点学说 / 改师编制 / 设计坦克"),
-            ("navy", "NAVY_XP_CAP", "海军经验", "点海军学说 / 改舰船设计"),
-            ("air", "AIR_XP_CAP", "空军经验", "点空军学说 / 改战机设计"),
+            ("army", "ARMY_XP_CAP", "陆军经验", "改师编制 / 设计坦克变体"),
+            ("navy", "NAVY_XP_CAP", "海军经验", "改舰船设计"),
+            ("air", "AIR_XP_CAP", "空军经验", "改战机设计"),
         ):
             val = xp.get(svc)
             xt = _tier_for(val, CONFIG["xp_tiers"])
             if xt is not None:
                 if svc == "army":
-                    acts = [
-                        "推荐 1 步高收益方案：upgrade_template_preset(preset='inf_9_3', auto_rebalance=true, dry_run=true) 一键把主力步兵升为 9步3炮+工兵+炮支并自动从超储线挪厂！",
-                        "或用 unlock_doctrine(doctrine='<陆军学说>') 解锁学说（如 mobile_warfare / superior_firepower / grand_battleplan / mass_assault）",
-                    ]
+                    if _main_inf_upgraded:
+                        acts = [
+                            "主力步兵已达 9步3炮：推荐用 design_equipment_preset(preset='med_tank_1940', dry_run=true) 设计/迭代坦克变体，或用 edit_template 微调装甲/防空连",
+                        ]
+                    else:
+                        acts = [
+                            "推荐 1 步高收益方案：upgrade_template_preset(preset='inf_9_3', auto_rebalance=true, dry_run=true) 一键把主力步兵升为 9步3炮+工兵+炮支并自动从超储线挪厂！",
+                        ]
+                    if "army" not in _doc_locked_svcs:
+                        acts.append("当前尚未解锁陆军大宗派，可用 unlock_doctrine(doctrine='<陆军学说>')（如 mobile_warfare / superior_firepower / grand_battleplan / mass_assault）")
                 elif svc == "navy":
                     acts = [
-                        "直接调用 unlock_doctrine(doctrine='<海军学说>') 消耗海军经验（如 fleet_in_being / base_strike / convoy_raiding）",
-                        "如确需蓄力设计，调用 ack_red_dot(code='%s', reason='说明具体目标', snooze_days=30)"
-                        % code,
+                        "推荐优先用 design_equipment_preset(preset='dd_cheap_screen' / 'sub_raider_1940', dry_run=true) 或 design_equipment(...) 迭代舰船变体消耗海军经验",
                     ]
+                    if "navy" not in _doc_locked_svcs:
+                        acts.append("当前尚未解锁海军大宗派，可用 unlock_doctrine(doctrine='<海军学说>')（如 fleet_in_being / base_strike / convoy_raiding）")
+                    acts.append(
+                        "如确需蓄力设计，调用 ack_red_dot(code='%s', reason='说明具体目标', snooze_days=30)"
+                        % code
+                    )
                 else:
                     acts = [
-                        "直接调用 unlock_doctrine(doctrine='<空军学说>') 消耗空军经验（如 battlefield_support / operational_integrity / strategic_destruction）",
-                        "如确需蓄力设计，调用 ack_red_dot(code='%s', reason='说明具体目标', snooze_days=30)"
-                        % code,
+                        "推荐优先用 design_equipment_preset(preset='fighter_1940_meta' / 'cas_1938', dry_run=true) 或 design_equipment(...) 迭代战机变体消耗空军经验",
                     ]
+                    if "air" not in _doc_locked_svcs:
+                        acts.append("当前尚未解锁空军大宗派，可用 unlock_doctrine(doctrine='<空军学说>')（如 battlefield_support / operational_integrity / strategic_destruction）")
+                    acts.append(
+                        "如确需蓄力设计，调用 ack_red_dot(code='%s', reason='说明具体目标', snooze_days=30)"
+                        % code
+                    )
+                _det_xp = {
+                    "service": svc,
+                    "xp": round(float(val), 1),
+                    "tier": xt,
+                    "tiers": list(CONFIG["xp_tiers"]),
+                }
+                if _active_docs_map.get(svc):
+                    _det_xp["active_doctrine"] = _active_docs_map[svc]
                 items.append(_make_item(
                     code,
-                    "%s达 %.1f（>= %d，上限 500，建议及时消耗）" % (label, float(val), xt),
-                    {"service": svc, "xp": round(float(val), 1), "tier": xt},
+                    "%s达 %.1f（>= %d，分档 %s，上限 500，建议及时消耗）" % (label, float(val), xt, _xp_tiers_str),
+                    _det_xp,
                     acts,
                     severity="block",
                     tier=xt,
@@ -1414,9 +1481,9 @@ def _scan_raw_body(g, fast=False):
                     ),
                     {"count": len(obs), "lines": obs[:5]},
                     [
-                        "hoi4_set_production_line_equipment(line=%s, equipment='%s', dry_run=False) 立即换装"
-                        % (obs[0].get("line"), obs[0].get("upgrade_to")),
-                        "或调用 hoi4_housekeep() 自动完成高收益换装",
+                        "upgrade_production(line=%s, equipment='%s')（Full 模式：hoi4_set_production_line_equipment(line=%s, equipment='%s', dry_run=False)）立即换装"
+                        % (obs[0].get("line"), obs[0].get("upgrade_to"), obs[0].get("line"), obs[0].get("upgrade_to")),
+                        "或调用 housekeep / hoi4_housekeep() 自动完成高收益换装",
                     ],
                     severity="block",
                     tier=len(obs),
@@ -1634,6 +1701,9 @@ def evaluate(g, fast=False, ignore_codes=None):
         # 2026-11-23 (复测 10 B-7 根治): 若某 XP 溢流红点（ARMY/NAVY/AIR_XP_CAP）相比上次
         # 记录的经验值实际下降了 >= 10 点（说明玩家确实消耗了经验改编制/点学说/设计装备，
         # 并非空口糊弄），自动清零其连续 ack 计数，避免强迫把经验一口气烧到首档以下。
+        # 2026-12-06 (#7 根治): 若玩家刚单次消费了 >= 40 XP（例如 435 -> 335 仍 >= 280），
+        # 给予 7 天短期消费宽限（仅覆盖当前及以下档位，若再次涨回更高档立即重触发），
+        # 避免刚消耗完经验马上又被下一档位二次阻断。
         last_xp_map = st.setdefault("last_xp_by_code", {})
         for it in raw["items"]:
             ic = it.get("code")
@@ -1643,6 +1713,20 @@ def evaluate(g, fast=False, ignore_codes=None):
                     prev_xp = last_xp_map.get(ic)
                     if isinstance(prev_xp, (int, float)) and cur_xp <= prev_xp - 10.0:
                         streaks.pop(ic, None)
+                        if cur_xp <= prev_xp - 40.0 and ic not in acks:
+                            exp_grace = (int(now_raw) + 7 * 24) if now_raw is not None else None
+                            acks[ic] = {
+                                "code": ic,
+                                "reason": "auto_xp_spend_grace (%.1f -> %.1f)" % (prev_xp, cur_xp),
+                                "snooze_days": 7,
+                                "force": False,
+                                "tier": it.get("tier"),
+                                "signature": it.get("signature"),
+                                "ack_date_raw": now_raw,
+                                "expire_date_raw": exp_grace,
+                                "acked_at": round(time.time(), 1),
+                                "auto_grace": True,
+                            }
                     last_xp_map[ic] = float(cur_xp)
         for old_xc in list(last_xp_map.keys()):
             if old_xc not in cur_codes:

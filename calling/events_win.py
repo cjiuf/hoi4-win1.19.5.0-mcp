@@ -79,8 +79,454 @@ def _lang(lang):
     return "zh" if str(lang).lower().startswith(("zh", "cn")) else "en"
 
 
-def info(event_id, lang="zh"):
-    """One event with its options, localized."""
+_EXTRA_LOC_CACHE = {}
+_FULL_LOC_CACHE = {}
+_SCRIPTED_LOC_CACHE = {}
+
+# 德国核心圈 7 位顾问 ID -> (脚本键, 中文名, 英文名)（来源: common/scripted_localisation/WUW_GER_scripted_loc.txt）
+_GER_INNER_CIRCLE_MAP = {
+    1: ("GER_fritz_todt", "弗里茨·托特", "Fritz Todt"),
+    2: ("GER_albert_speer", "阿尔伯特·施佩尔", "Albert Speer"),
+    3: ("GER_hermann_goring", "赫尔曼·戈林", "Hermann Göring"),
+    4: ("GER_heinrich_himmler", "海因里希·希姆莱", "Heinrich Himmler"),
+    5: ("GER_joseph_goebbels", "约瑟夫·戈培尔", "Joseph Goebbels"),
+    6: ("GER_rudolf_hess", "鲁道夫·赫斯", "Rudolf Hess"),
+    7: ("GER_martin_bormann", "马丁·鲍曼", "Martin Bormann"),
+}
+
+# 离线无游戏目录/无活内存时的常见国家中英文显示名兜底
+_BUILTIN_COUNTRY_NAMES = {
+    "GER": ("德国", "德国的", "Germany", "German"),
+    "SOV": ("苏联", "苏联的", "the Soviet Union", "Soviet"),
+    "JAP": ("日本", "日本的", "Japan", "Japanese"),
+    "USA": ("美国", "美国的", "the United States", "American"),
+    "ENG": ("英国", "英国的", "the United Kingdom", "British"),
+    "FRA": ("法国", "法国的", "France", "French"),
+    "ITA": ("意大利", "意大利的", "Italy", "Italian"),
+    "POL": ("波兰", "波兰的", "Poland", "Polish"),
+    "SWI": ("瑞士", "瑞士的", "Switzerland", "Swiss"),
+    "PER": ("伊朗", "伊朗的", "Iran", "Iranian"),
+    "VEN": ("委内瑞拉", "委内瑞拉的", "Venezuela", "Venezuelan"),
+    "CHI": ("中国", "中国的", "China", "Chinese"),
+    "ROM": ("罗马尼亚", "罗马尼亚的", "Romania", "Romanian"),
+    "HUN": ("匈牙利", "匈牙利的", "Hungary", "Hungarian"),
+    "FIN": ("芬兰", "芬兰的", "Finland", "Finnish"),
+    "SPA": ("西班牙", "西班牙的", "Spain", "Spanish"),
+    "TUR": ("土耳其", "土耳其的", "Turkey", "Turkish"),
+    "SWE": ("瑞典", "瑞典的", "Sweden", "Swedish"),
+}
+
+# 从事件 ID 片段启发式推断常见 FROM 国家（仅在事件上下文未给出显式 FROM 时启用）
+_EVENT_ID_FROM_HINTS = (
+    ("switzerland", "SWI"),
+    ("toa_ven_", "VEN"),
+    ("ven_blockade", "VEN"),
+    ("per_imperial", "PER"),
+    ("persia", "PER"),
+    ("japan", "JAP"),
+    ("soviet", "SOV"),
+)
+
+
+def _extract_event_text_key(raw):
+    """提取事件 title/desc 脚本键，兼容字符串与条件块 `[('text', key), ('trigger', ...)]`。"""
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] == "text" and isinstance(item[1], str):
+                return item[1].strip()
+    return ""
+
+
+def _load_full_loc(lg):
+    """懒加载游戏目录 localisation/<lang>/*.yml 全量本地化键表（首次约 0.25s，内存常驻）。"""
+    if lg in _FULL_LOC_CACHE:
+        return _FULL_LOC_CACHE[lg]
+    idx = {}
+    try:
+        import config as _cfg
+        import re as _re
+        gd = _cfg.game_dir(required=False)
+        if gd:
+            lsub = "simp_chinese" if lg == "zh" else "english"
+            ldir = os.path.join(gd, "localisation", lsub)
+            line_re = _re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"(.*)"\s*$')
+            for sub in (ldir, os.path.join(ldir, "replace")):
+                if not os.path.isdir(sub):
+                    continue
+                for fn in sorted(os.listdir(sub)):
+                    if not fn.lower().endswith(".yml"):
+                        continue
+                    try:
+                        with open(os.path.join(sub, fn), encoding="utf-8-sig", errors="replace") as fh:
+                            for ln in fh:
+                                m = line_re.match(ln)
+                                if m:
+                                    idx[m.group(1)] = m.group(2).replace('\\"', '"')
+                    except OSError:
+                        continue
+    except Exception:
+        idx = {}
+    _FULL_LOC_CACHE[lg] = idx
+    return idx
+
+
+def _lookup_event_loc_fallback(key, lg):
+    """当旧缓存 evdb 中条件标题/描述为空串或遇到 `$key$` 引用时，即时从本地化表兜底翻译。"""
+    if not key:
+        return ""
+    val = _load_full_loc(lg).get(key)
+    if val:
+        return val
+    try:
+        import loc as _loc
+        v2 = _loc.get(key)
+        if v2:
+            return v2
+    except Exception:
+        pass
+    return ""
+
+
+def _load_scripted_loc_defs():
+    """懒加载 common/scripted_localisation/*.txt 中高频 defined_text 规则（仅纯只读解析）。"""
+    if "defs" in _SCRIPTED_LOC_CACHE:
+        return _SCRIPTED_LOC_CACHE["defs"]
+    defs = {}
+    try:
+        import config as _cfg
+        import glob as _glob
+        import re as _re
+        gd = _cfg.game_dir(required=False)
+        if gd:
+            sdir = os.path.join(gd, "common", "scripted_localisation")
+            if os.path.isdir(sdir):
+                for fp in sorted(_glob.glob(os.path.join(sdir, "*.txt"))):
+                    try:
+                        raw = open(fp, encoding="utf-8", errors="replace").read()
+                    except OSError:
+                        continue
+                    clean = _re.sub(r"#[^\n]*", "", raw)
+                    for m in _re.finditer(r"\bdefined_text\s*=\s*\{", clean):
+                        i, d = m.end(), 1
+                        while d and i < len(clean):
+                            d += 1 if clean[i] == "{" else (-1 if clean[i] == "}" else 0)
+                            i += 1
+                        body = clean[m.end():i - 1]
+                        nm_m = _re.search(r"\bname\s*=\s*([A-Za-z0-9_]+)", body)
+                        if not nm_m:
+                            continue
+                        name = nm_m.group(1)
+                        entries = []
+                        for tm in _re.finditer(r"\btext\s*=\s*\{", body):
+                            j, d2 = tm.end(), 1
+                            while d2 and j < len(body):
+                                d2 += 1 if body[j] == "{" else (-1 if body[j] == "}" else 0)
+                                j += 1
+                            tb = body[tm.end():j - 1]
+                            lk_m = _re.search(r"\blocalization_key\s*=\s*([A-Za-z0-9_.\-]+)", tb)
+                            if not lk_m:
+                                continue
+                            trig_txt = ""
+                            tr_m = _re.search(r"\btrigger\s*=\s*\{", tb)
+                            if tr_m:
+                                k2, d3 = tr_m.end(), 1
+                                while d3 and k2 < len(tb):
+                                    d3 += 1 if tb[k2] == "{" else (-1 if tb[k2] == "}" else 0)
+                                    k2 += 1
+                                trig_txt = tb[tr_m.end():k2 - 1]
+                            entries.append((trig_txt, lk_m.group(1)))
+                        if entries:
+                            defs[name] = entries
+    except Exception:
+        defs = {}
+    _SCRIPTED_LOC_CACHE["defs"] = defs
+    return defs
+
+
+def _country_display_name(tag, kind, lg, g=None):
+    """获取国家实时名称或形容词（优先零注入读活进程 CCountry+CO_NAME/CO_ADJECTIVE）。"""
+    tu = str(tag or "").strip().upper()
+    if not tu or len(tu) != 3:
+        return None
+    is_adj = kind.lower() in ("getadjective", "getadj")
+    # 1) 活进程零注入读取（精确反映当前政体/意识形态国名）
+    if g is not None and getattr(g, "p", None) is not None and hasattr(g, "country"):
+        try:
+            from domains._shared import item_name as _it_nm
+            co = g.country(tu)
+            off = getattr(_OW, "CO_ADJECTIVE", 0x30) if is_adj else getattr(_OW, "CO_NAME", 0x10)
+            live_nm = _it_nm(g.p, co.ptr + off)
+            if live_nm and live_nm.strip():
+                return live_nm.strip()
+        except Exception:
+            pass
+    # 2) 游戏本地化表（含政体后缀优先）
+    full_loc = _load_full_loc(lg)
+    if full_loc:
+        cand_keys = (
+            [tu + "_ADJ", tu + "_fascism_ADJ", tu + "_democratic_ADJ", tu + "_communism_ADJ", tu + "_neutrality_ADJ"]
+            if is_adj
+            else [tu + "_DEF", tu, tu + "_neutrality_DEF", tu + "_fascism_DEF", tu + "_democratic_DEF", tu + "_communism_DEF"]
+        )
+        for ck in cand_keys:
+            v = full_loc.get(ck)
+            if v:
+                return v
+    # 3) 内置常用国家中英文兜底
+    ent = _BUILTIN_COUNTRY_NAMES.get(tu)
+    if ent:
+        if lg == "zh":
+            return ent[1] if is_adj else ent[0]
+        res = ent[3] if is_adj else ent[2]
+        if kind.lower().endswith("cap") and res:
+            res = res[0].upper() + res[1:]
+        return res
+    return None
+
+
+def ger_inner_circle_slots(g, lang="zh", tag="GER"):
+    """零注入解析德国核心圈当前正在崛起与已就位的 3 席顾问（供 GER_inner_circle.01 决策）。"""
+    lg = _lang(lang)
+    c_vars = {}
+    if g is not None and hasattr(g, "country_variables"):
+        try:
+            c_vars = g.country_variables(tag) or {}
+        except Exception:
+            c_vars = {}
+    if not c_vars:
+        return None
+
+    def _decode(var_name):
+        raw_v = c_vars.get(var_name)
+        if raw_v is None:
+            return None
+        try:
+            vid = int(round(float(raw_v)))
+        except Exception:
+            return None
+        if vid <= 0:
+            return None
+        rec = _GER_INNER_CIRCLE_MAP.get(vid)
+        if not rec:
+            return {"id": vid, "key": None, "name": "advisor#%d" % vid}
+        ckey, zh_fb, en_fb = rec
+        # 优先从游戏本地化展开（支持 $todt$ 等二级引用）
+        loc_nm = _lookup_event_loc_fallback(ckey, lg)
+        if loc_nm and "$" in loc_nm:
+            loc_nm = _expand_dollar_refs(loc_nm, lg)
+        name = loc_nm or (zh_fb if lg == "zh" else en_fb)
+        return {"id": vid, "key": ckey, "name": name}
+
+    out = {
+        "ascending": _decode("ger_ascending_advisor"),
+        "slot_1": _decode("ger_ascended_advisor_1"),
+        "slot_2": _decode("ger_ascended_advisor_2"),
+        "slot_3": _decode("ger_ascended_advisor_3"),
+    }
+    if any(v is not None for v in out.values()):
+        return out
+    return None
+
+
+def _expand_dollar_refs(text, lg, max_depth=5):
+    """递归展开本地化中的 `$key$` 引用（如 `$TOA_ven_blockade.1.t$`、`$todt$`）。"""
+    import re as _re
+    if not text or "$" not in text:
+        return text or ""
+    cur = str(text)
+    pat = _re.compile(r"\$([A-Za-z0-9_.\-]+)\$")
+    for _ in range(max_depth):
+        changed = False
+
+        def _rep(m):
+            nonlocal changed
+            k = m.group(1)
+            val = _lookup_event_loc_fallback(k, lg)
+            if val and val != m.group(0):
+                changed = True
+                return val
+            return m.group(0)
+
+        nxt = pat.sub(_rep, cur)
+        cur = nxt
+        if not changed or "$" not in cur:
+            break
+    return cur
+
+
+def _eval_scripted_loc(name, scope_tag, lg, g=None, root_tag=None):
+    """求值常见动态 Scripted Localization（德国核心圈变量 / 苏联国名 / 通用 check_variable）。"""
+    import re as _re
+    sname = str(name or "").strip()
+    if not sname:
+        return None
+    eff_tag = str(scope_tag or root_tag or "GER").upper()
+
+    # 1) 高频专用：GER_inner_circle.01 核心圈顾问名称（支持离线 mock 的 country_variables）
+    _ic_var_map = {
+        "GetAscendingAdvisorName": "ger_ascending_advisor",
+        "GetAscendedAdvisorName1": "ger_ascended_advisor_1",
+        "GetAscendedAdvisorName2": "ger_ascended_advisor_2",
+        "GetAscendedAdvisorName3": "ger_ascended_advisor_3",
+    }
+    if sname in _ic_var_map:
+        c_vars = {}
+        if g is not None and hasattr(g, "country_variables"):
+            try:
+                c_vars = g.country_variables(eff_tag) or {}
+            except Exception:
+                c_vars = {}
+        vraw = c_vars.get(_ic_var_map[sname])
+        if vraw is not None:
+            try:
+                vid = int(round(float(vraw)))
+            except Exception:
+                vid = 0
+            if vid == 0:
+                return ""
+            rec = _GER_INNER_CIRCLE_MAP.get(vid)
+            if rec:
+                ckey, zh_fb, en_fb = rec
+                loc_v = _lookup_event_loc_fallback(ckey, lg)
+                if loc_v:
+                    loc_v = _expand_dollar_refs(loc_v, lg)
+                return loc_v or (zh_fb if lg == "zh" else en_fb)
+
+    # 2) 高频专用：GetTheUSSRName / GetMolotovRibbentropName
+    if sname in ("GetTheUSSRName", "GetMolotovRibbentropName"):
+        sov_comm = True
+        if g is not None:
+            try:
+                pol_s = g.politics("SOV") or {}
+                ide = str(pol_s.get("ruling_ideology") or "").lower()
+                if ide:
+                    sov_comm = (ide == "communism")
+            except Exception:
+                sov_comm = True
+        if sname == "GetTheUSSRName":
+            lkey = "SOV_THE_USSR_NAME_COMMUNIST" if sov_comm else "SOV_THE_USSR_NAME_EXILES"
+            fb = ("苏联" if sov_comm else "俄罗斯") if lg == "zh" else ("the USSR" if sov_comm else "Russia")
+        else:
+            lkey = "SOV_MOLOTOV_RIBBENTROP_NAME_COMMUNIST" if sov_comm else "SOV_MOLOTOV_RIBBENTROP_NAME_EXILES"
+            fb = ("莫洛托夫-里宾特洛甫条约" if sov_comm else "德俄互不侵犯条约") if lg == "zh" else "Molotov-Ribbentrop Pact"
+        return _lookup_event_loc_fallback(lkey, lg) or fb
+
+    # 3) 通用 common/scripted_localisation/*.txt 规则求值（支持 check_variable 与 has_government）
+    sdefs = _load_scripted_loc_defs()
+    entries = sdefs.get(sname)
+    if not entries:
+        return None
+    c_vars = None
+    for trig_txt, lkey in entries:
+        t_clean = trig_txt.strip()
+        if not t_clean:
+            val = _lookup_event_loc_fallback(lkey, lg)
+            return _expand_dollar_refs(val, lg) if val else None
+        # 支持简单单条 check_variable = { var = N }
+        m_cv = _re.fullmatch(
+            r"check_variable\s*=\s*\{\s*([A-Za-z0-9_]+)\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\}",
+            t_clean,
+        )
+        if m_cv and g is not None and hasattr(g, "country_variables"):
+            if c_vars is None:
+                try:
+                    c_vars = g.country_variables(eff_tag) or {}
+                except Exception:
+                    c_vars = {}
+            want_v = float(m_cv.group(2))
+            got_v = c_vars.get(m_cv.group(1).lower())
+            if got_v is not None and abs(float(got_v) - want_v) < 1e-3:
+                if lkey == "empty_key":
+                    return ""
+                val = _lookup_event_loc_fallback(lkey, lg)
+                return _expand_dollar_refs(val, lg) if val else None
+    return None
+
+
+def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, event_id=None):
+    """将 HOI4 本地化文本中的 `$key$`、`[TAG.GetNameDef*]` 与动态 Scripted Loc 解析为可读文本。"""
+    import re as _re
+    if not text:
+        return ""
+    lg = _lang(lang)
+    cur = _expand_dollar_refs(str(text), lg)
+
+    if root_tag is None and g is not None:
+        try:
+            root_tag = g.player_tag()
+        except Exception:
+            root_tag = None
+    root_u = str(root_tag or "GER").upper()
+
+    from_u = str(from_tag).upper() if from_tag else None
+    if not from_u and event_id:
+        eid_low = str(event_id).lower()
+        for hint, htag in _EVENT_ID_FROM_HINTS:
+            if hint in eid_low:
+                from_u = htag
+                break
+
+    if "[" in cur and "]" in cur:
+        br_pat = _re.compile(r"\[([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)\]")
+
+        def _rep_bracket(m):
+            expr = m.group(1)
+            parts = expr.split(".")
+            if len(parts) == 2:
+                sc_raw, fn = parts[0], parts[1]
+                sc_u = sc_raw.upper()
+                if sc_u == "ROOT":
+                    sc_tag = root_u
+                elif sc_u == "FROM":
+                    sc_tag = from_u
+                elif len(sc_u) == 3 and sc_u.isalpha():
+                    sc_tag = sc_u
+                else:
+                    sc_tag = None
+                if fn.lower() in ("getnamedef", "getnamedefcap", "getname", "getnamecap", "getadjective", "getadj"):
+                    if sc_tag:
+                        nm = _country_display_name(sc_tag, fn, lg, g=g)
+                        if nm:
+                            return nm
+                    return m.group(0)
+                ev = _eval_scripted_loc(fn, sc_tag or root_u, lg, g=g, root_tag=root_u)
+                if ev is not None:
+                    return ev
+                return m.group(0)
+            if len(parts) == 1:
+                fn = parts[0]
+                ev = _eval_scripted_loc(fn, root_u, lg, g=g, root_tag=root_u)
+                if ev is not None:
+                    return ev
+                return m.group(0)
+            return m.group(0)
+
+        cur = br_pat.sub(_rep_bracket, cur)
+        if "$" in cur:
+            cur = _expand_dollar_refs(cur, lg)
+    return cur
+
+
+def _localized_event_field(e, field, lg, g=None, root_tag=None, event_id=None):
+    val = e.get(field + "_" + lg) or ""
+    if not val:
+        # 先尝试条件块 key 的目标语言实时翻译，再回退英文，最后兜底脚本 key 避免空串
+        key = _extract_event_text_key(e.get(field))
+        if key:
+            val = _lookup_event_loc_fallback(key, lg)
+        if not val:
+            val = e.get(field + "_en") or ""
+        if not val and key:
+            val = _lookup_event_loc_fallback(key, "en") or key
+    if val and ("$" in val or "[" in val):
+        val = resolve_loc_text(val, lang=lg, g=g, root_tag=root_tag, event_id=event_id)
+    return val
+
+
+def info(event_id, lang="zh", g=None, tag=None):
+    """One event with its options, localized (supports live scripted loc & $key$ expansion)."""
     db = load_db()
     lg = _lang(lang)
     e = db.get(event_id)
@@ -92,30 +538,40 @@ def info(event_id, lang="zh"):
                 break
     if e is None:
         return {"ok": False, "error": "unknown event id", "event_id": event_id}
-    return {
+    opts_out = []
+    for i, o in enumerate(e["options"]):
+        oname = o.get("name_" + lg) or ""
+        if not oname and o.get("name"):
+            oname = _lookup_event_loc_fallback(o["name"], lg) or o.get("name_en") or ""
+        if oname and ("$" in oname or "[" in oname):
+            oname = resolve_loc_text(oname, lang=lg, g=g, root_tag=tag, event_id=event_id)
+        opts_out.append({
+            "index": i + 1,
+            "name": oname,
+            "name_key": o["name"],
+            "effects": o["effects"][:24],
+            "ai_chance": o["ai_chance"],
+            "trigger": o["trigger"],
+            "trigger_raw": o.get("trigger_raw") or [],
+        })
+    res = {
         "ok": True,
         "event_id": event_id,
         "kind": e["kind"],
         "file": e["file"],
-        "title": e.get("title_" + lg) or "",
-        "desc": (e.get("desc_" + lg) or "")[:1500],
+        "title": _localized_event_field(e, "title", lg, g=g, root_tag=tag, event_id=event_id),
+        "desc": _localized_event_field(e, "desc", lg, g=g, root_tag=tag, event_id=event_id)[:1500],
         "picture": e["picture"],
         "major": e["major"],
         "hidden": e["hidden"],
         "fire_only_once": e["fire_only_once"],
-        "options": [
-            {
-                "index": i + 1,
-                "name": o.get("name_" + lg) or "",
-                "name_key": o["name"],
-                "effects": o["effects"][:24],
-                "ai_chance": o["ai_chance"],
-                "trigger": o["trigger"],
-                "trigger_raw": o.get("trigger_raw") or [],
-            }
-            for i, o in enumerate(e["options"])
-        ],
+        "options": opts_out,
     }
+    if g is not None and ("inner_circle" in str(event_id).lower()):
+        ic = ger_inner_circle_slots(g, lang=lg, tag=tag or "GER")
+        if ic:
+            res["inner_circle_slots"] = ic
+    return res
 
 
 def search(query, lang="zh", limit=25):
@@ -659,7 +1115,10 @@ def _trigger_positively_names_tag(node, tag):
 
 def applicable_options(event_id, tag, lang="zh", g=None):
     """Which option the game would actually show/allow for `tag`."""
-    d = info(event_id, lang=lang)
+    try:
+        d = info(event_id, lang=lang, g=g, tag=tag)
+    except TypeError:
+        d = info(event_id, lang=lang)
     if not d.get("ok"):
         return []
     ctx = _EvalCtx(g, tag) if g is not None else None
@@ -1131,9 +1590,17 @@ def open_events(g, with_db=True, lang="zh", deep=False):
     except Exception as e:
         return {"ok": False, "error": repr(e), "open": 0, "events": []}
     out_rows = []
+    pl_tag = None
+    try:
+        pl_tag = g.player_tag()
+    except Exception:
+        pl_tag = None
     for r in rows:
         if with_db and r.get("event_id"):
-            d = info(r["event_id"], lang=lang)
+            try:
+                d = info(r["event_id"], lang=lang, g=g, tag=r.get("owner_tag") or pl_tag)
+            except TypeError:
+                d = info(r["event_id"], lang=lang)
             if d.get("ok"):
                 r["title"] = d["title"]
                 r["desc"] = d["desc"]
@@ -1141,6 +1608,8 @@ def open_events(g, with_db=True, lang="zh", deep=False):
                 r["kind"] = d["kind"]
                 r["major"] = d["major"]
                 r["script_option_count"] = len(d["options"])
+                if d.get("inner_circle_slots"):
+                    r["inner_circle_slots"] = d["inner_circle_slots"]
         out_rows.append(r)
     out = {"ok": True, "open": len(out_rows), "events": out_rows,
            # 2026-11-21 (P2-7): name the queue so "open: 1" and a tool that says

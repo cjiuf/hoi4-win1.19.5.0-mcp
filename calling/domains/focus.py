@@ -640,8 +640,15 @@ class FocusMixin:
                                            "可重复填充国策，让位给吞并链")
             if k in pb_scores and pb_scores[k] > score:
                 score, tier, reason = (pb_scores[k], "S0_playbook", "老手攻略时间轴")
+            fname = item_name(p, f + NF_NAME)
+            if fname and ("[" in fname or "$" in fname):
+                try:
+                    import events_win as _ew_foc
+                    fname = _ew_foc.resolve_loc_text(fname, lang="zh", g=self, root_tag=c.tag)
+                except Exception:
+                    pass
             rows.append({
-                "id": k, "key": k, "name": item_name(p, f + NF_NAME),
+                "id": k, "key": k, "name": fname,
                 "ptr": hex(f), "tier": tier, "score": score, "days": m.get("days", 70),
                 "reason": reason, "_plan": plan_pos.get(k, 999),
             })

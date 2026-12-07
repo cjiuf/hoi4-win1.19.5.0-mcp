@@ -294,29 +294,58 @@ class EconomyBuildMixin:
                 fac = p.i32(l + 0x18)
             row = {"index": i, "class": cls, "factories": fac}
             if cls == "CBuildingProductionLine":
+                bl_count_off = getattr(O, "BL_COUNT", 0x48)
+                bl_prov_off = getattr(O, "BL_PROVINCE", 0x70)
                 if lb is not None:
                     prog = struct.unpack_from("<q", lb, BL_PROGRESS)[0] / O.FIXED
                     cost = struct.unpack_from("<q", lb, BL_COST)[0] / O.FIXED
                     rate = struct.unpack_from("<q", lb, BL_RATE)[0] / O.FIXED
                     b = struct.unpack_from("<Q", lb, BL_BUILDING)[0]
+                    raw_cnt = struct.unpack_from("<i", lb, bl_count_off)[0] if len(lb) >= bl_count_off + 4 else 1
+                    prov_ptr = struct.unpack_from("<Q", lb, bl_prov_off)[0] if len(lb) >= bl_prov_off + 8 else 0
                 else:
                     prog = p.i64(l + BL_PROGRESS) / O.FIXED
                     cost = p.i64(l + BL_COST) / O.FIXED
                     rate = p.i64(l + BL_RATE) / O.FIXED
                     b = p.u64(l + BL_BUILDING)
+                    try:
+                        raw_cnt = int(p.i32(l + bl_count_off))
+                    except Exception:
+                        raw_cnt = 1
+                    try:
+                        prov_ptr = int(p.u64(l + bl_prov_off))
+                    except Exception:
+                        prov_ptr = 0
+                levels = raw_cnt if (1 <= raw_cnt <= 256) else 1
                 # 2026-11-22: was `self.oi.class_of(b) == "CBuilding"`, which is
                 # another ObjectIndex build; the type id lookup already proves the
                 # pointer is a building (a bad pointer raises and is dropped).
                 bld_name = None
+                bld_tid = None
                 if b:
                     if b in line_bld_type_map:
-                        bld_name = self._bld_by_id.get(line_bld_type_map[b])
+                        bld_tid = line_bld_type_map[b]
+                        bld_name = self._bld_by_id.get(bld_tid)
                     else:
                         try:
-                            bld_name = self._bld_by_id.get(p.i32(b + BG_TYPE_ID))
+                            bld_tid = p.i32(b + BG_TYPE_ID)
+                            bld_name = self._bld_by_id.get(bld_tid)
                         except Exception:
                             pass
+                if bld_name is None and bld_tid is not None:
+                    bld_name = getattr(O, "BT_EXTRA", {}).get(bld_tid)
                 sid = bld_to_state.get(b) if b else None
+                prov_id_line = None
+                if sid is None and prov_ptr and 0x100000000 < prov_ptr < 0x7F0000000000:
+                    try:
+                        if self.oi.class_of(prov_ptr) == "CProvince":
+                            prov_id_line = int(p.i32(prov_ptr + getattr(O, "PROV_ID", 0xA4)))
+                            import mapdata as _md_bld
+                            _, _p2st = _md_bld.load_state_provinces()
+                            if prov_id_line in _p2st:
+                                sid = int(_p2st[prov_id_line])
+                    except Exception:
+                        pass
                 sname = None
                 sfree = None
                 if sid is not None and _sm is not None:
@@ -359,6 +388,7 @@ class EconomyBuildMixin:
                     "state_name": sname,
                     "state_slots_free": sfree,
                     "building": bld_name,
+                    "levels": levels,
                     "progress": round(prog / cost, 4) if cost > 0 else 0.0,
                     "progress_ic": round(prog, 2),
                     "cost_ic": round(cost, 2),
@@ -368,6 +398,10 @@ class EconomyBuildMixin:
                     "status": status,
                     "stalled": stalled,
                 })
+                if prov_id_line is not None:
+                    row["province"] = prov_id_line
+                if bld_name is None and bld_tid is not None:
+                    row["building_type_id"] = int(bld_tid)
                 if status == "queued":
                     row["waiting_for_cic"] = True
                 if stall_reason:
@@ -384,6 +418,22 @@ class EconomyBuildMixin:
                             "layout_verified": False})
                 prev_funded_total += max(0, fac)
             out.append(row)
+        # 2026-12-06 (#11b): 统计每州已排队的占槽建筑总座数，补充 state_slots_free_after_queue，
+        # 避免同州合并排队 14 座后仍显示 slots_free=13 误导重复下单。
+        if _slot_buildings:
+            queued_slots_by_state = {}
+            for row in out:
+                _sid_q = row.get("state")
+                _bn_q = row.get("building")
+                if _sid_q is not None and _bn_q in _slot_buildings:
+                    queued_slots_by_state[_sid_q] = queued_slots_by_state.get(_sid_q, 0) + int(row.get("levels") or 1)
+            for row in out:
+                _sid_q = row.get("state")
+                _sf_q = row.get("state_slots_free")
+                if _sid_q is not None and _sf_q is not None:
+                    _qtot = int(queued_slots_by_state.get(_sid_q, 0))
+                    row["state_slots_queued"] = _qtot
+                    row["state_slots_free_after_queue"] = max(0, int(_sf_q) - _qtot)
         return out
 
     def states(self, tag=None):
@@ -395,49 +445,85 @@ class EconomyBuildMixin:
         """Queue a building: the same as using the construction tab."""
         self._load_buildings()
         c = self._c(tag)
+        if str(building or "").strip().lower() in ("rail_way", "railway", "railways"):
+            raise KeyError(
+                "no such state building type: %s -- railways use CRailwayProductionLine "
+                "(not CBuildingProductionLine) and are not supported by add_construction; "
+                "use supply_node, shift offense to Lv2+ rail corridors, or reduce local stacking"
+                % building
+            )
         b = self._bld_by_key.get(building)
         if not b:
-            if str(building or "").strip().lower() in ("rail_way", "railway", "railways"):
-                raise KeyError(
-                    "no such state building type: %s -- railways use CRailwayProductionLine "
-                    "(not CBuildingProductionLine) and are not supported by add_construction; "
-                    "use supply_node, shift offense to Lv2+ rail corridors, or reduce local stacking"
-                    % building
-                )
             raise KeyError("no such building type: %s (see building_types)" % building)
         if sys.platform == "win32":
-            # Real command channel on the PE build.  The queue IS readable now
-            # (PS_CONSTRUCTION + BL_PROGRESS were fixed on 2026-11-19), so report
-            # the line the engine really created instead of trusting the post.
-            #
-            # `level` goes straight into CAddConstructionCommand+0x48.  Disassembly
-            # of Execute (0x11DAEF0) shows `cmp [rdi+0x48], r15d / jle ...`, i.e.
-            # it is the TARGET LEVEL of that building slot, not "how many levels to
-            # queue": the engine builds one 7200-IC step at a time until the slot
-            # reaches it.  A player clicking the build button sends 1, which is also
-            # this default.  Measured: level=2 on a fresh slot still produced a
-            # single queue line with cost_ic 7200.
+            # 2026-12-06 (#11b 根治):
+            # 实机反汇编 CAddConstructionCommand::Execute (0x11DB403..0x11DB45C) 证实：
+            #   1) 同州同类型建筑复排会被引擎合并到已有的 CBuildingProductionLine 上并递增
+            #      line+0x48 (BL_COUNT)，队列总行数 len(after) 不会增加！
+            #   2) 旧代码只判 `len(after) > len(before)`，导致同州第 2/3 座实际已成功合并
+            #      堆叠进原线（如 state 66 堆到 14 座塞爆全部空槽）却谎报 `queue did not grow`！
+            #   3) 同时在暂停态下使用 drain=True 确保命令队列被引擎消费后再读回。
             import cmdwin
+            sid_i = int(state_id)
             before = self.construction_queue(c.tag)
-            r = cmdwin.add_construction(self, int(state_id), b["id"], level)
-            self._settle()
+
+            def _sum_queued(rows):
+                return sum(
+                    int(q.get("levels") or 1)
+                    for q in rows
+                    if q.get("building") == building
+                    and (q.get("state") == sid_i or q.get("state") is None)
+                )
+
+            def _sum_exact(rows):
+                return sum(
+                    int(q.get("levels") or 1)
+                    for q in rows
+                    if q.get("building") == building and q.get("state") == sid_i
+                )
+
+            has_exact_state = any(q.get("state") == sid_i for q in before)
+            q_before = _sum_exact(before) if has_exact_state else _sum_queued(before)
+
+            is_paused = False
+            try:
+                import session as _sess_bld
+                is_paused = bool(_sess_bld.is_paused(self))
+            except Exception:
+                is_paused = False
+
+            try:
+                r = cmdwin.add_construction(self, sid_i, b["id"], level, drain=is_paused)
+            except TypeError:
+                r = cmdwin.add_construction(self, sid_i, b["id"], level)
+            if not is_paused:
+                self._settle()
             after = self.construction_queue(c.tag)
-            new = [q for q in after if q.get("building") == building
-                   and q["index"] >= len(before)]
-            out = {"ok": bool(r.get("ok")) and len(after) > len(before),
-                   "state": int(state_id), "building": building,
+            q_after = _sum_exact(after) if (has_exact_state or any(q.get("state") == sid_i and q.get("building") == building for q in after)) else _sum_queued(after)
+            line_grew = len(after) > len(before)
+            levels_added = max(0, q_after - q_before)
+            if levels_added == 0 and line_grew:
+                levels_added = len(after) - len(before)
+            merged_into_existing = (not line_grew) and (levels_added > 0)
+
+            new = [q for q in after if q.get("building") == building and q["index"] >= len(before)]
+            matched_line = new[0] if new else next(
+                (q for q in after if q.get("building") == building and q.get("state") == sid_i),
+                None,
+            )
+            ok = bool(r.get("ok")) and (line_grew or levels_added > 0)
+            out = {"ok": ok,
+                   "state": sid_i, "building": building,
                    "type_id": b["id"], "level_sent": level,
                    "queue_before": len(before), "queue_after": len(after),
-                   "levels_queued": max(0, len(after) - len(before)),
+                   "state_building_levels_before": q_before,
+                   "state_building_levels_after": q_after,
+                   "levels_queued": levels_added,
+                   "merged_into_existing_line": merged_into_existing,
                    "cmd": r.get("cmd")}
-            if new:
-                out["line"] = new[0]
-                # 2026-11-21 (P1-5): `ok` only ever meant "the queue grew".  When
-                # every civilian factory is already busy the engine still creates
-                # the line -- with 0 factories and stalled=true -- and the
-                # 2026-11-20 playtest read that as success.  Say which one it is
-                # instead of leaving ok:true and stalled:true side by side.
-                _ln = new[0]
+            if matched_line:
+                out["line"] = matched_line
+                _ln = matched_line
                 try:
                     _fac = int(_ln.get("factories") or 0)
                 except Exception:
@@ -453,14 +539,36 @@ class EconomyBuildMixin:
                         % (_fac, "y" if _fac == 1 else "ies"))
                 else:
                     out["progressing"] = True
-            if level != 1:
-                out["note"] = ("level is the slot's target level, not a repeat "
-                               "count; one queue line was created (cost_ic is a "
-                               "single level).")
+            if merged_into_existing:
+                out["note"] = (
+                    "引擎已将本次 %d 座 %s 合并入州 %d 现有建造线（队列行数保持 %d，该线总排队座数 %d -> %d）"
+                    % (levels_added, building, sid_i, len(after), q_before, q_after)
+                )
+            elif level != 1 and levels_added > 0:
+                out["note"] = (
+                    "queued %d level(s) of %s in state %d (merged onto one CBuildingProductionLine)"
+                    % (levels_added, building, sid_i)
+                )
             if not out["ok"]:
-                out["error"] = ("the game accepted the pointer but the queue did "
-                                "not grow -- usually the state has no free "
-                                "building slot for this type")
+                # 精确诊断：区分已排队占满全部空槽 vs 建筑自身州上限（如 synthetic_refinery 最多 3 座）
+                q_in_state = [q for q in after if q.get("state") == sid_i]
+                sf_after_q = next(
+                    (q.get("state_slots_free_after_queue") for q in q_in_state if q.get("state_slots_free_after_queue") is not None),
+                    None,
+                )
+                if sf_after_q is not None and int(sf_after_q) <= 0:
+                    out["state_slots_free_after_queue"] = 0
+                    out["error"] = (
+                        "state %d 的建筑空槽已被当前建造队列占满（state_slots_free_after_queue=0），无法继续追加 %s"
+                        % (sid_i, building)
+                    )
+                else:
+                    out["error"] = (
+                        "the game accepted the pointer but neither queue length nor state %d %s levels grew "
+                        "(%d -> %d) -- usually the state has no free building slot after queued items or "
+                        "hit this building's per-state cap"
+                        % (sid_i, building, q_before, q_after)
+                    )
             return out
         raise NotImplementedError("add_construction requires Windows PE 1.19.5.0")
 

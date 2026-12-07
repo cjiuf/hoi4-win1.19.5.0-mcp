@@ -1949,6 +1949,7 @@ def war_escalation_forecast(g, target_tag, me_tag=None):
     tgt_divs = _quick_division_count(g, tgt)
     co_details = []
     cb_total_divs = 0
+    new_cb_divs = 0
     new_cb_tags = []
     for cu, info in sorted(cb_map.items()):
         divs = _quick_division_count(g, cu)
@@ -1959,6 +1960,7 @@ def war_escalation_forecast(g, target_tag, me_tag=None):
         cb_total_divs += divs
         if not already:
             new_cb_tags.append(cu)
+            new_cb_divs += divs
         co_details.append(info)
 
     # 排序：未交战主要国家/高师数在前，便于模型一眼抓重点
@@ -2035,6 +2037,14 @@ def war_escalation_forecast(g, target_tag, me_tag=None):
                b["border_provinces"], me, b["divisions_on_border"], fl_txt)
         )
 
+    land_border_cb_divs = sum(int(b.get("enemy_divisions") or 0) for b in border_rows)
+    already_war_overseas_divs = sum(
+        int(r.get("divisions") or 0)
+        for r in co_details
+        if r.get("already_at_war") and r["tag"] not in exposure
+    )
+    effective_enemy_divs = max(0, (tgt_divs + cb_total_divs) - already_war_overseas_divs)
+
     return {
         "me": me,
         "target": tgt,
@@ -2051,6 +2061,10 @@ def war_escalation_forecast(g, target_tag, me_tag=None):
         "undefended_new_co_belligerents": undefended_new_major,
         "target_divisions": tgt_divs,
         "co_belligerent_divisions": cb_total_divs,
+        "new_co_belligerent_divisions": new_cb_divs,
+        "land_border_co_belligerent_divisions": land_border_cb_divs,
+        "already_at_war_overseas_divisions": already_war_overseas_divs,
+        "effective_enemy_divisions_est": effective_enemy_divs,
         "total_enemy_divisions_est": tgt_divs + cb_total_divs,
         "diplomatic_blockers": diplomatic_blockers,
         "diplomatic_warnings": diplomatic_warnings,

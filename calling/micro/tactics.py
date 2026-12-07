@@ -1,6 +1,8 @@
 """五法则战区微操执行引擎：后方补位、新占守城、补洞换防、宽幅进攻、预备队集结、牵制与止损。"""
 from __future__ import annotations
 
+from collections import Counter
+
 import session_state as _SS
 
 from .directives import _date_raw
@@ -75,7 +77,15 @@ def _forward_rear_divisions(g, st, directive, max_moves=4, dry_run=False):
         if p in hubs and (st["staying"].get(p, 0) + st["incoming"].get(p, 0)
                           <= hub_req.get(p, 2)):
             continue
-        idle = [r for r in rows if not r["moving"]]
+        # 2026-12-06 (#6 根治): 严禁把正在执行 type=3 地区驻防/海防订单或受保护角色
+        # (spearhead/manual) 的集团军师当成后方闲置师抽调往东线！
+        idle = [
+            r for r in rows
+            if not r["moving"]
+            and not r.get("on_garrison_order")
+            and r.get("order_type") != 3
+            and r.get("army_role", "line_holder") not in ("spearhead", "manual")
+        ]
         if not idle:
             continue
         idle.sort(key=lambda r: -(r["org_pct"] * 0.6 + r["str_pct"] * 0.4))
@@ -1168,6 +1178,49 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
         errbuf = _alloc_errbuf(g)
         _reset_errbuf(g.p, errbuf)
 
+    # 2026-12-06 (#9 防友军互打双保险): 凡我方任意部队（含矛头/手动/常规线）驻守且无敌军的省，
+    # 绝不允许被矛头当作敌控空省下发无效乒乓进攻。
+    theirs_by_map = st.get("theirs_by") or {}
+    friendly_occ = (
+        set(st.get("friendly_occupied_provs") or ())
+        | set((st.get("ours_by") or {}).keys())
+        | {int(r["prov"]) for r in sp_rows if r.get("prov") is not None}
+    )
+    own_tags_set = set(st.get("own_tags") or ())
+    owners_map = st.get("owners") or {}
+
+    def _is_true_enemy_tile(pv):
+        if pv not in st.get("enemy_provs", ()):
+            return False
+        if pv in friendly_occ and not theirs_by_map.get(pv):
+            return False
+        if owners_map and owners_map.get(pv) in own_tags_set and not theirs_by_map.get(pv):
+            return False
+        return True
+
+    # 2026-12-06 (#3 防跨军叠加过杀空省): 跨 task 共享本拍目标认领计数。
+    # 对无防守空省，全拍跨军硬上限最多派 2 师；对有守军省硬上限 6 师，避免多支矛头涌入同格断补。
+    EMPTY_TILE_MAX_DIVS = 2
+    DEFENDED_TILE_MAX_DIVS = 6
+    claimed_divs_by_tile = Counter()
+
+    # 2026-12-06 (#4 二线滞留矛头贴线): 预先计算前沿省驻军占用，供滞留二线的纯矛头军安全前推贴线
+    front_occ = Counter()
+    for pv, dlist in (st.get("ours_by") or {}).items():
+        front_occ[int(pv)] += len(dlist or ())
+    for r in sp_rows:
+        if r.get("prov") is not None:
+            front_occ[int(r["prov"])] += 1
+
+    def _call_run_move(d_ptr, dst_p, flg):
+        try:
+            return _run_move(
+                g, d_ptr, dst_p, flg, errbuf,
+                owners=owners_map, allowed=st.get("own_tags"),
+            )
+        except TypeError:
+            return _run_move(g, d_ptr, dst_p, flg, errbuf)
+
     task_reports = []
     total_orders = 0
     used_divs = set()
@@ -1183,7 +1236,10 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
         t_ptr = str(task.get("ptr") or "").lower()
         t_mode = str(task.get("mode") or "encircle").lower()
         max_tiles = max(1, min(4, int(task.get("max_tiles") or 3)))
-        explicit_targets = [int(x) for x in (task.get("target_provinces") or ()) if int(x) in st.get("enemy_provs", ())]
+        explicit_targets = [
+            int(x) for x in (task.get("target_provinces") or ())
+            if _is_true_enemy_tile(int(x))
+        ]
 
         # 筛选属于本矛头任务的就绪师
         my_sp = []
@@ -1223,23 +1279,43 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
             except Exception:
                 cut_info = None
             if cut_info and cut_info.get("tiles"):
-                target_tiles = sorted(int(q) for q in cut_info["tiles"])
+                target_tiles = sorted(
+                    int(q) for q in cut_info["tiles"] if _is_true_enemy_tile(int(q))
+                )
 
-        # 若既无显式目标又暂未发现割包切口，则从当前矛头相邻的敌省中按敌守军最少选突破口
+        # 若既无显式目标又暂未发现割包切口，则从当前矛头相邻的真敌省中按(是否已被认领满、敌守军少)选突破口
         if not target_tiles:
-            cand_adj = []
+            cand_adj = {}
             for r in ready:
                 for nb in st["adj"].get(r["prov"], ()):
-                    if nb in st.get("enemy_provs", ()):
-                        n_def = len(st.get("theirs_by", {}).get(nb, ()))
-                        cand_adj.append((n_def, nb))
+                    if _is_true_enemy_tile(nb):
+                        n_def = len(theirs_by_map.get(nb, ()))
+                        tile_cap = EMPTY_TILE_MAX_DIVS if n_def == 0 else DEFENDED_TILE_MAX_DIVS
+                        claimed_full = 1 if claimed_divs_by_tile[nb] >= tile_cap else 0
+                        cand_adj[nb] = (claimed_full, claimed_divs_by_tile[nb], n_def, nb)
             if cand_adj:
-                cand_adj.sort()
-                target_tiles = [cand_adj[0][1]]
+                ordered_cands = [x[3] for x in sorted(cand_adj.values())]
+                target_tiles = ordered_cands[:max_tiles]
 
         moves = []
         chosen_summary = []
         for tile in target_tiles[:max_tiles]:
+            if not _is_true_enemy_tile(tile):
+                continue
+            defs_rows = theirs_by_map.get(tile, ())
+            is_empty_tile = (len(defs_rows) == 0)
+            tile_cap = EMPTY_TILE_MAX_DIVS if is_empty_tile else DEFENDED_TILE_MAX_DIVS
+            already_claimed = int(claimed_divs_by_tile.get(tile, 0))
+            rem_cap = max(0, tile_cap - already_claimed)
+            if rem_cap <= 0:
+                chosen_summary.append({
+                    "target": tile,
+                    "status": "skipped_already_claimed",
+                    "already_claimed": already_claimed,
+                    "cap": tile_cap,
+                })
+                continue
+
             adj_ready = [
                 r for r in ready
                 if int(r["ptr"]) not in used_divs and tile in st["adj"].get(r["prov"], ())
@@ -1252,18 +1328,25 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                         th.div_prov[int(r["ptr"])] = int(r["prov"])
                     chosen_ptrs, width_used, dirs_used = doctrine.commit(th, tile, cand_ptrs, _div_power)
                     if not chosen_ptrs:
-                        chosen_ptrs = cand_ptrs[:min(4, len(cand_ptrs))]
+                        chosen_ptrs = cand_ptrs[:min(rem_cap, len(cand_ptrs))]
+                    # 按跨军共享配额裁剪：空省最多 2 师（优先选最强机动师），有守军省不超总上限
+                    if len(chosen_ptrs) > rem_cap:
+                        chosen_ptrs = sorted(chosen_ptrs, key=_div_power, reverse=True)[:rem_cap]
+                        width_used = sum(
+                            float(doctrine.div_width(th, d) or 20.0) if hasattr(doctrine, "div_width") else 20.0
+                            for d in chosen_ptrs
+                        )
                     launch_set = {rows_by_ptr[d]["prov"] for d in chosen_ptrs if d in rows_by_ptr}
+                    dirs_used = len(launch_set)
                     amult, _ = doctrine.attack_modifier(th, tile, launch_set, len(chosen_ptrs))
                     dmult, _ = doctrine.defender_modifier(th, tile, already_pocketed)
                 else:
-                    chosen_ptrs = cand_ptrs[:min(4, len(cand_ptrs))]
+                    chosen_ptrs = sorted(cand_ptrs, key=_div_power, reverse=True)[:min(rem_cap, len(cand_ptrs))]
                     width_used = len(chosen_ptrs) * 20.0
                     dirs_used = len({rows_by_ptr[d]["prov"] for d in chosen_ptrs if d in rows_by_ptr})
                     amult, dmult = 1.0, 1.0
 
                 our_pow = sum(_div_power(d) for d in chosen_ptrs) * amult
-                defs_rows = st.get("theirs_by", {}).get(tile, ())
                 their_pow = sum(
                     max(0.05, float(x.get("org_pct") or 0.5) * float(x.get("str") or 1.0))
                     for x in defs_rows
@@ -1282,6 +1365,7 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                     })
                     continue
 
+                sent_this_tile = 0
                 for d_ptr in chosen_ptrs:
                     r = rows_by_ptr[d_ptr]
                     used_divs.add(d_ptr)
@@ -1298,9 +1382,10 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                         })
                         r["moving"] = True
                         total_orders += 1
+                        sent_this_tile += 1
                     else:
-                        ok, cmd, planned, err, fb = _run_move(
-                            g, d_ptr, tile, FLAG_SETS["attack"], errbuf
+                        ok, cmd, planned, err, fb = _call_run_move(
+                            d_ptr, tile, FLAG_SETS["attack"]
                         )
                         moves.append({
                             "kind": "spearhead_attack",
@@ -1316,10 +1401,14 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                         if ok:
                             r["moving"] = True
                             total_orders += 1
+                            sent_this_tile += 1
+                if sent_this_tile > 0:
+                    claimed_divs_by_tile[tile] += sent_this_tile
                 chosen_summary.append({
                     "target": tile,
                     "status": "attacked",
-                    "committed": len(chosen_ptrs),
+                    "committed": sent_this_tile,
+                    "total_claimed_on_tile": int(claimed_divs_by_tile[tile]),
                     "ratio": round(ratio, 2),
                     "width": round(float(width_used), 1),
                     "directions": int(dirs_used),
@@ -1333,9 +1422,12 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                 if not launch_cands:
                     continue
                 staged_cnt = 0
+                stage_limit = min(4, max(1, rem_cap))
                 for r in ready:
-                    if int(r["ptr"]) in used_divs or staged_cnt >= 4:
+                    if staged_cnt >= stage_limit:
                         break
+                    if int(r["ptr"]) in used_divs:
+                        continue
                     best_dst = None
                     best_hops = 99
                     for lp in launch_cands:
@@ -1361,8 +1453,8 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                         r["moving"] = True
                         total_orders += 1
                     else:
-                        ok, cmd, planned, err, fb = _run_move(
-                            g, int(r["ptr"]), best_dst, FLAG_SETS["move"], errbuf
+                        ok, cmd, planned, err, fb = _call_run_move(
+                            int(r["ptr"]), best_dst, FLAG_SETS["move"]
                         )
                         moves.append({
                             "kind": "spearhead_stage",
@@ -1386,6 +1478,94 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                         "staged": staged_cnt,
                     })
 
+        # 2026-12-06 (#4 根治): 纯矛头军（无前线订单）在战线前推后滞留二线时，
+        # 自动沿己控安全陆路向最近前线格贴线推进（单拍最多前推 6 师，每前沿格最多 6 师防断补）。
+        front_adv_cnt = 0
+        if not moves:
+            idle_rear = [
+                r for r in ready
+                if int(r["ptr"]) not in used_divs
+                and not any(_is_true_enemy_tile(nb) for nb in st["adj"].get(r["prov"], ()))
+            ]
+            if idle_rear:
+                front_cands = [
+                    int(bp) for bp in (st.get("border") or ())
+                    if st["ptype"].get(bp) == "land"
+                ]
+                if not front_cands:
+                    # 兜底：从所有紧邻敌省的己控陆地省中收集前沿点
+                    fc_set = set()
+                    for ep in st.get("enemy_provs", ()):
+                        if not _is_true_enemy_tile(ep):
+                            continue
+                        for nb in st["adj"].get(ep, ()):
+                            if _own_or_held(st, nb) and st["ptype"].get(nb) == "land":
+                                fc_set.add(int(nb))
+                    front_cands = sorted(fc_set)
+                if front_cands:
+                    FRONT_STACK_CAP = 6
+                    MAX_ADV_PER_TICK = 6
+                    for r in idle_rear:
+                        if front_adv_cnt >= MAX_ADV_PER_TICK:
+                            break
+                        src_p = int(r["prov"])
+                        dists = _border_distances(g, src_p, front_cands, st["owners"], st["own_tags"])
+                        reach = [
+                            (dists[bp], front_occ[bp], bp)
+                            for bp in front_cands
+                            if bp in dists and 0 < dists[bp] <= 12 and front_occ[bp] < FRONT_STACK_CAP
+                        ]
+                        if not reach:
+                            continue
+                        reach.sort()
+                        best_hops, _, best_bp = reach[0]
+                        used_divs.add(int(r["ptr"]))
+                        if dry_run:
+                            moves.append({
+                                "kind": "spearhead_front_advance",
+                                "division": hex(r["ptr"]),
+                                "from": src_p,
+                                "to": best_bp,
+                                "hops": int(best_hops),
+                                "ok": True,
+                                "dry_run": True,
+                            })
+                            r["moving"] = True
+                            front_occ[src_p] = max(0, front_occ[src_p] - 1)
+                            front_occ[best_bp] += 1
+                            total_orders += 1
+                            front_adv_cnt += 1
+                        else:
+                            ok, cmd, planned, err, fb = _call_run_move(
+                                int(r["ptr"]), best_bp, FLAG_SETS["move"]
+                            )
+                            moves.append({
+                                "kind": "spearhead_front_advance",
+                                "division": hex(r["ptr"]),
+                                "from": src_p,
+                                "to": best_bp,
+                                "hops": int(best_hops),
+                                "ok": ok,
+                                "command": hex(cmd) if cmd else None,
+                                "error": err,
+                                "fallback": fb,
+                            })
+                            if ok:
+                                r["moving"] = True
+                                front_occ[src_p] = max(0, front_occ[src_p] - 1)
+                                front_occ[best_bp] += 1
+                                total_orders += 1
+                                front_adv_cnt += 1
+                    if front_adv_cnt:
+                        chosen_summary.append({
+                            "status": "advancing_to_front",
+                            "advanced": front_adv_cnt,
+                        })
+
+        task_status = (
+            "advancing_to_front" if (front_adv_cnt and not any(m.get("kind") == "spearhead_attack" for m in moves))
+            else ("executed" if moves else "idle")
+        )
         task_reports.append({
             "army_key": t_key,
             "mode": t_mode,
@@ -1395,7 +1575,7 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
             "cut_trapped": int(cut_info["trapped"]) if cut_info else 0,
             "summary": chosen_summary,
             "moves": moves,
-            "status": "executed" if moves else "idle",
+            "status": task_status,
         })
 
     return {

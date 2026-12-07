@@ -351,9 +351,16 @@ def make_add_construction(game, state_id, building_type_id, level=1,
     return cmd
 
 
-def add_construction(game, state_id, building_type_id, level=1, priority=2):
-    """Queue a building.  Verified live: state 5 gained a (20013, level 0) entry."""
+def add_construction(game, state_id, building_type_id, level=1, priority=2, drain=False):
+    """Queue a building.  Verified live: state 5 gained a (20013, level 0) entry.
+
+    2026-12-06 (#11b): 传 `drain=True` 时走 `post_drained` 确保游戏处于暂停态也能立刻消费命令队列。
+    """
     cmd = make_add_construction(game, state_id, building_type_id, level, priority)
+    if drain:
+        res = post_drained(game, cmd)
+        res.update(ok=bool(res.get("posted")), cmd=cmd)
+        return res
     ok = enqueue(game, cmd)
     return {"ok": bool(ok), "cmd": cmd, "posted": ok}
 

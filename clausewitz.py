@@ -112,7 +112,9 @@ def cmd_status(args):
           % (c.civilian_factories, c.military_factories, c.naval_dockyards))
     print("  political power: %d   stability: %.0f%%   war support: %.0f%%"
           % (c.political_power, c.stability_base * 100, c.war_support_base * 100))
-    print("  multiplayer: %s (%d players)" % (info["is_multiplayer"], info["player_count"]))
+    pc = info.get("player_count")
+    pc_txt = "%d" % int(pc) if isinstance(pc, int) else "?"
+    print("  multiplayer: %s (%s players)" % (info.get("is_multiplayer"), pc_txt))
     print("  at war: %s   active land combats: %s" % (info["at_war"], info["active_land_combats"]))
     return 0
 

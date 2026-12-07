@@ -742,8 +742,12 @@ class BattleplanOrdersMixin:
                 "last_tick": (row or {}).get("last_tick"),
                 "hours_since_tick": (row or {}).get("hours_since_tick")}
         if not row:
-            info["problem"] = ("no front directive armed for %s -- run "
-                               "hoi4_set_front_directive(enemy_tag=%s) first" % (tgt, tgt))
+            info["problem"] = (
+                "no front directive armed for %s -- run army_battleplan(target='%s') / "
+                "set_spearhead_task(target_enemy='%s') in Compact Plan DSL "
+                "(or hoi4_set_front_directive(enemy_tag='%s') in Full mode)"
+                % (tgt, tgt, tgt, tgt)
+            )
             return info
         lt = row.get("last_tick") or {}
         pid = getattr(self.p, "pid", None)

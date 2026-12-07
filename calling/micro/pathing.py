@@ -74,17 +74,93 @@ def _allowed_tags(g):
     return tags
 
 
+def _live_province_map(g):
+    """返回实时逐省控制图（优先 mapdata.province_controller_map，空则回落州级 province_owner_map）。
+
+    2026-12-06 (#9 根治): 战时争议州（如 STATE_201）内各省逐格易手，静态 `province_owner_map`
+    会把我方实控省错标为敌国并导致 `no legal land path`；统一优先采用逐省实时控制图。
+    """
+    import mapdata
+    ctrl = None
+    try:
+        ctrl = mapdata.province_controller_map(g)
+    except Exception:
+        ctrl = None
+    if ctrl:
+        return ctrl
+    owners, _ = mapdata.province_owner_map(g)
+    return owners or {}
+
+
+def _has_unsafe_shortcut(src, dst, max_len, owners, allowed, adj, ptype):
+    """检查无归属限制的全陆地邻接图中，是否存在长度 <= max_len 且经过非己方/盟友省的捷径。
+
+    2026-12-06 (#10 根治): `CMoveCommand` 仅接收单终点，若从 `src` 到 `dst` 存在比安全路
+    更短或等长的穿敌/争议省近路，游戏原生最短寻路会把调防师直接带进敌阵撞红泡。
+    """
+    if not owners or not allowed or src == dst or max_len <= 1:
+        return False
+    q = deque([(src, False, 0)])
+    best_clean = {src: 0}
+    best_dirty = {}
+    while q:
+        u, dirty, d = q.popleft()
+        if d >= max_len:
+            continue
+        nd = d + 1
+        for nb in adj.get(u, ()):
+            if ptype and ptype.get(nb) != "land":
+                continue
+            nb_unsafe = (nb != dst) and (owners.get(nb) not in allowed)
+            ndirty = dirty or nb_unsafe
+            if nb == dst:
+                if ndirty:
+                    return True
+                continue
+            if ndirty:
+                if best_dirty.get(nb, 999999) <= nd:
+                    continue
+                best_dirty[nb] = nd
+                q.append((nb, True, nd))
+            else:
+                if best_clean.get(nb, 999999) <= nd:
+                    continue
+                best_clean[nb] = nd
+                q.append((nb, False, nd))
+    return False
+
+
+def _pick_safe_relay(src, planned, owners, allowed, adj, ptype):
+    """当多跳安全路存在原生穿敌捷径风险时，选取最远的无穿敌捷径安全中继点。
+
+    返回 `(effective_dst, relay_used, remaining_hops)`：
+    - 无穿敌近路风险时返回 `(planned[-1], False, 0)`；
+    - 有风险时沿 `planned` 找最远 `planned[k]`（至少 `planned[0]`）使得 `src -> planned[k]`
+      无穿敌捷径，返回 `(planned[k], True, len(planned) - 1 - k)`。
+    """
+    if not planned or len(planned) <= 1 or not owners or not allowed:
+        return (planned[-1] if planned else src), False, 0
+    dst = planned[-1]
+    if not _has_unsafe_shortcut(src, dst, len(planned), owners, allowed, adj, ptype):
+        return dst, False, 0
+    for k in range(len(planned) - 2, 0, -1):
+        cand = planned[k]
+        if not _has_unsafe_shortcut(src, cand, k + 1, owners, allowed, adj, ptype):
+            return cand, True, (len(planned) - 1 - k)
+    return planned[0], True, (len(planned) - 1)
+
+
 def _land_path(g, src, dst, owners=None, allowed=None):
     """Shortest LAND path src -> dst, excluding src. None if no legal path.
 
-    Sea/lake provinces are dropped. Intermediate provinces must be owned by us
+    Sea/lake provinces are dropped. Intermediate provinces must be controlled by us
     or a faction member; the destination itself may be enemy (an attack).
     """
     import mapdata
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     if owners is None:
-        owners, _ = mapdata.province_owner_map(g)
+        owners = _live_province_map(g)
     if allowed is None:
         allowed = _allowed_tags(g)
     q = deque([src])
@@ -111,12 +187,32 @@ def _land_path(g, src, dst, owners=None, allowed=None):
     return out
 
 
+def _resolve_orders_group_ptr(g, orders_group, tag=None):
+    """将集团军指针/十六进制串/中英文集团军名统一解析为 int 指针（#5 根治）。"""
+    if isinstance(orders_group, int):
+        return orders_group
+    if isinstance(orders_group, str):
+        s = orders_group.strip()
+        if hasattr(g, "_resolve_orders_group"):
+            og_ptr, og_err, _cands = g._resolve_orders_group(s, tag=tag)
+            if og_ptr:
+                return int(og_ptr)
+            raise ValueError(og_err or ("could not resolve orders_group %r" % (orders_group,)))
+        if s.lower().startswith("0x"):
+            return int(s, 16)
+        if s.isdigit():
+            return int(s)
+        raise ValueError("orders_group %r could not be resolved to a pointer" % (orders_group,))
+    return int(orders_group)
+
+
 def _resolve(g, divisions=None, orders_group=None, tag=None):
     import armyops
     if divisions:
         return [int(x, 16) if isinstance(x, str) else int(x) for x in divisions]
-    if orders_group:
-        return list(armyops.group_divisions(g, orders_group))
+    if orders_group is not None:
+        og_ptr = _resolve_orders_group_ptr(g, orders_group, tag=tag)
+        return list(armyops.group_divisions(g, og_ptr))
     from game import CO_ARMIES, _arr
     c = g._c(tag)
     return list(_arr(g.p, c.ptr, CO_ARMIES))
@@ -135,7 +231,7 @@ def _plan_spread_targets(g, center_prov, divs, tag=None, max_per_province=None,
     cap_raw = int(max_per_province) if max_per_province is not None else 8
     cap = max(1, cap_raw if force else min(12, cap_raw))
 
-    owners, _ = mapdata.province_owner_map(g)
+    owners = _live_province_map(g)
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     allowed = _allowed_tags(g)
@@ -232,15 +328,28 @@ def _plan_spread_targets(g, center_prov, divs, tag=None, max_per_province=None,
 
 def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None,
                    mode="move", wait=12.0, limit=60, post=True, force=False,
-                   spread=False, max_per_province=None):
-    """Order divisions to move to (or attack) one province, or spread across nearby provinces."""
+                   spread=False, max_per_province=None, cancel_attack=None,
+                   safe_route=True):
+    """Order divisions to move to (or attack) one province, or spread across nearby provinces.
+
+    2026-12-06 (#5 / #9 / #10 根治):
+      - `orders_group` 支持中文/英文集团军名（自动走 `_resolve_orders_group`）；
+      - 同省 `from == target` 时，若该师当前正在移动/强攻（`unitorders.movement` 非空）或
+        显式传 `mode='halt'` / `cancel_attack=True`，下发原地停攻指令打断不利红泡进攻；
+      - 全线切换至实时逐省控制图 `_live_province_map(g)`，解决争议州误报 `no legal land path`；
+      - 多跳 `mode='move'` 且 `safe_route=True` 时，若原生最短路存在穿敌捷径风险，自动先发
+        最远无穿敌风险的安全中继跳并标明 `relay_hop` / `final_target`，避免单师撞进敌阵。
+    """
     import unitorders
     p = g.p
     if province is None:
         return {"ok": False, "error": "province is required"}
     province = int(province)
     flags = FLAG_SETS.get(mode, FLAG_SETS["move"])
-    divs = _resolve(g, divisions, orders_group, tag)[:limit]
+    try:
+        divs = _resolve(g, divisions, orders_group, tag)[:limit]
+    except ValueError as e:
+        return {"ok": False, "blocked_by": "invalid_orders_group", "error": str(e)}
     if divisions is None and orders_group is None:
         # 2026-11-10: only the "move everything" form is filtered. An explicit
         # list (paradrop staging, manual override) is always obeyed verbatim.
@@ -292,6 +401,8 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
     rows = []
     owners = None
     allowed = None
+    adj = None
+    ptype = None
     try:
         errbuf = _alloc_errbuf(g)
         _reset_errbuf(p, errbuf)
@@ -304,16 +415,38 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                            error="stale division pointer (re-query hoi4_divisions)")
                 rows.append(row)
                 continue
+            is_same_prov_halt = False
             if before == dst:
-                row.update(ok=True, note="already in the target province")
-                rows.append(row)
-                continue
+                try:
+                    cur_path = unitorders.movement(g, d) or []
+                except Exception:
+                    cur_path = []
+                want_halt = (
+                    str(mode or "").lower() == "halt"
+                    or cancel_attack is True
+                    or (cancel_attack is not False and bool(cur_path))
+                )
+                if not want_halt:
+                    row.update(ok=True, note="already in the target province")
+                    rows.append(row)
+                    continue
+                is_same_prov_halt = True
+                row["halted"] = True
+                if cur_path:
+                    row["cancelled_target"] = int(cur_path[-1])
             planned = [dst]
-            if before is not None:
+            send_dst = dst
+            send_path = planned
+            relay_used = False
+            rem_hops = 0
+            if not is_same_prov_halt and before is not None:
                 import mapdata
-                if dst not in mapdata.build_adjacency().get(before, ()):
+                if adj is None:
+                    adj = mapdata.build_adjacency()
+                    _, ptype = mapdata.load_definitions()
+                if dst not in adj.get(before, ()):
                     if owners is None:
-                        owners, _ = mapdata.province_owner_map(g)
+                        owners = _live_province_map(g)
                         allowed = _allowed_tags(g)
                     planned = _land_path(g, before, dst, owners, allowed)
                     if not planned:
@@ -321,7 +454,17 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                                    error="no legal land path from %s to %s" % (before, dst))
                         rows.append(row)
                         continue
-            cmd, err = unitorders.build_move(g, d, dst, flags, path=planned)
+                    send_path = planned
+                    if safe_route and str(mode or "move").lower() == "move" and len(planned) > 1:
+                        relay_dst, relay_used, rem_hops = _pick_safe_relay(
+                            before, planned, owners, allowed, adj, ptype
+                        )
+                        if relay_used:
+                            send_dst = relay_dst
+                            cut_idx = planned.index(relay_dst)
+                            send_path = planned[:cut_idx + 1]
+            eff_flags = FLAG_SETS["move"] if is_same_prov_halt else flags
+            cmd, err = unitorders.build_move(g, d, send_dst, eff_flags, path=send_path)
             if err:
                 row.update(ok=False, error=err)
                 rows.append(row)
@@ -332,8 +475,8 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                 rv = g.cmd.post(cmd)   # Run: CanExecute guards against malformed CMoveCommand
                 if not (rv & 0xFF):
                     # Fallback B: long path refused -> advance one hop, honestly reported.
-                    if len(planned) > 1:
-                        cmd2, err2 = unitorders.build_move(g, d, planned[0], flags)
+                    if len(planned) > 1 and send_dst != planned[0]:
+                        cmd2, err2 = unitorders.build_move(g, d, planned[0], eff_flags)
                         if not err2:
                             _reset_errbuf(p, errbuf)
                             if g.cmd.post(cmd2) & 0xFF:
@@ -349,9 +492,17 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                     rows.append(row)
                     continue
             row.update(ok=True, command=hex(cmd), sent=bool(post))
+            if is_same_prov_halt:
+                row["note"] = "halt order sent to cancel active movement/attack"
             if len(planned) > 1:
                 row["planned_path"] = planned
                 row["hops"] = len(planned)
+            if relay_used:
+                row["relay_hop"] = send_dst
+                row["final_target"] = dst
+                row["remaining_hops"] = rem_hops
+                row["safe_relay"] = True
+                row["safe_relay_reason"] = "avoid_enemy_shortcut"
             rows.append(row)
         if post:
             # B1 (review 2026-11-07): while we hold the ptrace stop every game
@@ -409,7 +560,7 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
 def _border_provinces(g, target_tag):
     import mapdata
     target_tag = str(target_tag).upper()
-    owners, _ = mapdata.province_owner_map(g)
+    owners = _live_province_map(g)
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     own = {g.player().tag}      # run 8: NEVER count an ally's border as ours
@@ -430,7 +581,7 @@ def _nearest_border_path(g, src, targets, owners=None, allowed=None):
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     if owners is None:
-        owners, _ = mapdata.province_owner_map(g)
+        owners = _live_province_map(g)
     if allowed is None:
         allowed = _allowed_tags(g)
     target_set = set(targets)
@@ -460,27 +611,45 @@ def _nearest_border_path(g, src, targets, owners=None, allowed=None):
     return out
 
 
-def _run_move(g, d, province, flags, errbuf):
+def _run_move(g, d, province, flags, errbuf, *, owners=None, allowed=None):
     """Build + RUN one command; returns (ok, cmd, path, error, fallback)."""
     import unitorders
     before = unitorders.province_of(g, d)
     planned = [province]
+    send_dst = province
+    send_path = planned
+    relay_fb = None
     if before is not None:
         import mapdata
-        if province not in mapdata.build_adjacency().get(before, ()):
-            owners, _ = mapdata.province_owner_map(g)
-            planned = _land_path(g, before, province, owners, _allowed_tags(g))
+        adj = mapdata.build_adjacency()
+        _, ptype = mapdata.load_definitions()
+        if province not in adj.get(before, ()):
+            if owners is None:
+                owners = _live_province_map(g)
+            if allowed is None:
+                allowed = _allowed_tags(g)
+            planned = _land_path(g, before, province, owners, allowed)
             if not planned:
                 return False, None, None, "no legal land path %s -> %s" % (before, province), None
-    cmd, err = unitorders.build_move(g, d, province, flags, path=planned)
+            send_path = planned
+            if flags == FLAG_SETS["move"] and len(planned) > 1:
+                relay_dst, relay_used, _rem = _pick_safe_relay(
+                    before, planned, owners, allowed, adj, ptype
+                )
+                if relay_used:
+                    send_dst = relay_dst
+                    cut_idx = planned.index(relay_dst)
+                    send_path = planned[:cut_idx + 1]
+                    relay_fb = "safe_relay:%d" % relay_dst
+    cmd, err = unitorders.build_move(g, d, send_dst, flags, path=send_path)
     if err:
         return False, None, planned, err, None
     _reset_errbuf(g.p, errbuf)
     if g.cmd.post(cmd) & 0xFF:
-        return True, cmd, planned, None, None
+        return True, cmd, planned, None, relay_fb
     # Run 8: the engine refused the whole-way order. Fall back to one hop with a
     # FRESH error buffer (a shared one was the run-4/5 heap corruption).
-    if len(planned) > 1:
+    if len(planned) > 1 and send_dst != planned[0]:
         try:
             errbuf2 = _alloc_errbuf(g)
             _reset_errbuf(g.p, errbuf2)
@@ -490,17 +659,6 @@ def _run_move(g, d, province, flags, errbuf):
                 return True, cmd2, planned, None, "first_hop"
         except Exception:
             pass
-    # NOTE: do NOT free `cmd` here. The 11-05 work order suggested it, but
-    # CCommand::Run can take ownership of the command even when it reports false
-    # (it may have queued it, or the queue may delete it on the next tick) and
-    # freeing it produced `free(): double free detected in tcache 2` -> SIGABRT
-    # with a minidump at 1939.09 (run 3). A 0x88-byte leak per refused order is
-    # strictly better than a crash.
-    #
-    # 2026-11-06: the old `cmd2` retry is gone. `build_move` puts `path[0]` in the
-    # command (unitorders.build_move docstring), so building a second command for
-    # `planned[0]` reproduces EXACTLY the same order — it can only be refused the
-    # same way, and it doubles the number of orphaned command objects per tick.
     return False, None, planned, "CanExecute refused", None
 
 
@@ -511,7 +669,7 @@ def _border_distances(g, src, targets, owners=None, allowed=None):
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     if owners is None:
-        owners, _ = mapdata.province_owner_map(g)
+        owners = _live_province_map(g)
     if allowed is None:
         allowed = _allowed_tags(g)
     target_set = set(targets)
@@ -622,7 +780,7 @@ def deploy_to_border(g, target_tag, orders_group=None, include_unassigned=True, 
         g.attach()
     rows = []
     import mapdata
-    owners, _ = mapdata.province_owner_map(g)
+    owners = _live_province_map(g)
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     allowed = _allowed_tags_fn(g)

@@ -39,7 +39,7 @@ class PoliticsMixin:
         "war_economy": (0.50, False, True, True),
         "extensive_conscription": (0.20, False, False, False),
         "autarkic_economy": (0.50, False, True, False),
-        "service_by_requirement": (0.60, True, False, False),
+        "service_by_requirement": (0.60, True, True, False),
         "closed_economy": (0.0, True, False, False),
         "tot_economic_mobilisation": (0.80, True, True, False),
         "totaler_krieg_economy": (0.80, False, True, False),
@@ -400,6 +400,137 @@ class PoliticsMixin:
                 out.append({"key": nm, "ptr": i, "category": p.u64(i + 0xAA0)})
         return out
 
+    # 常见内阁角色槽位上限（HOI4 1.19 标准内阁布局）
+    _ADVISOR_SLOT_MAX = {
+        "political_advisor": 3,
+        "high_command": 3,
+        "army_chief": 1,
+        "navy_chief": 1,
+        "air_chief": 1,
+        "theorist": 1,
+    }
+
+    def country_variables(self, tag=None):
+        """零注入读取本国 CVariables 脚本变量哈希表（返回 {var_lower: float_value}）。
+
+        PE 1.19.5.0 实证（2026-12-06）：
+          `cvar = *(CCountry + 0x218)`，哈希桶 `tbl = *(cvar + 0x18)`，容量 `mask + 1`，
+          单桶步长 `0x30`：`+0x08` 为小写变量名 `std::string`，`+0x28` 为 `int64 fixed(1e5)`。
+          例如 `ger_ascended_advisor_1 = 6.0` (Hess)、`ger_ascending_advisor = 1.0` (Todt)。
+        """
+        import offsets as _O
+        import struct as _st
+        p = getattr(self, "p", None)
+        if p is None or not hasattr(p, "u64"):
+            return {}
+        try:
+            c = self._c(tag)
+            cvar = p.u64(c.ptr + getattr(_O, "CO_VARIABLES", 0x218))
+            if not cvar or cvar < 0x10000:
+                return {}
+            tbl = p.u64(cvar + getattr(_O, "CVAR_TABLE", 0x18))
+            mask = int(p.i32(cvar + getattr(_O, "CVAR_MASK", 0x24)) or 0)
+            if not tbl or tbl < 0x10000 or not (0 < mask <= 65535):
+                return {}
+            stride = int(getattr(_O, "CVAR_STRIDE", 0x30))
+            key_off = int(getattr(_O, "CVAR_KEY_OFF", 0x08))
+            val_off = int(getattr(_O, "CVAR_VAL_OFF", 0x28))
+            fixed = float(getattr(_O, "FIXED", 100000) or 100000)
+            cap = mask + 1
+            raw = p.read(tbl, cap * stride)
+            out = {}
+            for idx in range(cap):
+                base_o = idx * stride
+                # +0x04 为占用标记，+0x08..+0x27 为 MSVC std::string (len @ +0x10, cap @ +0x18)
+                sz = _st.unpack_from("<Q", raw, base_o + key_off + 0x10)[0]
+                scap = _st.unpack_from("<Q", raw, base_o + key_off + 0x18)[0]
+                if not (1 <= sz <= scap <= 128):
+                    continue
+                if scap < 16:
+                    s_bytes = raw[base_o + key_off : base_o + key_off + sz]
+                else:
+                    s_ptr = _st.unpack_from("<Q", raw, base_o + key_off)[0]
+                    if not (0x10000 < s_ptr < 0x7F0000000000):
+                        continue
+                    s_bytes = p.try_read(s_ptr, sz)
+                    if not s_bytes or len(s_bytes) != sz:
+                        continue
+                try:
+                    name = s_bytes.decode("ascii")
+                except Exception:
+                    continue
+                if not name or not all(32 < ord(ch) < 127 for ch in name):
+                    continue
+                val_raw = _st.unpack_from("<q", raw, base_o + val_off)[0]
+                out[name.lower()] = round(val_raw / fixed, 5)
+            return out
+        except Exception:
+            return {}
+
+    def active_character_advisors(self, tag=None):
+        """零注入读取当前已雇佣的角色型内阁顾问（CCountryCharacters + 0x58）。
+
+        2026-12-06 (#6 根治): HOI4 1.19 中角色型顾问（如隆美尔/伦德施泰特/舍尔纳/雷德尔/曼施泰因/贝克）
+        并不进入 `CPoliticalStatus.active_ideas`，而是保存在 `CCountryCharacters + 0x58`
+        (`CPdxArray<CAdvisor*>`) 中；每个 `CAdvisor` 的 `+0x30` 为 `idea_token`，`+0x80` 为 `slot`。
+        """
+        import offsets as _O
+        p = getattr(self, "p", None)
+        if p is None or not hasattr(p, "u64"):
+            return {"active": [], "slots": {}, "source": "unavailable"}
+        try:
+            c = self._c(tag)
+            cc = p.u64(c.ptr + getattr(_O, "CO_CHARACTERS", 0xFF0))
+            if not cc or cc < 0x10000:
+                return {"active": [], "slots": {}, "source": "unavailable"}
+            arr_off = getattr(_O, "CC_ACTIVE_ADVISORS", 0x58)
+            tok_off = getattr(_O, "ADV_TOKEN", 0x30)
+            slot_off = getattr(_O, "ADV_SLOT", 0x80)
+            char_off = getattr(_O, "ADV_CHARACTER", 0x10)
+            rows = []
+            by_slot = {}
+            for adv in _arr(p, cc, arr_off):
+                if not adv or adv < 0x10000:
+                    continue
+                tok = item_name(p, adv + tok_off) or ""
+                sl = item_name(p, adv + slot_off) or ""
+                ch_ptr = 0
+                try:
+                    ch_ptr = int(p.u64(adv + char_off) or 0)
+                except Exception:
+                    ch_ptr = 0
+                if not tok and not sl:
+                    continue
+                rec = {
+                    "idea_token": tok,
+                    "slot": sl,
+                    "character_ptr": hex(ch_ptr) if ch_ptr else None,
+                    "ptr": hex(adv),
+                }
+                rows.append(rec)
+                if sl:
+                    by_slot.setdefault(sl, []).append(tok)
+            slots_summary = {}
+            for sl_name, cap in self._ADVISOR_SLOT_MAX.items():
+                members = by_slot.get(sl_name, [])
+                slots_summary[sl_name] = {
+                    "used": len(members),
+                    "max": cap,
+                    "full": len(members) >= cap,
+                    "active": members,
+                }
+            for sl_name, members in by_slot.items():
+                if sl_name not in slots_summary:
+                    slots_summary[sl_name] = {
+                        "used": len(members),
+                        "max": None,
+                        "full": False,
+                        "active": members,
+                    }
+            return {"active": rows, "slots": slots_summary, "source": "memory_zero_inject"}
+        except Exception:
+            return {"active": [], "slots": {}, "source": "unavailable"}
+
     def politics(self, tag=None):
         p = self.p
         c = self._c(tag)
@@ -519,8 +650,23 @@ class PoliticsMixin:
                 "mutually_exclusive_with": list(meta.get("mutually_exclusive_with") or ()),
             })
 
-        # 2) 合并本国顾问角色表（common/characters）
+        # 2) 合并本国顾问角色表（common/characters）+ 零注入活跃角色顾问槽位（#6 根治）
+        char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
         if include_advisors:
+            try:
+                char_adv_info = self.active_character_advisors(my_tag) or char_adv_info
+            except Exception:
+                char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
+            active_char_tokens = {
+                (str(x.get("idea_token") or "").lower(), str(x.get("slot") or "").lower())
+                for x in (char_adv_info.get("active") or ())
+            }
+            active_char_tokens_any = {
+                str(x.get("idea_token") or "").lower()
+                for x in (char_adv_info.get("active") or ())
+                if x.get("idea_token")
+            }
+            slot_info_map = char_adv_info.get("slots") or {}
             try:
                 adv_rows = _adv.load_advisors(my_tag) or []
             except Exception:
@@ -536,6 +682,7 @@ class PoliticsMixin:
                 except Exception:
                     _leg = None
                     _leg_st = None
+            tag_pref_low = my_tag.lower() + "_"
             for a in adv_rows:
                 ck = a.get("character") or ""
                 tok = a.get("idea_token") or ck
@@ -548,23 +695,55 @@ class PoliticsMixin:
                     continue
                 seen.add(ck)
                 cost = int(a.get("cost")) if a.get("cost") is not None else 150
-                is_active = (ck in active_set) or (tok in active_set)
+                ck_low, tok_low, sl_low = ck.lower(), tok.lower(), sl.lower()
+                ck_short = ck_low[len(tag_pref_low):] if ck_low.startswith(tag_pref_low) else ck_low
+                is_active = (
+                    (ck in active_set)
+                    or (tok in active_set)
+                    or ((tok_low, sl_low) in active_char_tokens)
+                    or ((ck_low, sl_low) in active_char_tokens)
+                    or ((ck_short, sl_low) in active_char_tokens)
+                    or (tok_low in active_char_tokens_any and not sl_low)
+                )
                 avail_ok = True
                 blk = None
-                if _leg is not None and _leg_st is not None:
+                slot_full = False
+                unverified_trigs = []
+                # 若同槽已满（且本人不在职），直接判不可雇佣
+                sl_meta = slot_info_map.get(sl)
+                if not is_active and sl_meta and sl_meta.get("full"):
+                    avail_ok = False
+                    slot_full = True
+                    blk = "slot %s is full (%d/%d: %s)" % (
+                        sl,
+                        int(sl_meta.get("used") or 0),
+                        int(sl_meta.get("max") or 0),
+                        ", ".join(sl_meta.get("active") or ()),
+                    )
+                if avail_ok and _leg is not None and _leg_st is not None:
                     try:
                         for bname in ("visible_block", "available_block"):
                             blk_txt = a.get(bname)
                             if not blk_txt:
                                 continue
                             unk = []
-                            if not _leg._eval(blk_txt, _leg_st, unk) and not unk:
+                            res_ev = _leg._eval(blk_txt, _leg_st, unk)
+                            if not res_ev and not unk:
                                 avail_ok = False
                                 blk = "%s unmet" % bname
                                 break
+                            if unk:
+                                unverified_trigs.extend(unk)
+                                # 含未核验的 country_flag / special trigger 门控时，绝不乐观误报无条件可雇
+                                if any("has_country_flag" in str(u) for u in unk):
+                                    avail_ok = False
+                                    blk = "%s requires unverified flag (%s)" % (
+                                        bname, ", ".join(str(u) for u in unk[:2])
+                                    )
+                                    break
                     except Exception:
                         pass
-                rows.append({
+                rec_adv = {
                     "key": ck,
                     "idea_token": tok,
                     "kind": "advisor",
@@ -572,16 +751,21 @@ class PoliticsMixin:
                     "cost": cost,
                     "active": is_active,
                     "available": is_active or avail_ok,
+                    "slot_full": slot_full,
                     "block_reason": blk,
                     "traits": list(a.get("traits") or ()),
                     "mutually_exclusive_with": [],
-                })
+                }
+                if unverified_trigs:
+                    rec_adv["trigger_unverified"] = True
+                    rec_adv["unverified_triggers"] = list(dict.fromkeys(str(u) for u in unverified_trigs))[:4]
+                rows.append(rec_adv)
 
         rows.sort(key=lambda r: (0 if r["kind"] == "law" else (1 if r["kind"] == "advisor" else 2),
                                  r["slot"], r["key"]))
         lim = max(1, int(limit or 120))
         items_out = rows[:lim]
-        return {
+        out_cat = {
             "tag": my_tag,
             "political_power": pol.get("political_power", getattr(c, "political_power", None)),
             "active_ideas": sorted(active_set),
@@ -590,12 +774,19 @@ class PoliticsMixin:
             "limit": lim,
             "truncated": len(rows) > len(items_out),
             "prefilter_note": (
-                "law/advisor `available` is a pure-read static pre-filter (strict `>` war_support "
-                "and war/ideology gates aligned with common/ideas); country-specific DLC triggers "
-                "are authoritatively checked by the engine's CanExecute when applying."
+                "character advisor occupancy is live zero-inject from CCountryCharacters+0x58; "
+                "law/advisor `available` checks strict `>` war_support, war/ideology, and slot capacity, "
+                "while country-flag/DLC triggers remain authoritatively verified by CanExecute."
             ),
             "items": items_out,
         }
+        if char_adv_info.get("source") == "memory_zero_inject":
+            out_cat["advisor_slots"] = char_adv_info.get("slots")
+            out_cat["active_character_advisors"] = [
+                {"idea_token": x["idea_token"], "slot": x["slot"]}
+                for x in (char_adv_info.get("active") or ())
+            ]
+        return out_cat
 
     def _find_idea(self, key, tag=None):
         for e in self._idea_entries(tag, "all"):

@@ -281,7 +281,15 @@ LANGS = (("en", "english"), ("zh", "simp_chinese"))
 
 
 def _key(v):
-    return v if isinstance(v, str) else ""
+    if isinstance(v, str):
+        return v
+    # 2026-12-06 (#9d 根治): 支持 Paradox 条件化标题/描述块
+    # e.g. title = { text = aat_news.100.t trigger = { ... } } -> [('text', 'aat_news.100.t'), ...]
+    if isinstance(v, (list, tuple)):
+        for item in v:
+            if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] == "text" and isinstance(item[1], str):
+                return item[1]
+    return ""
 
 
 def bake_texts(db):
