@@ -1633,7 +1633,7 @@ def _infer_root_target_provinces(g, root, og, ctx=0, enemy_tag=None, depth=1):
                       if 0x10000 < data < 0x7F0000000000 and 0 < cnt < 512 else [])
         if root_provs:
             adj = mapdata.build_adjacency()
-            owners, _ = mapdata.province_owner_map(g)
+            owners = mapdata.live_province_map(g)
             me = str(g.player_tag() or "").upper()
             nbs = []
             seen = set()
@@ -4146,6 +4146,7 @@ def orders_groups(g, country=None):
 
 def og_info(g, og):
     """读取单个 COrdersGroup 的基础只读摘要。"""
+    from domains._shared import item_name as _item_name
     p = g.p
     ldr = p.u64(og + OG_LEADER)
     name = ""
@@ -4153,6 +4154,20 @@ def og_info(g, og):
         name = p.stdstring(og + OG_NAME)
     except Exception:
         pass
+    ldr_name = None
+    if ldr:
+        # 2026-12-06: Windows 1.19.5.0 下 CArmyLeader 姓名（如 "Sepp Dietrich", 13B < 16B）
+        # 为 MSVC SSO 内联 std::string，旧 `p.cstr(p.u64(ldr + 0x40))` 把短串当堆指针必返回 None；
+        # 统一用 item_name 同时兼容 CString 与 MSVC SSO/堆 std::string，再回落 +0x20 key。
+        try:
+            ldr_name = _item_name(p, ldr + AL_NAME) or _item_name(p, ldr + 0x20)
+        except Exception:
+            ldr_name = None
+        if not ldr_name:
+            try:
+                ldr_name = p.cstr(p.u64(ldr + AL_NAME))
+            except Exception:
+                ldr_name = None
     return {
         "ptr": hex(og),
         "handle": list(struct.unpack("<ii", p.read(og + OG_HANDLE, 8))),
@@ -4160,7 +4175,7 @@ def og_info(g, og):
         "is_army_group": bool(p.u8(og + OG_IS_GROUP)),
         "divisions": p.i32(og + OG_DIVISIONS + 0xC),
         "leader_ptr": hex(ldr) if ldr else None,
-        "leader": (p.cstr(p.u64(ldr + 0x40)) if ldr else None),
+        "leader": ldr_name,
         "parent_group": hex(p.u64(og + OG_PARENT)) if p.u64(og + OG_PARENT) else None,
         "member_armies": (p.i32(og + OG_MEMBERS + 0xC) if p.u8(og + OG_IS_GROUP) else None),
         "orders": p.i32(og + OG_ORDERS + 0xC),
@@ -4207,7 +4222,7 @@ def target_line(g, enemy_tag, depth="full", own_tag=None):
     from collections import deque
     if own_tag is None:
         own_tag = g.player().tag
-    owners, _ = mapdata.province_owner_map(g)
+    owners = mapdata.live_province_map(g)
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     enemy = {pid for pid, t in owners.items() if t == enemy_tag and ptype.get(pid) == "land"}

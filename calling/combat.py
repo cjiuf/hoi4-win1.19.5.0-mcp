@@ -688,7 +688,7 @@ def we_attack(g, rec):
 def neighbours_of(g, province_id, enemy_tags):
     """ENEMY provinces adjacent to the battle province, as pinning targets."""
     import mapdata
-    owners, _ = mapdata.province_owner_map(g)
+    owners = mapdata.live_province_map(g)
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     out = []

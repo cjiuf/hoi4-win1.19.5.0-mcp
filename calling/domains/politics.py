@@ -559,12 +559,109 @@ class PoliticsMixin:
                 out.append(e)
         return out
 
-    def idea_catalog(self, tag=None, slot=None, filter_text="", include_advisors=True, limit=120):
+    def _rejected_session_key(self, tag=None):
+        """生成 `(pid, TAG)` 会话键与当前游戏日号，用于会话级记忆已被 CanExecute 拒绝的法案/顾问与满槽。"""
+        pid = getattr(getattr(self, "p", None), "pid", None)
+        my_tag = str(tag or "").upper()
+        day_b = None
+        try:
+            d = self.date()
+            if isinstance(d, dict) and d.get("raw") is not None:
+                day_b = int(d["raw"]) // 24
+        except Exception:
+            day_b = None
+        return (pid, my_tag), day_b
+
+    def _record_engine_rejected_idea(self, key, tag=None, *, ttl_days=30, ws=None, at_war=None, slot=None):
+        """记录被引擎 CanExecute 明确拒绝的法案/顾问键（会话级 30 天内有效，状态变化自动失效）。
+
+        2026-12-06: 此前按单日 day_bucket 清零导致隔天即复活虚报 `available=True`，
+        连带阻断 `PP_CAP` 的 `no_clear_spend` 免死锁。现改为按 `(pid, tag)` 记录游戏日号与
+        前置状态指纹（war_support / at_war），在 30 天内且状态未实质改善时持续标记不可用。
+        """
+        if not key:
+            return
+        skey, day_b = self._rejected_session_key(tag)
+        cache = getattr(self, "_engine_rejected_ideas", None)
+        if cache is None:
+            cache = self._engine_rejected_ideas = {}
+        if len(cache) > 16:
+            for old_k in list(cache.keys())[:-8]:
+                cache.pop(old_k, None)
+        bucket = cache.setdefault(skey, {})
+        bucket[str(key).lower()] = {
+            "day": day_b,
+            "ttl": int(ttl_days),
+            "ws": round(float(ws), 2) if ws is not None else None,
+            "at_war": bool(at_war) if at_war is not None else None,
+            "slot": str(slot).lower() if slot else None,
+        }
+
+    def _record_engine_slot_full(self, slot, tag=None, *, active_fp=None, ttl_days=30):
+        """当无额外未核验门控且 PP 足够的顾问被 CanExecute 拒绝时，标记该槽位在当前内阁指纹下已实质满槽。"""
+        if not slot:
+            return
+        skey, day_b = self._rejected_session_key(tag)
+        scache = getattr(self, "_engine_full_slots", None)
+        if scache is None:
+            scache = self._engine_full_slots = {}
+        scache.setdefault(skey, {})[str(slot).lower()] = {
+            "day": day_b,
+            "ttl": int(ttl_days),
+            "active_fp": tuple(sorted(active_fp)) if active_fp is not None else None,
+        }
+
+    def _is_engine_slot_full(self, slot, tag=None, *, active_fp=None):
+        if not slot:
+            return False
+        scache = getattr(self, "_engine_full_slots", None)
+        if not scache:
+            return False
+        skey, day_b = self._rejected_session_key(tag)
+        rec = (scache.get(skey) or {}).get(str(slot).lower())
+        if not rec:
+            return False
+        if day_b is not None and rec.get("day") is not None:
+            if day_b < rec["day"] or (day_b - rec["day"]) > int(rec.get("ttl") or 30):
+                return False
+        saved_fp = rec.get("active_fp")
+        if saved_fp is not None and active_fp is not None:
+            if tuple(sorted(active_fp)) != saved_fp:
+                return False
+        return True
+
+    def _is_engine_rejected_today(self, *keys, tag=None, ws=None, at_war=None):
+        cache = getattr(self, "_engine_rejected_ideas", None)
+        if not cache:
+            return False
+        skey, day_b = self._rejected_session_key(tag)
+        bucket = cache.get(skey)
+        if not bucket:
+            return False
+        for k in keys:
+            if not k:
+                continue
+            rec = bucket.get(str(k).lower())
+            if not rec:
+                continue
+            if day_b is not None and rec.get("day") is not None:
+                if day_b < rec["day"] or (day_b - rec["day"]) > int(rec.get("ttl") or 30):
+                    continue
+            # 若战支显著上升（>= +0.05）或从未开战转为开战，自动失效允许重评
+            if ws is not None and rec.get("ws") is not None and float(ws) >= float(rec["ws"]) + 0.05:
+                continue
+            if at_war is not None and rec.get("at_war") is False and bool(at_war) is True:
+                continue
+            return True
+        return False
+
+    def idea_catalog(self, tag=None, slot=None, filter_text="", include_advisors=True,
+                     limit=120, advisors_first=False):
         """统一返回当前国家的法案 / 工业设计商 / 顾问完整目录（纯只读 0 注入）。
 
         每条记录统一携带 `(key, kind, slot, cost, active, available, mutually_exclusive_with)`，
-        让 Standing Orders 编译器与 `hoi4_inspect(idea_catalog)` 可以在声明期做存在性、
-        槽位冲突与 PP 费用校验。
+        让 Standing Orders 编译器与 `hoi4_inspect(idea_catalog / advisors)` 可以在声明期做存在性、
+        槽位冲突、脚本触发器与 PP 费用校验。
         """
         import advisors as _adv
 
@@ -590,6 +687,14 @@ class PoliticsMixin:
         rows = []
         seen = set()
 
+        # 预先统计非 country 槽位当前活跃 idea（用于标注工业商/设计商等槽位占用）
+        active_by_slot = {}
+        for ak in active_set:
+            ameta = static_cat.get(ak) or {}
+            asl = ameta.get("slot")
+            if asl and asl != "country":
+                active_by_slot.setdefault(asl, []).append(ak)
+
         # 1) 合并本国 live ideas 与静态法案/工业槽位元数据
         candidate_keys = list(live_all.keys())
         for k in active_set:
@@ -601,8 +706,7 @@ class PoliticsMixin:
                 if meta.get("is_law"):
                     candidate_keys.append(k)
 
-        # 2026-11-26 (A3 性能优化): 循环外单次读取 summary 与 at_war，消除对 18 个法案
-        # 反复调 c.summary() 与 self.wars() 导致的 ~395ms 热态延迟。
+        # 2026-11-26 (A3 性能优化): 循环外单次读取 summary、at_war、active_character_advisors 与 legality._state
         try:
             _sum_cache = c.summary()
         except Exception:
@@ -616,6 +720,116 @@ class PoliticsMixin:
                 _at_war_cache = bool((self.wars(my_tag) or {}).get("at_war"))
             except Exception:
                 _at_war_cache = False
+
+        char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
+        if include_advisors:
+            try:
+                char_adv_info = self.active_character_advisors(my_tag) or char_adv_info
+            except Exception:
+                char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
+
+        tag_pref_low = my_tag.lower() + "_"
+        active_char_tokens = {
+            (str(x.get("idea_token") or "").lower(), str(x.get("slot") or "").lower())
+            for x in (char_adv_info.get("active") or ())
+        }
+        active_char_tokens_any = {
+            str(x.get("idea_token") or "").lower()
+            for x in (char_adv_info.get("active") or ())
+            if x.get("idea_token")
+        }
+        # 供 legality._eval_tristate 求值 `<CHAR> = { is_hired_as_advisor = yes|no }`
+        active_adv_names = None
+        if char_adv_info.get("source") == "memory_zero_inject":
+            active_adv_names = set()
+            for tok_l in active_char_tokens_any:
+                active_adv_names.add(tok_l)
+                if tok_l.startswith(tag_pref_low):
+                    active_adv_names.add(tok_l[len(tag_pref_low):])
+                else:
+                    active_adv_names.add(tag_pref_low + tok_l)
+            for ak in active_set:
+                active_adv_names.add(str(ak).lower())
+
+        active_dlcs = None
+        if hasattr(self, "_active_dlcs"):
+            try:
+                active_dlcs = set(self._active_dlcs(my_tag) or ())
+            except Exception:
+                active_dlcs = None
+
+        adv_rows = []
+        if include_advisors:
+            try:
+                adv_rows = _adv.load_advisors(my_tag) or []
+            except Exception:
+                adv_rows = []
+
+        # 单次构建 legality._state（仅当需要求值顾问或带脚本触发器的非 law idea 时调用，保持 A3 性能契约）
+        need_leg = bool(adv_rows) or any(
+            (static_cat.get(k) or {}).get("visible_block")
+            or (static_cat.get(k) or {}).get("available_block")
+            for k in candidate_keys
+            if not bool((static_cat.get(k) or {}).get("is_law") or k in self._LAW_GATE)
+        )
+        _leg = None
+        _leg_st = None
+        if need_leg:
+            try:
+                import legality as _leg_mod
+                _leg = _leg_mod
+                _leg_st = _leg._state(self, my_tag)
+                if isinstance(_leg_st, dict):
+                    if _leg_st.get("government") is None and pol.get("ruling_ideology"):
+                        _leg_st["government"] = pol.get("ruling_ideology")
+                    if _leg_st.get("active_ideas") is None:
+                        _leg_st["active_ideas"] = set(active_set)
+                    if _leg_st.get("active_advisors") is None and active_adv_names is not None:
+                        _leg_st["active_advisors"] = set(active_adv_names)
+                    if _leg_st.get("active_dlcs") is None and active_dlcs is not None:
+                        _leg_st["active_dlcs"] = set(active_dlcs)
+            except Exception:
+                _leg = None
+                _leg_st = None
+
+        def _eval_blocks(obj_meta, bnames=("visible_block", "available_block")):
+            """统一用 legality 三值引擎求值脚本块，返回 (ok_bool, blk_reason, unverified_list)。"""
+            if _leg is None or _leg_st is None:
+                return True, None, []
+            eval_tri = getattr(_leg, "_eval_tristate", None)
+            unver = []
+            for bname in bnames:
+                blk_txt = obj_meta.get(bname)
+                if not blk_txt:
+                    continue
+                unk = []
+                if callable(eval_tri):
+                    tri = eval_tri(blk_txt, _leg_st, unk)
+                    if tri is False:
+                        return False, "%s unmet" % bname, unver
+                    if tri is None and unk:
+                        unver.extend(unk)
+                        if any("has_country_flag" in str(u) for u in unk):
+                            return (
+                                False,
+                                "%s requires unverified flag (%s)"
+                                % (bname, ", ".join(str(u) for u in unk[:2])),
+                                unver,
+                            )
+                else:
+                    res_ev = _leg._eval(blk_txt, _leg_st, unk)
+                    if not res_ev and not unk:
+                        return False, "%s unmet" % bname, unver
+                    if unk:
+                        unver.extend(unk)
+                        if any("has_country_flag" in str(u) for u in unk):
+                            return (
+                                False,
+                                "%s requires unverified flag (%s)"
+                                % (bname, ", ".join(str(u) for u in unk[:2])),
+                                unver,
+                            )
+            return True, None, unver
 
         for k in candidate_keys:
             if k in seen:
@@ -631,59 +845,67 @@ class PoliticsMixin:
                 continue
             seen.add(k)
             is_law = bool(meta.get("is_law") or k in self._LAW_GATE)
-            cost = int(meta.get("cost")) if meta.get("cost") is not None else (150 if is_law else 150)
-            gate_reason = (
-                self._idea_block_reason(
-                    k, c, my_tag, summary=_sum_cache, at_war=_at_war_cache,
-                    ideology=pol.get("ruling_ideology"),
-                )
-                if (is_law and k not in active_set) else None
-            )
-            rows.append({
+            cost = int(meta.get("cost")) if meta.get("cost") is not None else 150
+            is_act = k in active_set
+            gate_reason = None
+            unver_idea = []
+            if not is_act:
+                if is_law:
+                    gate_reason = self._idea_block_reason(
+                        k, c, my_tag, summary=_sum_cache, at_war=_at_war_cache,
+                        ideology=pol.get("ruling_ideology"),
+                    )
+                else:
+                    ok_id, blk_id, unver_idea = _eval_blocks(meta)
+                    if not ok_id:
+                        gate_reason = blk_id
+                if gate_reason is None and self._is_engine_rejected_today(
+                    k, tag=my_tag,
+                    ws=(_sum_cache.get("war_support") if isinstance(_sum_cache, dict) else None),
+                    at_war=_at_war_cache,
+                ):
+                    gate_reason = "CanExecute refused earlier in this session"
+            rec_id = {
                 "key": k,
                 "kind": "law" if is_law else "idea",
                 "slot": sl,
                 "cost": cost,
-                "active": k in active_set,
-                "available": (k in active_set) or (gate_reason is None),
+                "active": is_act,
+                "available": is_act or (gate_reason is None),
                 "block_reason": gate_reason,
                 "mutually_exclusive_with": list(meta.get("mutually_exclusive_with") or ()),
-            })
+            }
+            if sl != "country" and sl in active_by_slot:
+                occ = [x for x in active_by_slot[sl] if x != k]
+                if occ:
+                    rec_id["slot_occupied_by"] = sorted(occ)
+            if unver_idea:
+                rec_id["trigger_unverified"] = True
+                rec_id["unverified_triggers"] = list(dict.fromkeys(str(u) for u in unver_idea))[:4]
+            if not is_act and self._is_engine_rejected_today(
+                k, tag=my_tag,
+                ws=(_sum_cache.get("war_support") if isinstance(_sum_cache, dict) else None),
+                at_war=_at_war_cache,
+            ):
+                rec_id["engine_rejected_today"] = True
+            rows.append(rec_id)
 
         # 2) 合并本国顾问角色表（common/characters）+ 零注入活跃角色顾问槽位（#6 根治）
-        char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
-        if include_advisors:
-            try:
-                char_adv_info = self.active_character_advisors(my_tag) or char_adv_info
-            except Exception:
-                char_adv_info = {"active": [], "slots": {}, "source": "unavailable"}
-            active_char_tokens = {
-                (str(x.get("idea_token") or "").lower(), str(x.get("slot") or "").lower())
-                for x in (char_adv_info.get("active") or ())
-            }
-            active_char_tokens_any = {
-                str(x.get("idea_token") or "").lower()
-                for x in (char_adv_info.get("active") or ())
-                if x.get("idea_token")
-            }
+        if include_advisors and adv_rows:
             slot_info_map = char_adv_info.get("slots") or {}
-            try:
-                adv_rows = _adv.load_advisors(my_tag) or []
-            except Exception:
-                adv_rows = []
-            # 2026-11-26 (A3): 将 legality._state 提到 75 个顾问的循环外单次求值（省 ~30ms）
-            _leg = None
-            _leg_st = None
-            if adv_rows:
-                try:
-                    import legality as _leg_mod
-                    _leg = _leg_mod
-                    _leg_st = _leg._state(self, my_tag)
-                except Exception:
-                    _leg = None
-                    _leg_st = None
-            tag_pref_low = my_tag.lower() + "_"
+            # 2026-12-06: 多 DLC `instance` 预选 —— 若某角色同时存在无 DLC 与 DLC 版本
+            # （如 GER_ernst_thalmann 区分 Gotterdammerung），过滤掉 `instance_allowed_block`
+            # 确定不满足的旧版本，确保生效实例不被抢占。
+            filtered_advs = []
             for a in adv_rows:
+                inst_blk = a.get("instance_allowed_block")
+                if inst_blk and _leg is not None and _leg_st is not None:
+                    ok_inst, _, _ = _eval_blocks({"instance_allowed_block": inst_blk}, ("instance_allowed_block",))
+                    if not ok_inst:
+                        continue
+                filtered_advs.append(a)
+
+            for a in filtered_advs:
                 ck = a.get("character") or ""
                 tok = a.get("idea_token") or ck
                 sl = a.get("slot") or "political_advisor"
@@ -709,8 +931,9 @@ class PoliticsMixin:
                 blk = None
                 slot_full = False
                 unverified_trigs = []
-                # 若同槽已满（且本人不在职），直接判不可雇佣
+                # 若同槽已满（或已被引擎 CanExecute 实证满槽，且本人不在职），直接判不可雇佣
                 sl_meta = slot_info_map.get(sl)
+                _sl_active_fp = (sl_meta.get("active") or ()) if isinstance(sl_meta, dict) else ()
                 if not is_active and sl_meta and sl_meta.get("full"):
                     avail_ok = False
                     slot_full = True
@@ -720,29 +943,22 @@ class PoliticsMixin:
                         int(sl_meta.get("max") or 0),
                         ", ".join(sl_meta.get("active") or ()),
                     )
-                if avail_ok and _leg is not None and _leg_st is not None:
+                elif not is_active and self._is_engine_slot_full(sl, tag=my_tag, active_fp=_sl_active_fp):
+                    avail_ok = False
+                    slot_full = True
+                    blk = "slot %s refused by CanExecute earlier (effectively full)" % sl
+                if avail_ok and not is_active:
                     try:
-                        for bname in ("visible_block", "available_block"):
-                            blk_txt = a.get(bname)
-                            if not blk_txt:
-                                continue
-                            unk = []
-                            res_ev = _leg._eval(blk_txt, _leg_st, unk)
-                            if not res_ev and not unk:
-                                avail_ok = False
-                                blk = "%s unmet" % bname
-                                break
-                            if unk:
-                                unverified_trigs.extend(unk)
-                                # 含未核验的 country_flag / special trigger 门控时，绝不乐观误报无条件可雇
-                                if any("has_country_flag" in str(u) for u in unk):
-                                    avail_ok = False
-                                    blk = "%s requires unverified flag (%s)" % (
-                                        bname, ", ".join(str(u) for u in unk[:2])
-                                    )
-                                    break
+                        ok_ev, blk_ev, unver_ev = _eval_blocks(a, ("visible_block", "available_block"))
+                        unverified_trigs.extend(unver_ev)
+                        if not ok_ev:
+                            avail_ok = False
+                            blk = blk_ev
                     except Exception:
                         pass
+                if avail_ok and not is_active and self._is_engine_rejected_today(ck, tok, tag=my_tag):
+                    avail_ok = False
+                    blk = "CanExecute refused earlier in this session"
                 rec_adv = {
                     "key": ck,
                     "idea_token": tok,
@@ -754,15 +970,31 @@ class PoliticsMixin:
                     "slot_full": slot_full,
                     "block_reason": blk,
                     "traits": list(a.get("traits") or ()),
-                    "mutually_exclusive_with": [],
+                    "mutually_exclusive_with": list(a.get("mutually_exclusive_with") or ()),
                 }
                 if unverified_trigs:
                     rec_adv["trigger_unverified"] = True
                     rec_adv["unverified_triggers"] = list(dict.fromkeys(str(u) for u in unverified_trigs))[:4]
+                if not is_active and self._is_engine_rejected_today(ck, tok, tag=my_tag):
+                    rec_adv["engine_rejected_today"] = True
                 rows.append(rec_adv)
 
-        rows.sort(key=lambda r: (0 if r["kind"] == "law" else (1 if r["kind"] == "advisor" else 2),
-                                 r["slot"], r["key"]))
+        if advisors_first:
+            # 供 hoi4_inspect(topic='advisors') 使用：顾问优先且“可雇未在职 > 在职 > 不可雇”，
+            # 防止排序靠后的 political_advisor 被大量 law 或不可雇角色挤出截断窗口。
+            def _adv_sort_key(r):
+                k_ord = 0 if r["kind"] == "advisor" else (1 if r["kind"] == "law" else 2)
+                if r["available"] and not r["active"]:
+                    st_ord = 0
+                elif r["active"]:
+                    st_ord = 1
+                else:
+                    st_ord = 2
+                return (k_ord, st_ord, r["slot"], r["key"])
+            rows.sort(key=_adv_sort_key)
+        else:
+            rows.sort(key=lambda r: (0 if r["kind"] == "law" else (1 if r["kind"] == "advisor" else 2),
+                                     r["slot"], r["key"]))
         lim = max(1, int(limit or 120))
         items_out = rows[:lim]
         out_cat = {
@@ -775,8 +1007,9 @@ class PoliticsMixin:
             "truncated": len(rows) > len(items_out),
             "prefilter_note": (
                 "character advisor occupancy is live zero-inject from CCountryCharacters+0x58; "
-                "law/advisor `available` checks strict `>` war_support, war/ideology, and slot capacity, "
-                "while country-flag/DLC triggers remain authoritatively verified by CanExecute."
+                "law/advisor `available` checks strict `>` war_support, war/ideology, NOR/IF-ELSE triggers, "
+                "mutual advisor exclusions (`is_hired_as_advisor`), DLC instance selection, and slot capacity, "
+                "while country-flag triggers remain authoritatively verified by CanExecute."
             ),
             "items": items_out,
         }
@@ -858,6 +1091,12 @@ class PoliticsMixin:
                "pp_before": before, "pp_after": c.political_power,
                "active": key in active}
         if key not in active:
+            _ws_rej = None
+            try:
+                _ws_rej = (c.summary() or {}).get("war_support")
+            except Exception:
+                _ws_rej = None
+            self._record_engine_rejected_idea(key, tag=c.tag, ws=_ws_rej)
             snip = None
             if not why:
                 snip = self._law_available_snippet(key)
@@ -1064,6 +1303,7 @@ class PoliticsMixin:
                "pp_before": before,
                "pp_after": c.political_power, "active": key in active2}
         if key not in active2:
+            self._record_engine_rejected_idea(key, tag=c.tag)
             # 2026-11-22 (P1-3): run:true + error:"" + active:false is unreadable
             # on its own.  Say that the engine refused it and why we think so.
             out["reason"] = (self._idea_block_reason(key, c, tag)
@@ -1128,12 +1368,17 @@ class PoliticsMixin:
         try:
             import legality as _leg
             _st = _leg._state(self, c.tag)
+            _eval_tri = getattr(_leg, "_eval_tristate", None)
             for _bname in ("visible_block", "available_block"):
                 _blk = row.get(_bname)
                 if not _blk:
                     continue
                 _unk = []
-                if not _leg._eval(_blk, _st, _unk) and not _unk:
+                if callable(_eval_tri):
+                    _is_unmet = (_eval_tri(_blk, _st, _unk) is False)
+                else:
+                    _is_unmet = (not _leg._eval(_blk, _st, _unk) and not _unk)
+                if _is_unmet:
                     return {"ok": False, "attempted": False,
                             "advisor": row["character"], "slot": row.get("slot"),
                             "error": "%s condition unmet: {%s}"
@@ -1195,6 +1440,34 @@ class PoliticsMixin:
                 #   The built object is byte-identical to the real ctor's output.
                 can0 = _cw.can_add_advisor(self, _packed, slot)
                 if can0 is False:
+                    self._record_engine_rejected_idea(row["character"], tag=c.tag, slot=slot)
+                    self._record_engine_rejected_idea(token, tag=c.tag, slot=slot)
+                    # 若本人未在职、PP 足够且脚本触发器全部确定满足（无 unknown），
+                    # 引擎 CanExecute 仍拒绝说明该槽位在引擎端实质已满（如德国核心圈占槽）。
+                    try:
+                        _eff_cost = cost if cost else 150
+                        if pp0 >= _eff_cost and slot:
+                            _adv_info = self.active_character_advisors(c.tag) or {}
+                            _sl_m = (_adv_info.get("slots") or {}).get(slot) or {}
+                            _sl_act = list(_sl_m.get("active") or ())
+                            _is_me_act = any(
+                                str(x).lower() in (row["character"].lower(), token)
+                                for x in _sl_act
+                            )
+                            if not _is_me_act:
+                                import legality as _leg_sf
+                                _st_sf = _leg_sf._state(self, c.tag)
+                                _u_sf = []
+                                _ok_sf = True
+                                for _bn in ("visible_block", "available_block"):
+                                    _bt = row.get(_bn)
+                                    if _bt and _leg_sf._eval_tristate(_bt, _st_sf, _u_sf) is not True:
+                                        _ok_sf = False
+                                        break
+                                if _ok_sf and not _u_sf:
+                                    self._record_engine_slot_full(slot, tag=c.tag, active_fp=_sl_act)
+                    except Exception:
+                        pass
                     return {"ok": False, "attempted": True, "advisor": row["character"],
                             "idea_token": token, "slot": slot, "cost": cost,
                             "political_power": pp0, "can_execute": 0,

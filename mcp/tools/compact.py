@@ -61,6 +61,7 @@ def _turn_brief(a):
                     "template": {"type": "string"},
                     "filter": {"type": "string"},
                     "slot": {"type": "string"},
+                    "limit": {"type": "integer"},
                     "state": {"type": "integer"},
                     "state_id": {"type": "integer"},
                     "which": {"type": "string"},

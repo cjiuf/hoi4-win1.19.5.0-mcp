@@ -1,7 +1,7 @@
 """五法则战区微操执行引擎：后方补位、新占守城、补洞换防、宽幅进攻、预备队集结、牵制与止损。"""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, deque
 
 import session_state as _SS
 
@@ -1099,7 +1099,7 @@ def _abort_losing_attacks(g, st, directive, dry_run=False):
             # 兜底：退到一个相邻的、我们自己控制的省，至少别让它在原地流血。
             try:
                 import mapdata
-                owners = st.get("owners") or mapdata.province_owner_map(g)[0]
+                owners = st.get("owners") or mapdata.live_province_map(g)
                 allowed = st.get("own_tags") or _allowed_tags(g)
                 ptype = st.get("ptype") or {}
                 for nb in (st.get("adj") or mapdata.build_adjacency()).get(cur, ()):
@@ -1165,11 +1165,18 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
         th = None
 
     already_pocketed = set()
+    pocket_provs = set()
     if th is not None:
         try:
-            already_pocketed = {d for pk in doctrine.find_pockets(th) for d in pk.get("divisions", ())}
+            _pks = doctrine.find_pockets(th) or ()
+            for pk in _pks:
+                for d in pk.get("divisions", ()):
+                    already_pocketed.add(d)
+                for pv in pk.get("provinces", ()):
+                    pocket_provs.add(int(pv))
         except Exception:
             already_pocketed = set()
+            pocket_provs = set()
 
     # 汇总全部矛头师的快速索引（按 army_key / army_ptr）
     rows_by_ptr = {int(r["ptr"]): r for r in sp_rows}
@@ -1197,6 +1204,36 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
         if owners_map and owners_map.get(pv) in own_tags_set and not theirs_by_map.get(pv):
             return False
         return True
+
+    # 2026-12-06 (#5 后方孤立口袋优先清剿): 兜底识别 <=6 省且完全不连向敌方主力大片区的
+    # 小型敌控连通块（防止 doctrine.find_pockets 缺失或无 th 桩时遗漏后方口袋）
+    try:
+        _e_land = {int(p) for p in (st.get("enemy_provs") or ()) if _is_true_enemy_tile(int(p))}
+        _adj_m = st.get("adj") or {}
+        _ptype_m = st.get("ptype") or {}
+        _seen_c = set()
+        _comps = []
+        for _ep in _e_land:
+            if _ep in _seen_c:
+                continue
+            _q = deque([_ep])
+            _seen_c.add(_ep)
+            _comp = {_ep}
+            while _q:
+                _u = _q.popleft()
+                for _nb in _adj_m.get(_u, ()):
+                    if _nb in _e_land and _nb not in _seen_c and (not _ptype_m or _ptype_m.get(_nb) == "land"):
+                        _seen_c.add(_nb)
+                        _comp.add(_nb)
+                        _q.append(_nb)
+            _comps.append(_comp)
+        if len(_comps) >= 2:
+            _largest = max(len(c) for c in _comps)
+            for _comp in _comps:
+                if len(_comp) <= 6 and len(_comp) < _largest and any(theirs_by_map.get(p) for p in _comp):
+                    pocket_provs.update(_comp)
+    except Exception:
+        pass
 
     # 2026-12-06 (#3 防跨军叠加过杀空省): 跨 task 共享本拍目标认领计数。
     # 对无防守空省，全拍跨军硬上限最多派 2 师；对有守军省硬上限 6 师，避免多支矛头涌入同格断补。
@@ -1270,9 +1307,24 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
             })
             continue
 
-        # 目标省选取：显式目标优先；否则调用 doctrine.find_cut() 搜割包切口
+        # 目标省选取：显式目标优先；其次紧邻本矛头师的已包围孤立口袋（快速收口防围而不打）；
+        # 否则调用 doctrine.find_cut() 搜割包切口，再回落相邻弱守敌省。
         cut_info = None
         target_tiles = list(explicit_targets)
+        adj_pocket_targets = []
+        if not target_tiles and pocket_provs:
+            _pk_cand = {}
+            for r in ready:
+                for nb in st["adj"].get(r["prov"], ()):
+                    if nb in pocket_provs and _is_true_enemy_tile(nb):
+                        n_def = len(theirs_by_map.get(nb, ()))
+                        tile_cap = EMPTY_TILE_MAX_DIVS if n_def == 0 else DEFENDED_TILE_MAX_DIVS
+                        claimed_full = 1 if claimed_divs_by_tile[nb] >= tile_cap else 0
+                        # 优先清剿多向相邻且守军组织度低/人数少的孤立口袋省
+                        _pk_cand[nb] = (claimed_full, claimed_divs_by_tile[nb], n_def, nb)
+            if _pk_cand:
+                adj_pocket_targets = [x[3] for x in sorted(_pk_cand.values())[:max_tiles]]
+                target_tiles = list(adj_pocket_targets)
         if not target_tiles and th is not None:
             try:
                 cut_info = doctrine.find_cut(th, already_pocketed, max_tiles=max_tiles)
@@ -1352,7 +1404,12 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                     for x in defs_rows
                 ) * dmult
                 ratio = (our_pow / their_pow) if their_pow > 0 else 99.0
-                min_ratio = 0.95 if (t_mode == "encircle" and (cut_info or explicit_targets)) else 1.15
+                is_pocket_tile = tile in pocket_provs
+                min_ratio = (
+                    0.95
+                    if (is_pocket_tile or (t_mode == "encircle" and (cut_info or explicit_targets)))
+                    else 1.15
+                )
 
                 if ratio < min_ratio:
                     chosen_summary.append({
@@ -1404,7 +1461,7 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                             sent_this_tile += 1
                 if sent_this_tile > 0:
                     claimed_divs_by_tile[tile] += sent_this_tile
-                chosen_summary.append({
+                _sum_entry = {
                     "target": tile,
                     "status": "attacked",
                     "committed": sent_this_tile,
@@ -1412,7 +1469,10 @@ def spearhead_tactical_step(g, st, directive=None, *, tag=None, dry_run=False, s
                     "ratio": round(ratio, 2),
                     "width": round(float(width_used), 1),
                     "directions": int(dirs_used),
-                })
+                }
+                if is_pocket_tile:
+                    _sum_entry["pocket_cleanup"] = True
+                chosen_summary.append(_sum_entry)
             else:
                 # 矛头师不在目标省旁：寻找紧邻 tile 的友方出发省，沿陆路向出发点集结（<=4 跳）
                 launch_cands = [

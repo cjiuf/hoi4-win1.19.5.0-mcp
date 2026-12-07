@@ -151,7 +151,8 @@ def _load_full_loc(lg):
         if gd:
             lsub = "simp_chinese" if lg == "zh" else "english"
             ldir = os.path.join(gd, "localisation", lsub)
-            line_re = _re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"(.*)"\s*$')
+            # 允许引号后带行尾 `# 注释`（如 `STATE_152: "上奥地利" #was Upper Austria`）
+            line_re = _re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
             for sub in (ldir, os.path.join(ldir, "replace")):
                 if not os.path.isdir(sub):
                     continue
@@ -470,27 +471,74 @@ def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, even
 
     if "[" in cur and "]" in cur:
         br_pat = _re.compile(r"\[([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*)\]")
+        is_operative_ev = bool(event_id and "operative" in str(event_id).lower())
+
+        def _resolve_scope_chain(scope_parts):
+            """解析单层/多层事件作用域链（ROOT / FROM / FROM.FROM / TAG）。"""
+            chain = [str(x).upper() for x in scope_parts]
+            if len(chain) == 1:
+                s0 = chain[0]
+                if s0 == "ROOT":
+                    return root_u
+                if s0 == "FROM":
+                    return from_u
+                if len(s0) == 3 and s0.isalpha():
+                    return s0
+                return None
+            if len(chain) == 2:
+                # 在 lar_operative_event 等双层国家/特工事件中，From.From 为接收事件/被渗透方本国（ROOT）
+                if chain == ["FROM", "FROM"]:
+                    return root_u
+                if chain[0] == "ROOT" and chain[1] == "FROM":
+                    return from_u
+            return None
+
+        def _fallback_dynamic_token(scope_parts, fn_name):
+            """对无法零注入读取动态特工/发送方时的可读语义降级，避免满屏裸占位符。"""
+            sc_l = [str(x).lower() for x in scope_parts]
+            fn_l = str(fn_name or "").lower()
+            if sc_l == ["this"]:
+                if fn_l in ("getname", "getnamecap", "getnamedef", "getnamedefcap"):
+                    return ("该特工" if is_operative_ev else "当事方") if lg == "zh" else ("the operative" if is_operative_ev else "the subject")
+                if fn_l in ("getshehe", "getheshe"):
+                    return "其" if lg == "zh" else "they"
+                if fn_l in ("getherhis", "gethisher"):
+                    return "其" if lg == "zh" else "their"
+                if fn_l in ("getherselfhimself", "gethimselfherself"):
+                    return "自己" if lg == "zh" else "themselves"
+            if sc_l == ["from"]:
+                if fn_l == "getagency":
+                    if from_u:
+                        cn = _country_display_name(from_u, "GetAdjective", lg, g=g)
+                        if cn:
+                            return ("%s情报机构" % cn) if lg == "zh" else ("%s Intelligence" % cn)
+                    return "敌方情报机构" if lg == "zh" else "a foreign intelligence agency"
+                if is_operative_ev and not from_u:
+                    if fn_l in ("getadjective", "getadj"):
+                        return "敌方" if lg == "zh" else "Foreign"
+                    if fn_l in ("getnamedef", "getnamedefcap", "getname", "getnamecap"):
+                        return "敌国" if lg == "zh" else "a foreign power"
+            return None
 
         def _rep_bracket(m):
             expr = m.group(1)
             parts = expr.split(".")
-            if len(parts) == 2:
-                sc_raw, fn = parts[0], parts[1]
-                sc_u = sc_raw.upper()
-                if sc_u == "ROOT":
-                    sc_tag = root_u
-                elif sc_u == "FROM":
-                    sc_tag = from_u
-                elif len(sc_u) == 3 and sc_u.isalpha():
-                    sc_tag = sc_u
-                else:
-                    sc_tag = None
-                if fn.lower() in ("getnamedef", "getnamedefcap", "getname", "getnamecap", "getadjective", "getadj"):
+            if len(parts) >= 2:
+                scope_parts, fn = parts[:-1], parts[-1]
+                sc_tag = _resolve_scope_chain(scope_parts)
+                fn_l = fn.lower()
+                if fn_l in ("getnamedef", "getnamedefcap", "getname", "getnamecap", "getadjective", "getadj"):
                     if sc_tag:
                         nm = _country_display_name(sc_tag, fn, lg, g=g)
                         if nm:
                             return nm
+                    fb = _fallback_dynamic_token(scope_parts, fn)
+                    if fb is not None:
+                        return fb
                     return m.group(0)
+                fb = _fallback_dynamic_token(scope_parts, fn)
+                if fb is not None:
+                    return fb
                 ev = _eval_scripted_loc(fn, sc_tag or root_u, lg, g=g, root_tag=root_u)
                 if ev is not None:
                     return ev

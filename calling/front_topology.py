@@ -712,11 +712,17 @@ def build_theatres(
 
         ally_front = rt.get("ally_front") or set()
         direct_front = rt.get("direct_front") or set()
-        out.append({
+        active_c = sum(bubbles.values())
+        # 2026-12-06 (#5 孤立口袋清剿告警): 识别 <=6 省的敌方孤立小连通域（如后方饺子）；
+        # 若内部有被围敌军、周边已有我军但 active_combats == 0，显式标出 pocket_stalled 提醒立刻清剿。
+        is_isolated_pocket = bool(len(comp) <= 6 and enemy_vis >= 1)
+        pocket_stalled = bool(is_isolated_pocket and active_c == 0 and our_n >= 1)
+        th_rec = {
             "theatre_id": tid,
             "enemy": e,
             "region_hint": region_hint,
             "front_provinces": len(our_front),
+            "enemy_provinces": len(comp),
             "via_ally": bool(ally_front and not direct_front),
             "via_ally_provinces": len(ally_front),
             "our_divs": our_n,
@@ -725,14 +731,19 @@ def build_theatres(
             "enemy_front_divs": enemy_front_cnt,
             "force_ratio": ratio,
             "bubbles": bubbles,
-            "active_combats": sum(bubbles.values()),
+            "active_combats": active_c,
             "red_alerts": red_rows[:3],
             "progress_7d": prog_7d,
             "_our_front_provs": our_front,
             "_enemy_comp": comp,
             "_enemy_front_provs": enemy_front,
             "_enemies_all": en_set,
-        })
+        }
+        if is_isolated_pocket:
+            th_rec["is_isolated_pocket"] = True
+            th_rec["pocket_stalled"] = pocket_stalled
+            th_rec["pocket_provinces"] = sorted(int(x) for x in comp)[:8]
+        out.append(th_rec)
 
     # 优先级排序：活跃战斗数 > 双方投入总师数 > 前线省数
     out.sort(
@@ -1702,7 +1713,7 @@ def build_brief_front_summary(g, *, tag=None, enemies=None):
         tag=tag,
         include_cuts=True,
         include_ports=False,
-        max_theatres=4,
+        max_theatres=8,
         cut_time_budget_ms=80,
     )
     if not topo.get("at_war"):
@@ -1741,9 +1752,9 @@ def format_brief_section(front_summary, *, max_tokens=BRIEF_FRONT_MAX_TOKENS):
     header = "## 战区态势 (Front)"
     footer = "- 详查: `hoi4_inspect(topic='front_topology')`"
 
-    # 逐战区 1 行
-    th_lines = []
-    for th in theatres[:4]:
+    # 逐战区 1 行（最多生成 8 条，不再硬截断于 4 条；超预算的战区自动并入紧凑溢出汇总行）
+    th_entries = []
+    for th in theatres[:8]:
         hint = "/".join((th.get("region_hint") or [])[:1])
         hint_s = ("(%s)" % hint) if hint else ""
         ratio = th.get("force_ratio")
@@ -1769,7 +1780,10 @@ def format_brief_section(front_summary, *, max_tokens=BRIEF_FRONT_MAX_TOKENS):
             r0 = th["red_alerts"][0]
             if r0.get("stop_attack_hint"):
                 line += " [红泡停攻:省%s]" % r0.get("province")
-        th_lines.append(line)
+        if th.get("pocket_stalled"):
+            p_ids = ",".join(str(x) for x in (th.get("pocket_provinces") or [])[:4])
+            line += " [孤立口袋待清剿:省%s]" % p_ids
+        th_entries.append((th, line))
 
     extra_lines = []
     if isinstance(top_bot, dict):
@@ -1807,12 +1821,44 @@ def format_brief_section(front_summary, *, max_tokens=BRIEF_FRONT_MAX_TOKENS):
             )
         )
 
-    # 按预算组装，确保严格 <= max_tokens（150 tokens）
+    # 按预算组装，确保严格 <= max_tokens（150 tokens），且绝不静默遗漏溢出战区
     out = [header]
-    body_cands = th_lines + extra_lines
     base_cost = _estimate_tokens(header + "\n" + footer)
     cur_cost = base_cost
-    for ln in body_cands:
+    omitted_theatres = list(theatres[8:])
+    shown_th = []
+    for idx_th, (th_obj, ln) in enumerate(th_entries):
+        add_cost = _estimate_tokens("\n" + ln)
+        # 若后续还有战区，需为末尾溢出汇总行预留少量预算（约 16 tokens）
+        has_more = (idx_th + 1 < len(th_entries)) or bool(omitted_theatres)
+        reserve = 16 if has_more else 0
+        if cur_cost + add_cost + reserve <= max_tokens:
+            out.append(ln)
+            shown_th.append(th_obj)
+            cur_cost += add_cost
+        else:
+            omitted_theatres = [x[0] for x in th_entries[idx_th:]] + omitted_theatres
+            break
+
+    if omitted_theatres:
+        parts_om = []
+        for omt in omitted_theatres[:5]:
+            parts_om.append(
+                "%s(%d省,我%dv敌%d)"
+                % (
+                    omt.get("theatre_id"),
+                    int(omt.get("front_provinces") or 0),
+                    int(omt.get("our_divs") or 0),
+                    int(omt.get("enemy_divs_visible") or 0),
+                )
+            )
+        om_line = "- 其余战区(+%d): %s" % (len(omitted_theatres), ", ".join(parts_om))
+        om_cost = _estimate_tokens("\n" + om_line)
+        if cur_cost + om_cost <= max_tokens:
+            out.append(om_line)
+            cur_cost += om_cost
+
+    for ln in extra_lines:
         add_cost = _estimate_tokens("\n" + ln)
         if cur_cost + add_cost <= max_tokens:
             out.append(ln)

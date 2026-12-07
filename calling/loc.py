@@ -27,8 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "loc.pkl")
 SCHEMA = 1
 
-# KEY:0 "Text"   /   KEY:1 "Text"     (leading whitespace, BOM handled by utf-8-sig)
-LINE_RE = re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"(.*)"\s*$')
+# KEY:0 "Text" [# trailing comment]   /   KEY:1 "Text"
+# 2026-12-06: 允许引号后跟随行尾 `# 注释`（如 `STATE_152: "Upper Austria" # was Upper Austria`），
+# 修复此前带注释行被整行静默丢弃导致州名/文本退回原始键的问题。
+LINE_RE = re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 
 
 def _language_dirs(game):
@@ -70,10 +72,14 @@ def build(force=False):
     if not force and safe_cache.exists(CACHE):
         try:
             cached = safe_cache.load(CACHE)
-            if (isinstance(cached, dict) and cached.get("schema") == SCHEMA
-                    and (cached.get("lang") == os.path.basename(lang_dir)
-                         or (cached.get("source") == "hoi4_recalc" and cached.get("lang")))):
-                return cached
+            if isinstance(cached, dict) and cached.get("schema") == SCHEMA:
+                if cached.get("source") == "hoi4_recalc" and cached.get("lang"):
+                    return cached
+                if (
+                    cached.get("lang") == os.path.basename(lang_dir)
+                    and cached.get("trailing_comment_ok") is True
+                ):
+                    return cached
         except (safe_cache.UnsafePickleError, safe_cache.CacheIntegrityError):
             raise
         except Exception:
@@ -84,6 +90,7 @@ def build(force=False):
     if os.path.isdir(rep):
         _read_dir(rep, keys)
     data = {"schema": SCHEMA, "lang": os.path.basename(lang_dir),
+            "trailing_comment_ok": True,
             "files": n, "count": len(keys), "keys": keys}
     try:
         safe_cache.save(CACHE, data, fmt="json.gz")

@@ -1629,6 +1629,40 @@ def country_relations(g, tag, _id2tag=None, _factions_by_tag=None):
     return out
 
 
+def non_declarable_friendly_tags(g, tag=None):
+    """返回不可直接宣战的己方/友方国家 TAG 集合（本国、己方附庸、宗主国、同阵营盟友）。
+
+    用于过滤 `CB_AVAILABLE` 严控红点、简报 `wargoals` 与 `turnloop` 唤醒，
+    避免傀儡国（如 DEN）或同阵营国家遗留历史宣战理由形成永久幽灵阻塞。
+    """
+    me = str(tag or "").upper()
+    if not me:
+        try:
+            me = str(g.player_tag() or "").upper()
+        except Exception:
+            me = ""
+    out = {me} if me else set()
+    if not me:
+        return out
+    try:
+        rel = country_relations(g, me) or {}
+    except Exception:
+        rel = {}
+    if isinstance(rel, dict):
+        for s in rel.get("subjects") or ():
+            if s:
+                out.add(str(s).upper())
+        ov = rel.get("overlord")
+        if ov:
+            out.add(str(ov).upper())
+        fac = rel.get("faction")
+        if isinstance(fac, dict):
+            for m in fac.get("members") or ():
+                if m:
+                    out.add(str(m).upper())
+    return out
+
+
 def _quick_division_count(g, tag):
     """O(1) 读取某国当前陆军师数量（绝不走深扫，避免拖慢宣战预检）。"""
     tag = str(tag).upper()

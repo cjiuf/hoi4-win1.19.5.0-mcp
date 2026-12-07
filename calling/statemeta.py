@@ -220,12 +220,28 @@ def state_meta(state_id, buildings=None, slots_bonus=None):
     if not row:
         return {}
     out = {"name_key": row["name_key"], "state_category": row["category"]}
-    try:
-        import loc
-        if row["name_key"]:
-            out["name"] = loc.get(row["name_key"], row["name_key"])
-    except Exception:
-        out["name"] = row["name_key"]
+    nk = row["name_key"]
+    resolved_nm = nk
+    if nk:
+        try:
+            import loc
+            v = loc.get(nk)
+            if v:
+                resolved_nm = v
+        except Exception:
+            pass
+        if resolved_nm == nk:
+            # 兜底：若 loc.pkl 缺失（如旧缓存未覆盖带行尾注释的 STATE_152），从全量本地化表即时补查
+            try:
+                import events_win as _ew_sm
+                for _lg in ("zh", "en"):
+                    v2 = (_ew_sm._load_full_loc(_lg) or {}).get(nk)
+                    if v2:
+                        resolved_nm = v2
+                        break
+            except Exception:
+                pass
+    out["name"] = resolved_nm
     base = _load_categories().get(row["category"])
     if base is None:
         return out
@@ -243,5 +259,17 @@ def state_meta(state_id, buildings=None, slots_bonus=None):
             if k in shares:
                 used += int(v or 0)
         out["slots_used"] = used
-        out["slots_free"] = int(out["building_slots_total"]) - used
+        raw_free = int(out["building_slots_total"]) - used
+        if raw_free < 0:
+            # 2026-12-06: 已建占槽建筑超出静态基数+科技估算值时，说明该州获得了国策/决议等
+            # 额外建筑槽（add_extra_state_shared_building_slots）；绝不输出荒谬的负数（如 -3），
+            # 钳位 slots_free=0 并显式标注推断的额外槽数。
+            out["slots_free"] = 0
+            out["slots_extra_inferred"] = -raw_free
+            out["slots_note"] = (
+                "已建占槽建筑(%d)超出静态+科技估算上限(%d)，说明该州至少有 %d 个国策/决议额外建筑槽；"
+                "slots_free 已钳位为 0（下限估计）。" % (used, int(out["building_slots_total"]), -raw_free)
+            )
+        else:
+            out["slots_free"] = raw_free
     return out

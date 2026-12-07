@@ -268,6 +268,22 @@ def snapshot(g, signals=ALL_SIGNALS):
             s["peace_open"] = False
     if "wargoal" in signals:
         me = s.get("tag")
+        # 2026-12-06: 同步排除本国/傀儡/宗主/同阵营盟友，以及已在交战中的敌国，
+        # 避免已开战敌国（如 FRA/GRE/NOR/POL）遗留旧 CB 误触发 wargoal_woke 停表。
+        _enemies_now = set()
+        try:
+            if "enemies" in s and s["enemies"] is not None:
+                _enemies_now = {str(x).upper() for x in s["enemies"] if x}
+            else:
+                _enemies_now = {str(x).upper() for x in (combat.enemy_tags(g, me) or ()) if x}
+        except Exception:
+            _enemies_now = set()
+        _non_decl = set(_enemies_now)
+        try:
+            import diplomacy as _dip
+            _non_decl |= set(_dip.non_declarable_friendly_tags(g, tag=me) or ())
+        except Exception:
+            pass
         try:
             import diplomacy as _dip
             wg_rows, wg_ok = _dip.country_wargoals_fast(g, tag=me, valid_only=True)
@@ -279,6 +295,7 @@ def snapshot(g, signals=ALL_SIGNALS):
                     )
                     for r in (wg_rows or [])
                     if r.get("target_tag")
+                    and str(r.get("target_tag") or "").upper() not in _non_decl
                 )
         except Exception:
             pass
@@ -289,6 +306,7 @@ def snapshot(g, signals=ALL_SIGNALS):
                 str(r.get("target") or "").upper()
                 for r in just_rows
                 if r.get("target")
+                and str(r.get("target") or "").upper() not in _non_decl
             )
         except Exception:
             pass

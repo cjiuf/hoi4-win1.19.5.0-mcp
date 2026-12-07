@@ -733,6 +733,25 @@ class EconomyBuildMixin:
                     "global_building_slots_factor")
             except Exception:
                 _bonus = None
+            if _bonus is None and hasattr(self, "researched"):
+                # 2026-12-06: Windows 上 modifiers() 无 global_building_slots_factor 时，
+                # 零注入按已研集中/分散工业科技（1~5 级，每级 +20% 州建筑槽）估算加成，
+                # 避免如 Hannover 等高工业州误报 slots_free 为负。
+                try:
+                    _res_techs = set(self.researched(_owner_tag or tag) or ())
+                    _ind_lv = 0
+                    for _pref in ("concentrated_industry", "dispersed_industry"):
+                        _lv = 0
+                        for _idx, _tk in enumerate(
+                            (_pref, _pref + "2", _pref + "3", _pref + "4", _pref + "5"), 1
+                        ):
+                            if _tk in _res_techs:
+                                _lv = _idx
+                        _ind_lv = max(_ind_lv, _lv)
+                    if _ind_lv > 0:
+                        _bonus = round(_ind_lv * 0.20, 2)
+                except Exception:
+                    _bonus = None
             res.update(statemeta.state_meta(state_id, blds, _bonus))
         except Exception as _e:
             res["state_meta_error"] = repr(_e)

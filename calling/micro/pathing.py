@@ -75,21 +75,9 @@ def _allowed_tags(g):
 
 
 def _live_province_map(g):
-    """返回实时逐省控制图（优先 mapdata.province_controller_map，空则回落州级 province_owner_map）。
-
-    2026-12-06 (#9 根治): 战时争议州（如 STATE_201）内各省逐格易手，静态 `province_owner_map`
-    会把我方实控省错标为敌国并导致 `no legal land path`；统一优先采用逐省实时控制图。
-    """
+    """返回实时逐省控制图（统一复用 mapdata.live_province_map）。"""
     import mapdata
-    ctrl = None
-    try:
-        ctrl = mapdata.province_controller_map(g)
-    except Exception:
-        ctrl = None
-    if ctrl:
-        return ctrl
-    owners, _ = mapdata.province_owner_map(g)
-    return owners or {}
+    return mapdata.live_province_map(g)
 
 
 def _has_unsafe_shortcut(src, dst, max_len, owners, allowed, adj, ptype):
@@ -342,9 +330,12 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
     """
     import unitorders
     p = g.p
+    explicit_halt_req = (str(mode or "").lower() == "halt") or (cancel_attack is True)
     if province is None:
-        return {"ok": False, "error": "province is required"}
-    province = int(province)
+        if not explicit_halt_req:
+            return {"ok": False, "error": "province is required"}
+    else:
+        province = int(province)
     flags = FLAG_SETS.get(mode, FLAG_SETS["move"])
     try:
         divs = _resolve(g, divisions, orders_group, tag)[:limit]
@@ -370,7 +361,7 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
     # 2026-11-11: manual "send everything to province X" is exactly how round 3 ended
     # up with 103 divisions in one province: supply 2.9%, 0 attacks, army destroyed.
     # The engine's own front orders spread units; a manual dump does not.
-    elif not force:
+    elif not force and province is not None:
         try:
             from game import _arr as _arr2
             import unitorders as _uo2
@@ -407,8 +398,8 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
         errbuf = _alloc_errbuf(g)
         _reset_errbuf(p, errbuf)
         for d in divs:
-            dst = int(target_by_div[d]) if target_by_div is not None else province
             before = unitorders.province_of(g, d)
+            dst = int(target_by_div[d]) if target_by_div is not None else (before if province is None else province)
             row = {"division": hex(d), "from": before, "target": dst}
             if before is None:
                 row.update(ok=False, skipped=True,
@@ -416,14 +407,30 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                 rows.append(row)
                 continue
             is_same_prov_halt = False
+            halt_resolved_from_target = None
+            try:
+                cur_path = unitorders.movement(g, d) or []
+            except Exception:
+                cur_path = []
+            # 2026-12-06 (#5 传参防呆): 当显式传 mode='halt' 或 cancel_attack=True 时，
+            # 即使调用方误将 province 传成了“目标敌省”（cur_path[-1] 或非己方省），也自动解析为
+            # 原地停攻（send_dst = before），绝不把部队再次派向敌省！
+            if explicit_halt_req and before != dst:
+                is_cur_attack_dst = bool(cur_path) and int(cur_path[-1]) == int(dst)
+                is_non_friendly_dst = False
+                if not is_cur_attack_dst:
+                    if owners is None:
+                        owners = _live_province_map(g)
+                        allowed = _allowed_tags(g)
+                    if owners and allowed and owners.get(dst) not in allowed:
+                        is_non_friendly_dst = True
+                if province is None or is_cur_attack_dst or is_non_friendly_dst:
+                    halt_resolved_from_target = dst
+                    dst = before
+                    row["target"] = before
             if before == dst:
-                try:
-                    cur_path = unitorders.movement(g, d) or []
-                except Exception:
-                    cur_path = []
                 want_halt = (
-                    str(mode or "").lower() == "halt"
-                    or cancel_attack is True
+                    explicit_halt_req
                     or (cancel_attack is not False and bool(cur_path))
                 )
                 if not want_halt:
@@ -434,6 +441,8 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                 row["halted"] = True
                 if cur_path:
                     row["cancelled_target"] = int(cur_path[-1])
+                elif halt_resolved_from_target is not None:
+                    row["cancelled_target"] = int(halt_resolved_from_target)
             planned = [dst]
             send_dst = dst
             send_path = planned
@@ -493,7 +502,12 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
                     continue
             row.update(ok=True, command=hex(cmd), sent=bool(post))
             if is_same_prov_halt:
-                row["note"] = "halt order sent to cancel active movement/attack"
+                row["note"] = (
+                    "halt order sent (resolved to division's current province %d to cancel attack on %d)"
+                    % (before, halt_resolved_from_target)
+                    if halt_resolved_from_target is not None
+                    else "halt order sent to cancel active movement/attack"
+                )
             if len(planned) > 1:
                 row["planned_path"] = planned
                 row["hops"] = len(planned)
@@ -534,6 +548,47 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
 
     sent = [r for r in rows if r.get("sent")]
     moving = sum(1 for r in sent if r.get("moving"))
+    # 2026-12-06 (#5 原生 AI 计划线二次送死诊断): 当执行停攻（halted）时，纯只读核查被停攻师
+    # 所属集团军是否仍挂有激活执行的原生 AI 进攻线，避免停攻后数日被原生引擎再次派去撞红泡。
+    executing_armies = []
+    halted_rows = [r for r in rows if r.get("halted") and r.get("ok")]
+    if halted_rows and p is not None and hasattr(p, "u64"):
+        try:
+            import armyops as _ao_h
+            og_off = getattr(_ao_h, "CARMY_OG", 0xC0)
+            halted_ogs = set()
+            for r in halted_rows:
+                try:
+                    d_ptr = int(r["division"], 16)
+                    og_p = int(p.u64(d_ptr + og_off) or 0)
+                    if og_p > 0x10000:
+                        halted_ogs.add(hex(og_p).lower())
+                except Exception:
+                    continue
+            if halted_ogs and hasattr(g, "order_groups"):
+                og_data = g.order_groups(tag) or {}
+                groups = og_data.get("groups") if isinstance(og_data, dict) else og_data
+                for grp in (groups or ()):
+                    if not isinstance(grp, dict):
+                        continue
+                    gp = str(grp.get("ptr") or "").lower()
+                    if gp not in halted_ogs:
+                        continue
+                    is_exec = bool(
+                        grp.get("executing")
+                        or grp.get("execution_active")
+                        or grp.get("orders_executing")
+                        or grp.get("battleplan_executing")
+                    )
+                    if is_exec:
+                        executing_armies.append({
+                            "ptr": grp.get("ptr"),
+                            "name": grp.get("name"),
+                            "divisions": grp.get("divisions"),
+                        })
+        except Exception:
+            executing_armies = []
+
     out = {
         "ok": all(r.get("ok") for r in rows),
         "province": province,
@@ -545,6 +600,16 @@ def move_divisions(g, divisions=None, province=None, orders_group=None, tag=None
         "moving": moving,
         "divisions": rows,
     }
+    if executing_armies:
+        out["executing_armies"] = executing_armies
+        names_s = ", ".join(
+            str(x.get("name") or x.get("ptr")) for x in executing_armies[:4]
+        )
+        out["ai_battleplan_warning"] = (
+            "已停攻师隶属的集团军 [%s] 仍开启着原版 AI 进攻线执行（executing=true），"
+            "游戏原生引擎可能在数日后再次派其撞红泡！建议调用 stop_battleplan(orders_group=...) "
+            "或将该军设为 manual 角色彻底止血。" % names_s
+        )
     if spread:
         out["max_per_province"] = spread_cap
         out["spread_plan"] = spread_plan

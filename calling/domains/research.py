@@ -13,6 +13,7 @@ from ._shared import (
     RS_SPEED,
     TE_ID,
     TE_PROGRESS,
+    TE_TEMPLATE,
     TS_RESEARCHED,
     TS_SLOTS,
     TT_RESEARCH_COST,
@@ -226,11 +227,57 @@ class ResearchMixin:
             pass
         return False
 
+    def _has_gotterdammerung_dlc(self, tag=None):
+        """零注入检测当前对局是否启用了 Gotterdammerung (GTD) DLC。"""
+        # 1) 检查德国核心圈变量（如 ger_ascended_advisor_1 / ger_ascending_advisor）
+        try:
+            if hasattr(self, "country_variables"):
+                for ct in (tag, "GER"):
+                    if not ct:
+                        continue
+                    vmap = self.country_variables(ct) or {}
+                    if any(
+                        str(k).startswith("ger_ascended_advisor")
+                        or str(k) == "ger_ascending_advisor"
+                        for k in vmap
+                    ):
+                        return True
+        except Exception:
+            pass
+        # 2) 检查 GTD 专属德国国策或国策树节点
+        _GTD_FOCUSES = frozenset({
+            "GER_fuhrerprinzip",
+            "GER_prioritize_economic_growth",
+            "GER_form_organization_todt",
+            "GER_remilitarize_the_rhineland",
+            "GER_oppose_hitler_ww",
+            "GER_revive_the_kaiserreich_ww",
+        })
+        try:
+            if hasattr(self, "completed_focuses"):
+                comp = set(self.completed_focuses(tag) or ())
+                if comp & _GTD_FOCUSES:
+                    return True
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "focus_tree"):
+                ft = self.focus_tree("GER") or []
+                for item in ft:
+                    fk = item.get("key") if isinstance(item, dict) else item
+                    if fk in _GTD_FOCUSES:
+                        return True
+        except Exception:
+            pass
+        return False
+
     def _active_dlcs(self, tag=None):
-        """返回纯只读推断的已启用 DLC 名称集合（当前重点支持 La Resistance）。"""
+        """返回纯只读推断的已启用 DLC 名称集合（支持 La Resistance / Gotterdammerung）。"""
         dlcs = set()
         if self._has_la_resistance_dlc(tag=tag):
             dlcs.add("La Resistance")
+        if self._has_gotterdammerung_dlc(tag=tag):
+            dlcs.add("Gotterdammerung")
         return dlcs
 
     def _inactive_dlc_folders(self, defs, researched=None, tag=None):
@@ -436,7 +483,7 @@ class ResearchMixin:
     def tech_status(self, tag=None):
         return self.p.u64(self._c(tag).ptr + CO_TECH_STATUS)
 
-    def tech_cost_days(self, tech_name):
+    def tech_cost_days(self, tech_name, tech_obj=None):
         """Base research time of a technology, in progress-days.
 
         2026-11-26 (P0-2 根治):
@@ -444,20 +491,54 @@ class ResearchMixin:
           1.5 -> 150000, 0.5 -> 50000），而 HOI4 1.19 `NTechnology.BASE_TECH_COST = 110`
           （非 100！活进程 48/48 已研科技 `TE_PROGRESS / (cost_3e0 * 100) == 1.1000`）。
           旧实现 `raw / 1000.0` 漏乘了 1.1，导致科技进度在 ~91% 即谎报 100% / 0.0 天。
+
+        2026-12-06 (冷启动 `?%` 根治):
+          冷启动预热期后台 `CTechnologyTemplate` RTTI 扫描尚未完成时，`_tech_by_name`
+          暂为空；此时依次回落：(1) 直接读取 `tech_obj + TE_TEMPLATE` 模板指针的
+          `TT_RESEARCH_COST`；(2) 读取静态 `techdata.load()` 中预解析的 `base_cost_days`
+          / `research_cost * BASE_TECH_COST`，彻底消除冷启动前几秒的 `?%`。
         """
         self._load_tech_db()
-        t = (self._tech_by_name or {}).get(tech_name)
-        if not t:
-            return None
-        raw = self.p.i32(t + TT_RESEARCH_COST)
-        if not (0 < raw < 100000 * 1000):
-            return None
         try:
             import techdata as _td_cost
             base_cost = float(getattr(_td_cost, "BASE_TECH_COST", 110.0) or 110.0)
         except Exception:
+            _td_cost = None
             base_cost = 110.0
-        return round((raw / 100000.0) * base_cost, 1)
+
+        t = (self._tech_by_name or {}).get(tech_name) if tech_name else None
+        if not t and tech_obj and TE_TEMPLATE is not None:
+            try:
+                p = getattr(self, "p", None)
+                if p is not None and hasattr(p, "u64"):
+                    cand_t = int(p.u64(int(tech_obj) + TE_TEMPLATE) or 0)
+                    if 0x10000 < cand_t < 0x7F0000000000:
+                        t = cand_t
+            except Exception:
+                t = None
+        if t:
+            try:
+                raw = self.p.i32(t + TT_RESEARCH_COST)
+                if 0 < raw < 100000 * 1000:
+                    return round((raw / 100000.0) * base_cost, 1)
+            except Exception:
+                pass
+
+        # 静态科技定义兜底（冷启动 0 毫秒可用）
+        if tech_name and _td_cost is not None:
+            try:
+                defs = _td_cost.load() or {}
+                meta = defs.get(tech_name)
+                if isinstance(meta, dict):
+                    bcd = meta.get("base_cost_days")
+                    if bcd is not None and float(bcd) > 0:
+                        return round(float(bcd), 1)
+                    rc = meta.get("research_cost")
+                    if rc is not None and float(rc) > 0:
+                        return round(float(rc) * base_cost, 1)
+            except Exception:
+                pass
+        return None
 
     def tech_progress(self, tech_obj):
         """Research days already invested in a CTechnology, speed-weighted."""
@@ -499,7 +580,7 @@ class ResearchMixin:
             nm = self.tech_name(cur) if cur else None
             speed = p.i64(s + RS_SPEED) / float(O.FIXED) or 1.0
             prog_days = self.tech_progress(cur) if cur else 0.0
-            cost_days = self.tech_cost_days(nm) if nm else None
+            cost_days = self.tech_cost_days(nm, tech_obj=cur) if (nm or cur) else None
             is_done = bool(cur and cur in researched_ptrs)
             # 2026-11-21 (P2-13): was `... if cost_days else 0.0`, so a slot with
             # 55.35 days done and `required_known: false` reported `percent: 0.0`

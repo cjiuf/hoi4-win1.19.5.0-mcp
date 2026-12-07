@@ -284,7 +284,7 @@ class BattleplanMixin:
                 try:
                     import mapdata as _md_fr
                     import unitorders as _uo_fr
-                    _owners_fr, _ = _md_fr.province_owner_map(self)
+                    _owners_fr = _md_fr.live_province_map(self)
                     _adj_fr = _md_fr.build_adjacency()
                     _, _ptype_fr = _md_fr.load_definitions()
                     _me_fr = str(co.tag).upper()
@@ -477,7 +477,7 @@ class BattleplanMixin:
                 try:
                     import mapdata as _md_st
                     import unitorders as _uo_st
-                    _owners_st, _ = _md_st.province_owner_map(self)
+                    _owners_st = _md_st.live_province_map(self)
                     _adj_st = _md_st.build_adjacency()
                     _, _ptype_st = _md_st.load_definitions()
                     _me_u = str(co.tag).upper()

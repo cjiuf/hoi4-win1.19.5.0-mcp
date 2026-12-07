@@ -1699,11 +1699,16 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
     try:
         import diplomacy as _dip
         enemies_set = {str(x).upper() for x in (war_info.get("enemies") or ())}
+        non_decl = {str(my_tag or "").upper()}
+        try:
+            non_decl |= set(_dip.non_declarable_friendly_tags(g, tag=my_tag) or ())
+        except Exception:
+            pass
         wg_rows, wg_ok = _dip.country_wargoals_fast(g, tag=my_tag, valid_only=True)
         if wg_ok:
             for r in (wg_rows or []):
                 tgt_t = str(r.get("target_tag") or "").upper()
-                if not tgt_t or tgt_t == str(my_tag or "").upper() or tgt_t in enemies_set:
+                if not tgt_t or tgt_t in non_decl or tgt_t in enemies_set:
                     continue
                 wargoals_brief.append({
                     "target": tgt_t,
@@ -1711,6 +1716,9 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
                     "ptr": r.get("ptr"),
                 })
         for j in (_dip.justifying_fast(g, tag=my_tag) or []):
+            jt = str(j.get("target") or "").upper()
+            if jt and jt in non_decl:
+                continue
             justifying_brief.append({
                 "target": j.get("target"),
                 "days_left": j.get("days_left"),
@@ -1767,12 +1775,45 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
             country_slim["command_power"] = round(cp, 2)
 
     _t = time.perf_counter()
+    # 2026-12-06 (#3 快照一致): 在评估红点前复核一次真实总师数；若引擎在停表瞬间刚把
+    # 新训练师落地到 CO_ARMIES，立即清除 read_scope 里的旧 unassigned_divisions 缓存并
+    # 同步刷新 army_summary，防止简报正文报 未编师=0 而紧随的 run_plan 报 UNASSIGNED_DIVS。
+    army_sum_live = dict(ov.get("army_summary") or {})
+    try:
+        _p_br = getattr(g, "p", None)
+        if _p_br is not None and hasattr(_p_br, "u64") and hasattr(g, "_c"):
+            from game import CO_ARMIES as _CO_ARMIES_BR, _count as _cnt_br
+            _c_br = g._c(my_tag)
+            _live_div_n = int(_cnt_br(_p_br, _c_br.ptr, _CO_ARMIES_BR))
+            _ov_div_n = army_sum_live.get("total_divisions")
+            if _ov_div_n is not None and _live_div_n != int(_ov_div_n):
+                rs = getattr(g, "_read_scope", None)
+                if isinstance(rs, dict):
+                    for rk in list(rs.keys()):
+                        if isinstance(rk, tuple) and rk and rk[0] in ("unassigned_divisions", "divisions"):
+                            rs.pop(rk, None)
+                army_sum_live["total_divisions"] = _live_div_n
+                if hasattr(g, "unassigned_divisions"):
+                    army_sum_live["unassigned_divisions"] = len(g.unassigned_divisions(my_tag) or ())
+    except Exception:
+        pass
     rd_eval = None
     try:
         import reddots as _rd
         rd_eval = _rd.evaluate(g, fast=True)
     except Exception:
         rd_eval = None
+    # 若 reddots 中 UNASSIGNED_DIVS 的计数与 army_summary 存在差异，以最新 reddots 为准对齐
+    try:
+        if isinstance(rd_eval, dict):
+            for _it in (rd_eval.get("blocking") or []) + (rd_eval.get("acked") or []):
+                if _it.get("code") == "UNASSIGNED_DIVS":
+                    _rd_un = (_it.get("detail") or {}).get("count")
+                    if _rd_un is not None and army_sum_live.get("unassigned_divisions") != int(_rd_un):
+                        army_sum_live["unassigned_divisions"] = int(_rd_un)
+                    break
+    except Exception:
+        pass
     _timings["red_dots"] = round((time.perf_counter() - _t) * 1000.0, 2)
 
     _t = time.perf_counter()
@@ -1870,7 +1911,7 @@ def _build_turn_brief_body(g, tag=None, memo=None, last_receipt=None, extra_insp
         "country": country_slim,
         "factories": ov.get("factories") or {},
         "states_count": ov.get("states"),
-        "army": ov.get("army_summary") or {},
+        "army": army_sum_live,
         "focus": focus_info,
         "selectable_focuses": selectable_focuses[:25],
         "selectable_focuses_total": len(selectable_focuses),
@@ -2023,15 +2064,29 @@ def _run_inspect_one(g, topic, q, tag):
             out = [x for x in out if flt in str(x).lower()]
         return {"count": len(out), "technologies": out[:40]}
     if topic == "advisors":
+        lim = max(1, min(300, int(q.get("limit") or 120)))
         if hasattr(g, "available_advisors"):
             rows = g.available_advisors(tag)
-            return rows[:30] if isinstance(rows, list) else rows
+            return rows[:lim] if isinstance(rows, list) else rows
         if hasattr(g, "idea_catalog"):
-            return g.idea_catalog(tag, slot=q.get("slot"), filter_text=q.get("filter") or "", include_advisors=True, limit=40)
+            try:
+                return g.idea_catalog(
+                    tag, slot=q.get("slot"), filter_text=q.get("filter") or "",
+                    include_advisors=True, limit=lim, advisors_first=True,
+                )
+            except TypeError:
+                return g.idea_catalog(
+                    tag, slot=q.get("slot"), filter_text=q.get("filter") or "",
+                    include_advisors=True, limit=lim,
+                )
         return g.politics(tag)
     if topic == "idea_catalog":
+        lim = max(1, min(300, int(q.get("limit") or 120)))
         if hasattr(g, "idea_catalog"):
-            return g.idea_catalog(tag, slot=q.get("slot"), filter_text=q.get("filter") or "", include_advisors=True, limit=60)
+            return g.idea_catalog(
+                tag, slot=q.get("slot"), filter_text=q.get("filter") or "",
+                include_advisors=True, limit=lim,
+            )
         return g.politics(tag)
     if topic == "autopilot":
         import autopilot as _ap
@@ -3361,6 +3416,40 @@ def execute_plan(g, plan, dry_run=False, tag=None, persist_state=True):
     return plan_out
 
 
+def _quiesce_after_pause(g, tag=None, max_wait_s=0.25):
+    """暂停刚落地后的极短只读稳定等待（最多 0.25s），避免引擎当前 tick 收尾部署新师导致简报撕裂。"""
+    p = getattr(g, "p", None)
+    if p is None or not hasattr(p, "u64") or not hasattr(g, "_c"):
+        return
+    try:
+        from game import CO_ARMIES as _CO_ARMIES_Q, _count as _cnt_q
+        import session as _sess_q
+        c = g._c(tag)
+        gs = p.u64(p.base + _sess_q.G_GAMESTATE) if getattr(p, "base", None) else 0
+    except Exception:
+        return
+
+    def _sample():
+        try:
+            nd = int(_cnt_q(p, c.ptr, _CO_ARMIES_Q))
+        except Exception:
+            nd = None
+        try:
+            tk = int(p.i32(gs + _sess_q.GS_TICK)) if gs else None
+        except Exception:
+            tk = None
+        return (nd, tk)
+
+    prev_s = _sample()
+    deadline = time.monotonic() + max(0.0, float(max_wait_s))
+    while time.monotonic() < deadline:
+        time.sleep(0.06)
+        cur_s = _sample()
+        if cur_s == prev_s:
+            return
+        prev_s = cur_s
+
+
 # ===================================================================== 等钟 + 简报合一
 def wait_and_brief(g, max_days=14, until_date=None, signals=None,
                    timeout_seconds=None, pause_on_wake=True,
@@ -3394,6 +3483,11 @@ def wait_and_brief(g, max_days=14, until_date=None, signals=None,
     except TypeError:
         wait_kw.pop("ignore_red_dots", None)
         wait_res = tl.wait(**wait_kw)
+    if wait_res.get("paused") and (
+        float(wait_res.get("waited_game_days", wait_res.get("days_elapsed") or 0) or 0) > 0
+        or wait_res.get("auto_unpaused")
+    ):
+        _quiesce_after_pause(g, tag=tag)
     brief_res = build_turn_brief(g, tag=tag, include_data=include_data)
     wait_block = {
         "woke_because": wait_res.get("woke_because"),

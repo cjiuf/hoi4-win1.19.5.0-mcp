@@ -987,3 +987,22 @@ def province_distance_km(pid_a, pid_b, centroids_data=None, game=GAME):
         dx = w - dx
     dy = float(a[1]) - float(b[1])
     return round(math.hypot(dx, dy) * MAP_SCALE_PIXEL_TO_KM, 1)
+
+
+def live_province_map(g):
+    """返回实时逐省控制图（优先 `province_controller_map`，为空或异常时回落 `province_owner_map`）。
+
+    统一供寻路、作战计划、牵制目标与止损撤退复用，避免战时争议州或后方孤立口袋
+    被州级 `province_owner_map` 整包错判为己方/敌方控制。
+    """
+    try:
+        ctrl = province_controller_map(g)
+        if ctrl:
+            return ctrl
+    except Exception:
+        pass
+    try:
+        owners, _ = province_owner_map(g)
+        return owners or {}
+    except Exception:
+        return {}

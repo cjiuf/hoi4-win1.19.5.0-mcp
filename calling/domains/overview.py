@@ -524,8 +524,24 @@ class OverviewMixin:
                 self._last_overview_hb = (c.tag, _t_ov.monotonic(), hb_box["value"])
             except Exception:
                 pass
-        armies_n = len(_arr(self.p, c.ptr, CO_ARMIES))
-        unassigned = len(self.unassigned_divisions(c.tag))
+        # 2026-12-06 (#3 快照一致): 同步读取总师数与未编师数；若期间引擎刚落地新师导致
+        # CO_ARMIES 长度变化，立刻刷新未编师并更新 read_scope，避免总师/未编师出现撕裂。
+        divs_raw = _arr(self.p, c.ptr, CO_ARMIES)
+        armies_n = len(divs_raw)
+        unassigned_list = self.unassigned_divisions(c.tag)
+        armies_n_after = len(_arr(self.p, c.ptr, CO_ARMIES))
+        if armies_n_after != armies_n:
+            armies_n = armies_n_after
+            try:
+                rs = getattr(self, "_read_scope", None)
+                if isinstance(rs, dict):
+                    for rk in list(rs.keys()):
+                        if isinstance(rk, tuple) and rk and rk[0] == "unassigned_divisions":
+                            rs.pop(rk, None)
+            except Exception:
+                pass
+            unassigned_list = self.unassigned_divisions(c.tag)
+        unassigned = len(unassigned_list)
         dec = self.decisions(c.tag, "visible", rich=True)
         # 2026-11-22 (P3-1): `decisions_visible` counted every globally-visible
         # decision (13) while `candidates.available_decisions` was already

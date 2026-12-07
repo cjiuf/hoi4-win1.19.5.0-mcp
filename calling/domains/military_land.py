@@ -1118,6 +1118,25 @@ class MilitaryLandMixin:
                 row["member_ptrs"] = [k["ptr"] for k in mine]
                 row["divisions"] = sum(int(k.get("divisions") or 0) for k in mine)
                 row["members_source"] = "parent_links"
+        # 2026-12-06: 若仍有已任命将领（leader_ptr 非空）但 leader 名为空（例如名称仅挂在
+        # CCharacter 上而不在 CArmyLeader+0x40），按 leader_ptr 零注入反查 generals() 补齐。
+        missing_ldr = [r for r in out if r.get("leader_ptr") and not r.get("leader")]
+        if missing_ldr and hasattr(self, "generals"):
+            try:
+                gens = self.generals(co.tag) or []
+                by_lptr = {
+                    str(g0.get("leader_ptr") or "").lower(): g0
+                    for g0 in gens
+                    if isinstance(g0, dict) and g0.get("leader_ptr")
+                }
+                for r in missing_ldr:
+                    gm = by_lptr.get(str(r["leader_ptr"]).lower())
+                    if gm:
+                        r["leader"] = gm.get("name") or gm.get("key")
+                        if gm.get("key"):
+                            r["leader_key"] = gm.get("key")
+            except Exception:
+                pass
         return {"count": len(out), "groups": out}
 
     @read_scoped("unassigned_divisions", key_fn=lambda self, tag=None: (self._rs_tag_key(tag),))

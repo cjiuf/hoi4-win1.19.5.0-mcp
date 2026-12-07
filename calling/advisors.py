@@ -91,7 +91,12 @@ def load_advisors(tag="GER", game_dir=None):
     cached = _ADVISORS_CACHE.get(cache_key)
     if cached is not None:
         return [
-            dict(r, traits=list(r["traits"]), modifiers=dict(r["modifiers"]))
+            dict(
+                r,
+                traits=list(r["traits"]),
+                modifiers=dict(r["modifiers"]),
+                mutually_exclusive_with=list(r.get("mutually_exclusive_with") or ()),
+            )
             for r in cached
         ]
     traits = load_traits(game_dir)
@@ -103,40 +108,90 @@ def load_advisors(tag="GER", game_dir=None):
         except OSError:
             continue
         for ckey, body in _blocks(t):
-            for am in re.finditer(r"\badvisor\s*=\s*\{", body):
-                j = am.end()
+            # 2026-12-06: 角色可能包含多个 DLC 条件 `instance = { allowed = { ... } advisor = { ... } }`
+            # （如 GER_ernst_thalmann 区分是否启用 Gotterdammerung）；先按 instance 拆出，
+            # 保留外层 instance_allowed_block，避免旧版非 DLC 实例抢占去重首项。
+            sub_scopes = []
+            inst_spans = []
+            for im in re.finditer(r"\binstance\s*=\s*\{", body):
+                j = im.end()
                 d = 1
                 while d and j < len(body):
                     d += 1 if body[j] == "{" else (-1 if body[j] == "}" else 0)
                     j += 1
-                ab = body[am.end():j - 1]
-                slot = re.search(r"\bslot\s*=\s*([A-Za-z0-9_]+)", ab)
-                tok = re.search(r"\bidea_token\s*=\s*([A-Za-z0-9_]+)", ab)
-                cost = re.search(r"\bcost\s*=\s*(\d+)", ab)
-                tr = re.search(r"\btraits\s*=\s*\{([^}]*)\}", ab)
-                tlist = tr.group(1).split() if tr else []
-                mods = {}
-                for tt in tlist:
-                    for mk, mv in traits.get(tt, {}).items():
-                        mods[mk] = round(mods.get(mk, 0.0) + mv, 4)
-                out.append({
-                    "character": ckey,
-                    "slot": slot.group(1) if slot else "?",
-                    "idea_token": tok.group(1) if tok else ckey,
-                    "cost": int(cost.group(1)) if cost else None,
-                    "traits": tlist,
-                    "modifiers": mods,
-                    "army_xp_per_day": mods.get("experience_gain_army", 0.0),
-                    # 2026-11-12: the actual gates. legality._eval() understands
-                    # has_completed_focus / has_government / NOT / OR / AND; an
-                    # unknown key is reported and never blocks the hire.
-                    "available_block": _subblock(ab, "available"),
-                    "visible_block": _subblock(ab, "visible"),
-                })
+                ibody = body[im.end():j - 1]
+                inst_spans.append((im.start(), j))
+                # 提取 instance 顶层 allowed（排除 advisor 内层 allowed）
+                adv_pos = re.search(r"\badvisor\s*=\s*\{", ibody)
+                head_txt = ibody[:adv_pos.start()] if adv_pos else ibody
+                sub_scopes.append((ibody, _subblock(head_txt, "allowed")))
+            if not sub_scopes:
+                sub_scopes.append((body, None))
+            else:
+                # 若角色在 instance 外还有散落 advisor，也一并扫描
+                stripped_body = []
+                last_e = 0
+                for s_i, e_i in inst_spans:
+                    stripped_body.append(body[last_e:s_i])
+                    last_e = e_i
+                stripped_body.append(body[last_e:])
+                rem = "".join(stripped_body)
+                if re.search(r"\badvisor\s*=\s*\{", rem):
+                    sub_scopes.append((rem, None))
+
+            for scope_body, inst_allowed in sub_scopes:
+                for am in re.finditer(r"\badvisor\s*=\s*\{", scope_body):
+                    j = am.end()
+                    d = 1
+                    while d and j < len(scope_body):
+                        d += 1 if scope_body[j] == "{" else (-1 if scope_body[j] == "}" else 0)
+                        j += 1
+                    ab = scope_body[am.end():j - 1]
+                    slot = re.search(r"\bslot\s*=\s*([A-Za-z0-9_]+)", ab)
+                    tok = re.search(r"\bidea_token\s*=\s*([A-Za-z0-9_]+)", ab)
+                    cost = re.search(r"\bcost\s*=\s*(\d+)", ab)
+                    tr = re.search(r"\btraits\s*=\s*\{([^}]*)\}", ab)
+                    tlist = tr.group(1).split() if tr else []
+                    mods = {}
+                    for tt in tlist:
+                        for mk, mv in traits.get(tt, {}).items():
+                            mods[mk] = round(mods.get(mk, 0.0) + mv, 4)
+                    avail_blk = _subblock(ab, "available")
+                    vis_blk = _subblock(ab, "visible")
+                    allowed_blk = _subblock(ab, "allowed")
+                    mutex_chars = []
+                    if avail_blk:
+                        for mm in re.finditer(
+                            r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{\s*is_hired_as_advisor\s*=\s*no\s*\}",
+                            avail_blk,
+                        ):
+                            mc = mm.group(1)
+                            if mc not in mutex_chars:
+                                mutex_chars.append(mc)
+                    out.append({
+                        "character": ckey,
+                        "slot": slot.group(1) if slot else "?",
+                        "idea_token": tok.group(1) if tok else ckey,
+                        "cost": int(cost.group(1)) if cost else None,
+                        "traits": tlist,
+                        "modifiers": mods,
+                        "army_xp_per_day": mods.get("experience_gain_army", 0.0),
+                        # 2026-11-12 / 2026-12-06: 保存完整门控块与外层 instance allowed
+                        "available_block": avail_blk,
+                        "visible_block": vis_blk,
+                        "allowed_block": allowed_blk,
+                        "instance_allowed_block": inst_allowed,
+                        "mutually_exclusive_with": mutex_chars,
+                    })
     out.sort(key=lambda a: (-a["army_xp_per_day"], a["slot"], a["character"]))
     _ADVISORS_CACHE[cache_key] = out
     return [
-        dict(r, traits=list(r["traits"]), modifiers=dict(r["modifiers"]))
+        dict(
+            r,
+            traits=list(r["traits"]),
+            modifiers=dict(r["modifiers"]),
+            mutually_exclusive_with=list(r.get("mutually_exclusive_with") or ()),
+        )
         for r in out
     ]
 
@@ -270,6 +325,8 @@ def load_ideas_catalog(game_dir=None):
                                 "is_law": is_law,
                                 "cost": cost,
                                 "file": fname,
+                                "visible_block": _subblock(idea_body, "visible"),
+                                "available_block": _subblock(idea_body, "available"),
                             }
                             if slot_name != "country":
                                 slot_members.setdefault(slot_name, set()).add(idea_key)

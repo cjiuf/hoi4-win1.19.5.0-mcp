@@ -858,15 +858,100 @@ def _scan_raw_body(g, fast=False):
         pp = float(getattr(c, "political_power", 0.0) or 0.0)
         pp_tier = _tier_for(pp, CONFIG["pp_tiers"])
         if pp_tier is not None:
-            items.append(_make_item(
-                "PP_CAP",
-                "政治点数达 %.0f（触发阈值 >= %d，避免堆积浪费）" % (pp, pp_tier),
-                {"political_power": round(pp, 1), "tier": pp_tier},
+            # 2026-12-06 (#2 防死锁): 轻检是否存在真实可雇顾问或可升级法案；
+            # 若内阁已无可雇顾问且无可升级法案，标注 no_clear_spend=True，
+            # 避免中后期 PP 满仓无合法消费路径时被 ack_streak_exceeded 锁死停表。
+            _pp_no_clear_spend = False
+            _pp_act_adv = None
+            _pp_act_law = None
+            if hasattr(g, "idea_catalog"):
+                try:
+                    _cat_pp = g.idea_catalog(tag, include_advisors=True, limit=300)
+                    if isinstance(_cat_pp, dict) and (
+                        _cat_pp.get("advisor_slots") or _cat_pp.get("items")
+                    ):
+                        _itms = _cat_pp.get("items") or ()
+                        # 2026-12-06 (#2 完善): 仅统计确定可雇（无 trigger_unverified 且未被引擎拒签）的顾问，
+                        # 避免仅剩未核验动态修正/情报机构门控顾问时虚报可消费导致 PP_CAP 锁死。
+                        _act_advs = [
+                            x for x in _itms
+                            if x.get("kind") == "advisor"
+                            and not x.get("active")
+                            and x.get("available")
+                            and not x.get("slot_full")
+                            and not x.get("trigger_unverified")
+                            and not x.get("engine_rejected_today")
+                        ]
+                        _law_rank = getattr(g, "_LAW_RANK", None) or {}
+                        _cur_slot_rank = {}
+                        for x in _itms:
+                            if x.get("kind") == "law" and x.get("active"):
+                                _rk = _law_rank.get(x.get("key"))
+                                if _rk is not None:
+                                    _sl = x.get("slot") or ""
+                                    _cur_slot_rank[_sl] = max(_cur_slot_rank.get(_sl, -1), int(_rk))
+                        # 高惩戒征兵法（-10% ~ -40% 工业产出）：当可用人力充足（>= 300k）时，
+                        # 不强迫视为必须立刻升级的 PP 消费项，避免误挡 PP_CAP 免死锁。
+                        _mp_now = None
+                        try:
+                            _mp_now = getattr(c, "manpower", None)
+                            if _mp_now is None and hasattr(c, "summary"):
+                                _mp_now = (c.summary() or {}).get("manpower")
+                        except Exception:
+                            _mp_now = None
+                        _HEAVY_CONSCRIPTION = frozenset({
+                            "service_by_requirement",
+                            "all_adults_serve",
+                            "all_men_serve",
+                            "scraping_the_barrel",
+                        })
+                        _act_laws = []
+                        for x in _itms:
+                            if (
+                                x.get("kind") == "law"
+                                and not x.get("active")
+                                and x.get("available")
+                                and not x.get("engine_rejected_today")
+                            ):
+                                _rk = _law_rank.get(x.get("key"))
+                                _sl = x.get("slot") or ""
+                                if _rk is not None and _sl in _cur_slot_rank and int(_rk) <= _cur_slot_rank[_sl]:
+                                    continue
+                                if (
+                                    x.get("key") in _HEAVY_CONSCRIPTION
+                                    and _mp_now is not None
+                                    and float(_mp_now) >= 300000.0
+                                ):
+                                    continue
+                                _act_laws.append(x)
+                        _pp_act_adv = len(_act_advs)
+                        _pp_act_law = len(_act_laws)
+                        if _pp_act_adv == 0 and _pp_act_law == 0:
+                            _pp_no_clear_spend = True
+                except Exception:
+                    pass
+            _pp_detail = {"political_power": round(pp, 1), "tier": pp_tier}
+            if _pp_act_adv is not None:
+                _pp_detail["actionable_advisors"] = _pp_act_adv
+                _pp_detail["actionable_laws"] = _pp_act_law
+                _pp_detail["no_clear_spend"] = _pp_no_clear_spend
+            _pp_acts = (
                 [
+                    "当前已无可用可雇顾问且无可升级法案：可直接调用 ack_red_dot(code='PP_CAP', reason='说明暂无高收益PP消费项', snooze_days=30) 放行（不触发连续签收死锁）",
+                    "如需零星消费，可查看 hoi4_decisions() 确认是否有高价值决议",
+                ]
+                if _pp_no_clear_spend
+                else [
                     "hoi4_available_ideas() 检查是否应切经济法案/征兵法/贸易法",
                     "hoi4_advisors() 雇佣内阁顾问或总参谋部",
                     "hoi4_decisions() 查看高价值决议",
-                ],
+                ]
+            )
+            items.append(_make_item(
+                "PP_CAP",
+                "政治点数达 %.0f（触发阈值 >= %d，避免堆积浪费）" % (pp, pp_tier),
+                _pp_detail,
+                _pp_acts,
                 severity="block",
                 tier=pp_tier,
                 signature="PP_CAP:%d" % pp_tier,
@@ -1374,6 +1459,14 @@ def _scan_raw_body(g, fast=False):
         except Exception:
             enemies_now = set()
 
+        # 2026-12-06 (#1 根治): 过滤本国、己方傀儡/附庸、宗主国与同阵营盟友，
+        # 彻底消除傀儡国（如 DEN）遗留历史宣战理由形成的永久 CB_AVAILABLE 幽灵阻塞。
+        non_declarable = {str(tag or "").upper()}
+        try:
+            non_declarable |= set(_dip.non_declarable_friendly_tags(g, tag=tag) or ())
+        except Exception:
+            pass
+
         wg_rows, wg_ok = _dip.country_wargoals_fast(g, tag=tag, valid_only=True)
         cb_rows = []
         if wg_ok:
@@ -1381,7 +1474,7 @@ def _scan_raw_body(g, fast=False):
                 if r.get("target_exists") is False or r.get("valid") is False:
                     continue
                 tgt_t = str(r.get("target_tag") or "").upper()
-                if not tgt_t or tgt_t == str(tag).upper() or tgt_t in enemies_now:
+                if not tgt_t or tgt_t in non_declarable or tgt_t in enemies_now:
                     continue
                 cb_rows.append({
                     "target": tgt_t,
@@ -1422,13 +1515,17 @@ def _scan_raw_body(g, fast=False):
             st["last_date_raw"] = int(date_raw)
 
         just_rows = _dip.justifying_fast(g, tag=tag) or []
-        cur_just = {str(r.get("target") or "").upper() for r in just_rows if r.get("target")}
-        # 重新开造、已有 CB 或已开战的目标从 lost_just 移出
-        lost_just.difference_update(cur_just | cb_targets | enemies_now)
+        cur_just = {
+            str(r.get("target") or "").upper()
+            for r in just_rows
+            if r.get("target") and str(r.get("target") or "").upper() not in non_declarable
+        }
+        # 重新开造、已有 CB、已开战或已归入己方阵营/附庸的目标从 lost_just 移出
+        lost_just.difference_update(cur_just | cb_targets | enemies_now | non_declarable)
         if prev_just:
             disappeared = prev_just - cur_just
             for tgt_d in disappeared:
-                if tgt_d not in cb_targets and tgt_d not in enemies_now:
+                if tgt_d not in cb_targets and tgt_d not in enemies_now and tgt_d not in non_declarable:
                     lost_just.add(tgt_d)
         prev_just.clear()
         prev_just.update(cur_just)
@@ -1891,13 +1988,24 @@ def ack(g, code, reason, snooze_days=None, force=False, persist=True):
             budget_override = True
             days = min(days, int(CONFIG["strict_max_snooze_days"]))
 
+        matched = next(
+            (it for it in (ev.get("blocking") or []) + (ev.get("acked") or []) if it["code"] == code),
+            None,
+        )
         streaks = st.setdefault("ack_streaks", {})
         cur_streak = int(streaks.get(code) or 0)
         max_streak = int(CONFIG.get("max_consecutive_acks", 2))
+        # 2026-12-06 (#2 防死锁): 当 PP_CAP 经实测已无可雇顾问且无可升级法案（no_clear_spend=True）时，
+        # 豁免 ack_streak_exceeded 连续续签硬拦，允许正常带理由 ack 推进而不必被迫 force=True。
+        pp_no_clear_spend = bool(
+            code == "PP_CAP"
+            and isinstance(matched, dict)
+            and (matched.get("detail") or {}).get("no_clear_spend")
+        )
         # 2026-11-23 (C-9 根因修复): 仅对有工具可直接消解的资源/编组/训练红点启用连续续签拦截；
         # ACTIVE_MISSION / FUEL_ZERO / NEW_DECISION / IDLE_DOCK 等受外部周期或资源供给制约的项
         # 绝不触发 ack_streak_exceeded 导致整档死锁停表。
-        if code in STREAK_LIMITED_CODES and cur_streak >= max_streak and not force:
+        if code in STREAK_LIMITED_CODES and not pp_no_clear_spend and cur_streak >= max_streak and not force:
             return {
                 "ok": False,
                 "blocked_by": "ack_streak_exceeded",
@@ -1910,13 +2018,8 @@ def ack(g, code, reason, snooze_days=None, force=False, persist=True):
                     % (code, cur_streak)
                 ),
             }
-        if code in STREAK_LIMITED_CODES and cur_streak >= max_streak and force:
+        if code in STREAK_LIMITED_CODES and not pp_no_clear_spend and cur_streak >= max_streak and force:
             days = min(days, int(CONFIG["strict_max_snooze_days"]))
-
-        matched = next(
-            (it for it in (ev.get("blocking") or []) + (ev.get("acked") or []) if it["code"] == code),
-            None,
-        )
         # 2026-11-23 (C-4 根因修复): 限时任务 ACTIVE_MISSION 若未显式传 snooze_days，
         # 自动覆盖该任务的完整倒计时周期（上限 365 天），避免 180 天任务每 30 天强拦一次。
         if code == "ACTIVE_MISSION" and matched:
