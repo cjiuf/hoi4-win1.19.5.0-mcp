@@ -8,7 +8,15 @@
 > **项目说明**
 > - 本仓库大部分代码靠 **vibe coding** 完成。
 > - **德国史实线已经过充分验证**。
-> - 如有发现工具 Bug 或特定游戏版本的内存偏移量错误，**欢迎提交 Issue 与 PR**，会尽量修复。
+
+> [!NOTE]
+> **上游来源与致谢**
+>
+> 本项目 fork 自 [smerss/Clausewitz-MCP](https://github.com/smerss/Clausewitz-MCP)（原作者 **smerss**）。
+>
+> 上游完成了全部核心工作：进程内存读取架构、`CCommandQueue` 合规发令通道、类/结构体布局还原方法论、107 个 MCP 工具与 Linux 全部偏移表。**上游的架构设计与逆向方法论是本项目能存在的基础**，特此致谢。
+>
+> 本仓库在 MIT 下保留上游署名（见 [LICENSE](LICENSE)），并在其之上完成 Windows PE 移植与功能扩展。
 
 <p align="center">
   <b>面向 Windows x64 <code>Hearts of Iron IV 1.19.5.0</code> 的原生内存观测与合规指令自动化平台</b><br>
@@ -45,7 +53,11 @@
 - **三层作战职责分离 & 跨海突击状态机**：单线程 `frontd` 统筹填线战斗计划与装甲矛头割包（`set_army_role` / `set_spearhead_task`），原生两栖登陆（`naval_invasion`）、空降与海狮联合突击状态机（`arm_paradrop_assault` / `arm_coastal_assault`，就绪同帧触发并强制停表），以及产线实时效率平滑换线与敌方装甲威胁预警。
 - **完整中后期机制**：情报机构（建机构、升级、招特工、特工任务、行动）、实验设施与特别工程（设施、科学家派驻、启动/中止/奖励选择）以及 **19 项通用多态外交动作**（`diplomatic_actions`）。
 
-### 仍待细化的边缘项（欢迎 PR）
+### 已实现上游未实现的主要功能
+
+上游 Roadmap 的三项未勾选项均已完成：**Windows 移植**（PE 后端 + 偏移表重新实测）、**Air and navy micro**（上游注明命令已提取但从未实机发射）、**Peace conference automation**（和会诉求程序化提交与收尾）。上游标注为“已提取参数布局但未在游戏内测试”的四块命令区——师编制、空军任务、海军、情报——本仓库同样完成了实机验证与封装。此外新增了上游完全没有的战区态势、变体设计器、跨海状态机、MOD 解析与 Compact 极简模式。工具数由上游的 107 增至 **179**（`tools/list` 实际暴露数）。
+
+### 仍待细化的边缘项
 - **跨海海运增援高层封装**（`CTransportUnitCommand` 偏移已定位，待补高层调用封装；当前夺港后可由前线订单自动海运）
 - **秘密行动名称到整型 token 的自动映射**（`create_operation` 当前需传入整型 `operation_id`）
 - **军工组织（MIO）细粒度政策加点**与部分 DLC 专属外交交互
@@ -158,7 +170,7 @@ powershell -File native/hoi4_fastmem/build_win.ps1
 
 ## 6. 离线回归测试
 
-在 Windows 环境下无需启动游戏即可运行全量离线回归与偏移单一真源校验（提交 PR 前建议先跑一遍）：
+在 Windows 环境下无需启动游戏即可运行全量离线回归与偏移单一真源校验：
 
 ```powershell
 python tests/run_hermetic.py --with-legacy -q
@@ -169,6 +181,7 @@ python research/windows/test_offsets_single_source.py
 
 ## 7. 许可协议与免责声明
 
-- 本项目采用 [MIT License](LICENSE) 开源。欢迎通过 Issue 反馈 Bug 或特定版本偏移问题，欢迎 PR 补全尚未实现的功能模块。
+- **上游来源**：本项目 fork 自 [smerss/Clausewitz-MCP](https://github.com/smerss/Clausewitz-MCP)，上游原作者为 **smerss**。上游的进程内存读取架构、`CCommandQueue` 合规发令通道、类/结构体布局还原方法论与 107 个工具是本项目的基础，特此致谢。
+- 本项目采用 [MIT License](LICENSE) 开源，已按 MIT 要求保留上游版权署名。
 - **安全说明**：MCP 服务端默认关闭全部 `hoi4_debug_*` 调试工具（`hoi4_debug_eval` 需显式双重环境变量解锁）；仓库中不含任何 `.pkl` 文件，离线索引均以纯 JSON / JSON.GZ 形式存储（支持 `HOI4_NO_PICKLE=1` 全局禁 pickle）。
 - **免责声明**：本项目仅用于**单机模式下的 AI 自动化研究与技术交流**，不包含《钢铁雄心 IV》游戏本体、DLC 解锁工具或任何受版权保护的游戏原始资源；严禁用于多人联机作弊或任何违反游戏服务条款的用途。使用本项目涉及进程内存读写，请提前备份存档并自行承担相应风险。

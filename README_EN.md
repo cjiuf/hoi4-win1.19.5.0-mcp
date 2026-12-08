@@ -8,7 +8,15 @@
 > **Project Status & Disclaimer**
 > - Most of the code in this repository was written via **vibe coding**.
 > - **The historical Germany path has been thoroughly verified.**
-> - If you run into tool bugs or memory offset mismatches on a specific game build, **Issues and PRs are very welcome** — I will try my best to fix them.
+
+> [!NOTE]
+> **Upstream origin & credits**
+>
+> This project is a fork of [smerss/Clausewitz-MCP](https://github.com/smerss/Clausewitz-MCP) (original author: **smerss**).
+>
+> All of the core work was done upstream: the process-memory read architecture, the `CCommandQueue` legitimate-command channel, the class/struct layout recovery methodology, the 107 MCP tools and every Linux offset table. **The upstream architecture and reverse-engineering methodology are the foundation this project stands on** — thanks to the original author.
+>
+> This repository preserves the upstream attribution under MIT (see [LICENSE](LICENSE)) and adds the Windows PE port plus feature extensions on top.
 
 <p align="center">
   <b>Native memory observation & legitimate command-queue automation for Windows x64 <code>Hearts of Iron IV 1.19.5.0</code></b><br>
@@ -45,7 +53,11 @@ Using **zero-pause Win32 `ReadProcessMemory` inspection** and the game's own **`
 - **Three-Tier Front Isolation & Amphibious/Airborne State Machines**: Single-threaded `frontd` separating `line_holder` battleplans from `spearhead` micro (`set_army_role` / `set_spearhead_task`), native `naval_invasion`, `arm_paradrop_assault` & `arm_coastal_assault` (Sealion joint state machine with pre-planned `naval_order_id` reuse and forced pause on trigger), plus live factory efficiency smooth-transition guards and enemy armor threat alerts.
 - **Full Mid/Late-Game Mechanics**: Intelligence Agency (creation, upgrades, operatives, missions, operations), Experimental Facilities & Special Projects (facilities, scientists, project start/stop/prototype rewards), and **19 generic polymorphic diplomatic actions** (`diplomatic_actions`).
 
-### Remaining Edge Items (PRs Welcome)
+### What upstream left unimplemented, now done
+
+All three unchecked items on the upstream Roadmap are complete: the **Windows port** (PE backend plus offset tables re-measured against `hoi4.exe`), **Air and navy micro** (upstream notes the commands were extracted but never fired in anger), and **Peace conference automation** (programmatic demand submission and conference close). The four command areas upstream flags as "parameter layouts extracted but never tested in-game" — division templates, air missions, navy and intelligence — are likewise implemented and live-verified here. On top of that come theatre topology, the variant designer, the amphibious state machines, MOD parsing and the Compact mode, none of which exist upstream. The tool count went from 107 to **179** (what `tools/list` actually exposes).
+
+### Remaining Edge Items
 - **High-level wrapper for sea transport reinforcement** (`CTransportUnitCommand` RVAs are verified in `offsets_win.py`; post-landing reinforcement currently relies on front-line automatic sea transit)
 - **Automatic string-key-to-token resolution for `create_operation`** (currently accepts integer `operation_id`)
 - **Fine-grained Military Industrial Organization (MIO) trait spending** and a few DLC-specific diplomatic actions
@@ -169,6 +181,7 @@ python research/windows/test_offsets_single_source.py
 
 ## 7. License & Disclaimer
 
-- Released under the [MIT License](LICENSE). Issues for bugs / build-specific offsets and PRs for missing features are warmly welcome.
+- **Upstream origin**: This project is a fork of [smerss/Clausewitz-MCP](https://github.com/smerss/Clausewitz-MCP); the upstream author is **smerss**. The upstream process-memory read architecture, `CCommandQueue` legitimate-command channel, class/struct layout recovery methodology and 107 tools are the foundation of this project — thanks to the original author.
+- Released under the [MIT License](LICENSE), with upstream copyright attribution preserved as MIT requires.
 - **Security Note**: All `hoi4_debug_*` tools are disabled by default (`hoi4_debug_eval` requires both `HOI4_MCP_ALLOW_DEBUG=1` and `HOI4_MCP_ALLOW_EVAL=1`). No `*.pkl` files are tracked in the repository; all offline indexes use pure JSON / JSON.GZ (`HOI4_NO_PICKLE=1` supported).
 - **Disclaimer**: This project is intended strictly for **single-player AI automation research and educational purposes**. It does not include any Hearts of Iron IV game binaries, DLC unlockers, or copyrighted game assets, and must **never** be used for multiplayer cheating or any violation of the game's Terms of Service. Because it interacts with live process memory, please back up your saves and use at your own risk.
