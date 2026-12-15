@@ -6,7 +6,7 @@
 校验内容：
   1. `calling/offsets.py` 无 `import *`（保证 `pyflakes` 零盲区）且导出符号全覆盖 `offsets_win.py`；
   2. `calling/offsets_win.py` 保留全部 PE tombstone 保护（`FP_COMPLETED` 等必须显式为 `None`）；
-  3. `research/windows/profile_1.19.5.0.json` 全部 56 个 `anchors` 已接入 `offsets_win.py` 且数值 100% 吻合；
+  3. `research/windows/profile_1.19.5.0.json` 全部 56 个 `anchors` 已接入 `offsets_win.py` 且数值 100% 吻合（该 profile 为本地构建产物，文件缺失时本项跳过）；
   4. 全部 13 个核心业务模块跨文件无同名异值偏移冲突，且不私自硬编码已收敛的 PE RVA/字段常量。
 """
 import ast
@@ -95,89 +95,93 @@ check("offsets_win P3 两栖/情报/特别工程/多态外交 PE 1.19.5.0 实证
       and OW.DIPLO_ACT_IMPROVE_RELATION_VT == 0x2A08940
       and OW.DIPLO_ACT_RETURN_EXPEDITIONARY_VT == 0x2A09720)
 
-# 3. profile_1.19.5.0.json 全部 56 个 anchors 与 offsets_win 一一对应无冲突
-prof = json.loads(
-    open(os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json"), encoding="utf-8").read()
-)
-anchors = prof["anchors"]
-ANCHOR_MAP = {
-    "ALLOC_VTABLE": "ALLOC_VTABLE",
-    "CMD_QUEUE_VT_PUSH": "CMD_QUEUE_VT_PUSH",
-    "CO_DEPLOYMENT_STATUS": "CO_DEPLOYMENT_STATUS",
-    "CO_FOCUS_TREE": "CO_FOCUS_TREE",
-    "CO_POLITICAL_STATUS": "CO_POLITICAL_STATUS",
-    "CO_PRODUCTION_STATUS": "CO_PRODUCTION_STATUS",
-    "CO_TECHNOLOGY_STATUS": "CO_TECHNOLOGY_STATUS",
-    "FN_DIPLO_VALIDATE": "CMD_FN_DIPLO_VALIDATE",
-    "FN_GET_COUNTRY": "CMD_FN_GET_COUNTRY",
-    "FN_NOOP_DTOR": "CMD_FN_NOOP_DTOR",
-    "FN_POST": "CMD_FN_POST",
-    "FN_RESOLVE_HANDLE": "CMD_FN_RESOLVE_HANDLE",
-    "FN_SET_GAME_SPEED": "CMD_FN_SET_GAME_SPEED",
-    "GS_COUNTRIES": "GS_COUNTRIES",
-    "GS_GAME_SPEED": "GS_GAME_SPEED",
-    "G_DEFAULT_ALLOC": "G_DEFAULT_ALLOC",
-    "G_GAMESTATE": "G_GAMESTATE",
-    "G_GAME_SPEED_SECONDS": "G_GAME_SPEED_SECONDS",
-    "G_IDLER": "G_IDLER",
-    "IDLER_PAUSED": "SESSION_IDLER_PAUSED",
-    "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
-    "OP_DELETE_SIZED": "CMD_OP_DELETE_SIZED",
-    "OP_NEW": "CMD_OP_NEW",
-    "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
-    "PEACE_CANEXEC_PASS": "PEACE_CANEXEC_PASS",
-    "PEACE_DONE_VT": "PEACE_DONE_VT",
-    "PEACE_ENDTURN_VT": "PEACE_ENDTURN_VT",
-    "PEACE_EXEC_DONE": "PEACE_EXEC_DONE",
-    "PEACE_EXEC_ENDTURN": "PEACE_EXEC_ENDTURN",
-    "PEACE_EXEC_PASS": "PEACE_EXEC_PASS",
-    "PEACE_FN_INSTALL_TURN": "PEACE_FN_INSTALL_TURN",
-    "PEACE_GET_CONF": "PEACE_GET_CONF",
-    "PEACE_PASS_VT": "PEACE_PASS_VT",
-    "SESSION_BUSY_FLAG": "CMD_SESSION_BUSY_FLAG",
-    "SESSION_CMD_QUEUE": "CMD_SESSION_QUEUE",
-    "VT_AIRWING": "AIR_VT_WING",
-    "VT_AIRWINGPOOL": "AIR_VT_WINGPOOL",
-    "VT_BUILDING_LINE": "VT_BUILDING_LINE",
-    "VT_BUILDING_REF": "CMD_VT_BUILDING_REF",
-    "VT_COUNTRY": "VT_COUNTRY",
-    "VT_CURRENT_GAMESTATE": "VT_CURRENT_GAMESTATE",
-    "VT_DECLARE_WAR": "CMD_VT_DECLARE_WAR",
-    "VT_DIPLO_CMD": "CMD_VT_DIPLO_CMD",
-    "VT_EVENT": "EVENT_EVT_VTS",
-    "VT_EVENT_SCOPE": "EVENT_SCOPE_VT",
-    "VT_EVENT_WINDOW": "EVENT_WND_VTS",
-    "VT_FLEET": "NAVAL_FLEET_VTS",
-    "VT_GAMESTATE": "VT_GAMESTATE",
-    "VT_GENERATE_WARGOAL": "CMD_VT_GENERATE_WARGOAL",
-    "VT_MIL_LINE": "VT_MIL_LINE",
-    "VT_NAV_LINE": "VT_NAV_LINE",
-    "VT_PEACE_CONFERENCE": "PEACE_VT_CONFERENCE",
-    "VT_PEACE_TURN": "PEACE_VT_TURN",
-    "VT_STATE": "VT_STATE",
-    "VT_TASKFORCE": "NAVAL_TASKFORCE_VTS",
-    "VT_WARGOAL": "VT_WARGOAL",
-}
-check("ANCHOR_MAP 覆盖 profile 全部 anchors", set(ANCHOR_MAP) == set(anchors),
-      {"missing": sorted(set(anchors) - set(ANCHOR_MAP))})
+PROFILE_JSON = os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json")
+if not os.path.isfile(PROFILE_JSON):
+    print("[SKIP] profile anchors cross-check: profile_1.19.5.0.json 是本地 hoi4_recalc 构建产物（不入库），先运行 recalc scan 生成")
+else:
+    # 3. profile_1.19.5.0.json 全部 56 个 anchors 与 offsets_win 一一对应无冲突
+    prof = json.loads(
+        open(os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json"), encoding="utf-8").read()
+    )
+    anchors = prof["anchors"]
+    ANCHOR_MAP = {
+        "ALLOC_VTABLE": "ALLOC_VTABLE",
+        "CMD_QUEUE_VT_PUSH": "CMD_QUEUE_VT_PUSH",
+        "CO_DEPLOYMENT_STATUS": "CO_DEPLOYMENT_STATUS",
+        "CO_FOCUS_TREE": "CO_FOCUS_TREE",
+        "CO_POLITICAL_STATUS": "CO_POLITICAL_STATUS",
+        "CO_PRODUCTION_STATUS": "CO_PRODUCTION_STATUS",
+        "CO_TECHNOLOGY_STATUS": "CO_TECHNOLOGY_STATUS",
+        "FN_DIPLO_VALIDATE": "CMD_FN_DIPLO_VALIDATE",
+        "FN_GET_COUNTRY": "CMD_FN_GET_COUNTRY",
+        "FN_NOOP_DTOR": "CMD_FN_NOOP_DTOR",
+        "FN_POST": "CMD_FN_POST",
+        "FN_RESOLVE_HANDLE": "CMD_FN_RESOLVE_HANDLE",
+        "FN_SET_GAME_SPEED": "CMD_FN_SET_GAME_SPEED",
+        "GS_COUNTRIES": "GS_COUNTRIES",
+        "GS_GAME_SPEED": "GS_GAME_SPEED",
+        "G_DEFAULT_ALLOC": "G_DEFAULT_ALLOC",
+        "G_GAMESTATE": "G_GAMESTATE",
+        "G_GAME_SPEED_SECONDS": "G_GAME_SPEED_SECONDS",
+        "G_IDLER": "G_IDLER",
+        "IDLER_PAUSED": "SESSION_IDLER_PAUSED",
+        "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
+        "OP_DELETE_SIZED": "CMD_OP_DELETE_SIZED",
+        "OP_NEW": "CMD_OP_NEW",
+        "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
+        "PEACE_CANEXEC_PASS": "PEACE_CANEXEC_PASS",
+        "PEACE_DONE_VT": "PEACE_DONE_VT",
+        "PEACE_ENDTURN_VT": "PEACE_ENDTURN_VT",
+        "PEACE_EXEC_DONE": "PEACE_EXEC_DONE",
+        "PEACE_EXEC_ENDTURN": "PEACE_EXEC_ENDTURN",
+        "PEACE_EXEC_PASS": "PEACE_EXEC_PASS",
+        "PEACE_FN_INSTALL_TURN": "PEACE_FN_INSTALL_TURN",
+        "PEACE_GET_CONF": "PEACE_GET_CONF",
+        "PEACE_PASS_VT": "PEACE_PASS_VT",
+        "SESSION_BUSY_FLAG": "CMD_SESSION_BUSY_FLAG",
+        "SESSION_CMD_QUEUE": "CMD_SESSION_QUEUE",
+        "VT_AIRWING": "AIR_VT_WING",
+        "VT_AIRWINGPOOL": "AIR_VT_WINGPOOL",
+        "VT_BUILDING_LINE": "VT_BUILDING_LINE",
+        "VT_BUILDING_REF": "CMD_VT_BUILDING_REF",
+        "VT_COUNTRY": "VT_COUNTRY",
+        "VT_CURRENT_GAMESTATE": "VT_CURRENT_GAMESTATE",
+        "VT_DECLARE_WAR": "CMD_VT_DECLARE_WAR",
+        "VT_DIPLO_CMD": "CMD_VT_DIPLO_CMD",
+        "VT_EVENT": "EVENT_EVT_VTS",
+        "VT_EVENT_SCOPE": "EVENT_SCOPE_VT",
+        "VT_EVENT_WINDOW": "EVENT_WND_VTS",
+        "VT_FLEET": "NAVAL_FLEET_VTS",
+        "VT_GAMESTATE": "VT_GAMESTATE",
+        "VT_GENERATE_WARGOAL": "CMD_VT_GENERATE_WARGOAL",
+        "VT_MIL_LINE": "VT_MIL_LINE",
+        "VT_NAV_LINE": "VT_NAV_LINE",
+        "VT_PEACE_CONFERENCE": "PEACE_VT_CONFERENCE",
+        "VT_PEACE_TURN": "PEACE_VT_TURN",
+        "VT_STATE": "VT_STATE",
+        "VT_TASKFORCE": "NAVAL_TASKFORCE_VTS",
+        "VT_WARGOAL": "VT_WARGOAL",
+    }
+    check("ANCHOR_MAP 覆盖 profile 全部 anchors", set(ANCHOR_MAP) == set(anchors),
+          {"missing": sorted(set(anchors) - set(ANCHOR_MAP))})
 
-# 单值主虚表常量（保留 int 类型兼容 game.py，对应 profile values[0]）
-PRIMARY_VT_ANCHORS = {"VT_MIL_LINE", "VT_NAV_LINE"}
+    # 单值主虚表常量（保留 int 类型兼容 game.py，对应 profile values[0]）
+    PRIMARY_VT_ANCHORS = {"VT_MIL_LINE", "VT_NAV_LINE"}
 
-mismatches = []
-for ak, ow_name in sorted(ANCHOR_MAP.items()):
-    entry = anchors[ak]
-    want = tuple(entry["values"]) if "values" in entry else entry["value"]
-    got = getattr(OW, ow_name, None)
-    if ak in PRIMARY_VT_ANCHORS and isinstance(want, tuple):
-        if got != want[0]:
-            mismatches.append((ak, ow_name, want[0], got))
-        continue
-    if isinstance(got, list):
-        got = tuple(got)
-    if got != want:
-        mismatches.append((ak, ow_name, want, got))
-check("profile 全部 56 个 anchors 与 offsets_win 数值完全一致", not mismatches, mismatches)
+    mismatches = []
+    for ak, ow_name in sorted(ANCHOR_MAP.items()):
+        entry = anchors[ak]
+        want = tuple(entry["values"]) if "values" in entry else entry["value"]
+        got = getattr(OW, ow_name, None)
+        if ak in PRIMARY_VT_ANCHORS and isinstance(want, tuple):
+            if got != want[0]:
+                mismatches.append((ak, ow_name, want[0], got))
+            continue
+        if isinstance(got, list):
+            got = tuple(got)
+        if got != want:
+            mismatches.append((ak, ow_name, want, got))
+    check("profile 全部 56 个 anchors 与 offsets_win 数值完全一致", not mismatches, mismatches)
 
 # 4. 跨 15 个核心业务模块扫描：无同名异值常量冲突，且无私自顶层十六进制硬编码回潮
 TARGET_MODS = [
@@ -193,7 +197,6 @@ ALLOW_LITERAL_HEX = {
     ("unitorders", "ACT_TOKEN"),
     ("unitorders", "ACT_DIV_HANDLE"),
     ("unitorders", "ACT_PATH"),
-    ("game", "FN_DYNAMIC_VAR"),
 }
 
 mod_vals = {}

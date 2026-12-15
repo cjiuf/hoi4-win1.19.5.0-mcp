@@ -10,9 +10,15 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import threading
 import time
+
+# 确保仓库根目录位于 sys.path 中，使顶层包 engine_abi / game_model / autopilot / mcp_server 全局可导入
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _REPO_ROOT not in sys.path:
+    sys.path.append(_REPO_ROOT)
 
 # 统一命名的运行态文件名常量，避免多模块各自拼接出错
 WINJECT_FROZEN_NAME = "winject_frozen.json"

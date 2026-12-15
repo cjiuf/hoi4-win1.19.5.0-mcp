@@ -17,20 +17,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import os
-import sys
 from typing import Any, Callable, Dict, Optional
 
-_ALLOW_OVERRIDE_ENV = "HOI4_ALLOW_UNVERIFIED_VERSION"
-_OVERRIDE_WARNED = set()
-
-
-class VersionMismatchError(RuntimeError):
-    """运行中 hoi4.exe PE 指纹与已加载 profile 不一致时抛出的安全拦截异常。"""
-
-    def __init__(self, message: str, verify_result: Optional[Dict[str, Any]] = None):
-        super().__init__(message)
-        self.verify_result = dict(verify_result or {})
+from engine_abi.version_gate import (  # noqa: F401
+    _ALLOW_OVERRIDE_ENV,
+    _OVERRIDE_WARNED,
+    VersionMismatchError,
+    _env_override_enabled,
+    _extract_proc,
+    _format_mismatch_message,
+    clear_version_cache,
+    ensure_live_version,
+    is_live_proc,
+)
 
 
 @dataclass
@@ -63,136 +62,6 @@ class CommandResult:
         if self.extra:
             out.update(self.extra)
         return out
-
-
-def _env_override_enabled() -> bool:
-    val = os.environ.get(_ALLOW_OVERRIDE_ENV, "").strip().lower()
-    return val in ("1", "true", "yes", "on")
-
-
-def _extract_proc(game_or_proc: Any) -> Any:
-    if hasattr(game_or_proc, "p") and getattr(game_or_proc, "p", None) is not None:
-        return game_or_proc.p
-    return game_or_proc
-
-
-def is_live_proc(proc: Any) -> bool:
-    """判断对象是否为真实活体进程句柄（区别于离线单测里的轻量 FakeProc）。"""
-    if proc is None:
-        return False
-    if getattr(proc, "_enforce_version_gate", False):
-        return True
-    if getattr(proc, "be", None) is not None:
-        return True
-    try:
-        import mem as _mem
-        if isinstance(proc, _mem.Proc):
-            return True
-    except Exception:
-        pass
-    return False
-
-
-def clear_version_cache(game_or_proc: Any = None) -> None:
-    """清除指定对象上的版本核验缓存（用于重连或单元测试重置）。"""
-    if game_or_proc is None:
-        _OVERRIDE_WARNED.clear()
-        return
-    for target in (game_or_proc, _extract_proc(game_or_proc)):
-        if target is None:
-            continue
-        try:
-            if hasattr(target, "_version_check_cache"):
-                delattr(target, "_version_check_cache")
-        except Exception:
-            pass
-
-
-def _format_mismatch_message(res: Dict[str, Any]) -> str:
-    status = res.get("status", "unknown")
-    live = res.get("live") or {}
-    prof = res.get("profile") or {}
-    parts = [
-        "PE 版本安全门禁拦截写入：verify_live_process 返回 status=%r（要求 'exact'）" % status
-    ]
-    if live:
-        parts.append("live=%s" % live)
-    if prof:
-        parts.append("profile=%s" % prof)
-    if res.get("error"):
-        parts.append("detail=%s" % res["error"])
-    parts.append(
-        "只读工具仍可继续使用；请先运行 hoi4_recalc 为当前 hoi4.exe 生成匹配 profile，"
-        "或仅在明确知情且自担风险时设置环境变量 %s=1 覆盖。" % _ALLOW_OVERRIDE_ENV
-    )
-    return " | ".join(parts)
-
-
-def ensure_live_version(
-    game_or_proc: Any,
-    *,
-    force: bool = False,
-    allow_override: bool = True,
-    only_if_live: bool = False,
-    check_pe: Optional[bool] = None,
-) -> Dict[str, Any]:
-    """校验活体 `hoi4.exe` PE 指纹是否与当前加载 Profile 精确匹配（fail-closed）。
-
-    参数：
-        game_or_proc: `HOI4`/`Game` 实例或 `Proc` 实例。
-        force: 调用方显式要求跳过拦截（仅用于受控诊断路径）。
-        allow_override: 是否允许通过环境变量 `HOI4_ALLOW_UNVERIFIED_VERSION=1` 绕过。
-        only_if_live: 为 True 时仅对真实进程句柄（`mem.Proc` / `be is not None` /
-            `_enforce_version_gate=True`）强制执行，放行离线单测中的纯内存 Fake 对象。
-        check_pe: 是否执行 Windows PE 校验；为 None 时默认 `sys.platform == "win32"`。
-    """
-    if check_pe is None:
-        check_pe = (sys.platform == "win32")
-    if not check_pe:
-        return {"ok": True, "status": "non_win32_skipped"}
-
-    proc = _extract_proc(game_or_proc)
-    if only_if_live and not is_live_proc(proc):
-        return {"ok": True, "status": "offline_mock_skipped"}
-
-    if force:
-        return {"ok": True, "status": "forced", "override": True}
-
-    if allow_override and _env_override_enabled():
-        warn_key = (getattr(proc, "pid", None), getattr(proc, "base", None))
-        if warn_key not in _OVERRIDE_WARNED:
-            _OVERRIDE_WARNED.add(warn_key)
-            try:
-                sys.stderr.write(
-                    "[win_pipeline] WARNING: %s=1 已启用，跳过 PE 精确版本门禁 (pid=%r)\n"
-                    % (_ALLOW_OVERRIDE_ENV, warn_key[0])
-                )
-            except Exception:
-                pass
-        return {"ok": True, "status": "env_override", "override": True}
-
-    if proc is None:
-        res = {"ok": False, "status": "no_proc", "error": "missing proc handle"}
-        raise VersionMismatchError(_format_mismatch_message(res), verify_result=res)
-
-    pid = getattr(proc, "pid", None)
-    base = getattr(proc, "base", None)
-    cache_key = (pid, base) if (isinstance(pid, int) and pid > 0 and isinstance(base, int) and base > 0) else None
-    cache = getattr(proc, "_version_check_cache", None)
-    if cache_key is not None and isinstance(cache, dict) and cache_key in cache:
-        return cache[cache_key]
-
-    import profile as _prof
-    res = _prof.verify_live_process(proc)
-    if res.get("ok") and res.get("status") == "exact":
-        if cache_key is not None:
-            try:
-                proc._version_check_cache = {cache_key: res}
-            except Exception:
-                pass
-        return res
-
-    raise VersionMismatchError(_format_mismatch_message(res), verify_result=res)
 
 
 class WinCommandPipeline:

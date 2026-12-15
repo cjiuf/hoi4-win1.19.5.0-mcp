@@ -1,4 +1,4 @@
-"""The executor for `front_directives.json` -- the tactical tick, in-process.
+r"""The executor for `front_directives.json` -- the tactical tick, in-process.
 
 Why this module exists
 ----------------------

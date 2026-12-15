@@ -6,7 +6,6 @@ generated from the code and the caches instead. After a change, run
 `python3 clausewitz.py tables`.
 """
 import os
-import pickle
 import re
 import sys
 
@@ -60,7 +59,6 @@ def offsets():
                 "Field positions inside game objects. Most were recovered automatically\n"
                 "from the game's own serialize methods, so the field names are the\n"
                 "developers' own rather than guesses.")]
-    import inspect
     mods = ["offsets", "combat", "doctrine", "armyops", "turnloop", "mapdata",
             "legality", "unitorders", "session"]
     for name in mods:
@@ -200,20 +198,37 @@ OTHER
 
 # ---------------------------------------------------------------- MCP tools
 def tools():
-    src = open(os.path.join(ROOT, "mcp", "server.py"), encoding="utf-8").read()
-    rows = re.findall(r'@tool\(\s*"([a-z0-9_]+)"\s*,\s*((?:"[^"]*"\s*)+)', src)
-    out = [head("MCP TOOLS",
-                "The tools the MCP server exposes. Two groups:\n"
-                "  hoi4_*        normal play. Things a player could do\n"
-                "  hoi4_debug_*  console and raw memory. CHEATS, not for normal play")]
-    out.append("%-34s %s\n%s" % ("TOOL", "PURPOSE", "-" * 100))
-    for name, desc in sorted(rows):
-        text = " ".join(re.findall(r'"([^"]*)"', desc)).strip()
-        text = re.sub(r"\s+", " ", text)
+    mcp_dir = os.path.join(ROOT, "mcp")
+    if mcp_dir not in sys.path:
+        sys.path.insert(0, mcp_dir)
+    import server as srv
+
+    debug_set = set(getattr(srv, "DEBUG_TOOL_NAMES", ()))
+    normal_rows, debug_rows = [], []
+    for item in sorted(srv.TOOLS, key=lambda x: x["name"]):
+        name = item["name"]
+        text = re.sub(r"\s+", " ", str(item.get("description") or "")).strip()
         if len(text) > 62:
             text = text[:59] + "..."
+        if name.startswith("hoi4_debug_") or name in debug_set:
+            debug_rows.append((name, text))
+        else:
+            normal_rows.append((name, text))
+
+    out = [head("MCP TOOLS",
+                "Full 模式注册的 MCP 工具列表（另支持 --compact 5 工具模式）：\n"
+                "  常规合规工具 (%d 个)：默认在 Full 模式暴露\n"
+                "  debug 隐藏分组 (%d 个)：默认隐藏且拦截，仅设 HOI4_MCP_ALLOW_DEBUG=1 开放\n"
+                "  (hoi4_debug_eval 另需同时设 HOI4_MCP_ALLOW_EVAL=1)"
+                % (len(normal_rows), len(debug_rows)))]
+    out.append("%-34s %s\n%s" % ("TOOL", "PURPOSE", "-" * 100))
+    for name, text in normal_rows:
         out.append("%-34s %s" % (name, text))
-    out.append("\nTotal: %d tools" % len(rows))
+    out.append("\n[DEBUG GROUP - requires HOI4_MCP_ALLOW_DEBUG=1]\n" + "-" * 100)
+    for name, text in debug_rows:
+        out.append("%-34s %s" % (name, text))
+    out.append("\nTotal: %d tools (%d default + %d debug)"
+               % (len(normal_rows) + len(debug_rows), len(normal_rows), len(debug_rows)))
     return "\n".join(out)
 
 

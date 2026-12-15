@@ -110,7 +110,7 @@ def ruling_ideology(g, tag=None):
             ideo = p.u64(sub + PARTY_IDEO_GROUP)
             if not ideo:
                 return None
-            from game import item_name
+            from domains._shared import item_name
             nm = item_name(p, ideo + IDEO_GROUP_KEY)
             return nm if isinstance(nm, str) and nm else None
         tok = p.i32(sub + PARTY_IDEOLOGY_TOKEN)

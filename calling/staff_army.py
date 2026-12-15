@@ -68,7 +68,8 @@ def subunits():
         if not fn.endswith(".txt"):
             continue
         try:
-            txt = open(os.path.join(d, fn), encoding="utf-8", errors="replace").read()
+            with open(os.path.join(d, fn), encoding="utf-8", errors="replace") as _fh:
+                txt = _fh.read()
         except OSError:
             continue
         # each subunit block: <name> = { ... need = { ... } ... manpower = N ... }

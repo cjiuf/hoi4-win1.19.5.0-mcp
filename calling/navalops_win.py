@@ -298,7 +298,7 @@ def make_set_type(g, tf_handles, mission):
     p.write(buf, b"".join(struct.pack("<Q", h) for h in handles))
     fields = [(0x28, "<Q", buf), (0x30, "<i", len(handles)),
               (0x34, "<i", len(handles)),
-              (0x38, "<Q", p.base + 0x30FD000),   # CPdxNewDeleteAllocator
+              (0x38, "<Q", p.base + _OW.G_DEFAULT_ALLOC),   # CPdxNewDeleteAllocator
               (0x40, "<i", mission), (0x44, "<B", 0), (0x45, "<B", 1)]
     return cmdwin.build_by_vt(g, VT_SET_TYPE, SIZE_SET_TYPE, fields)
 
@@ -333,7 +333,7 @@ def make_remove_regions(g, fleet_handle, region_ids):
         (0x30, "<Q", buf),
         (0x38, "<i", len(ids)),
         (0x3c, "<i", len(ids)),
-        (0x40, "<Q", p.base + 0x30FD000),
+        (0x40, "<Q", p.base + _OW.G_DEFAULT_ALLOC),
     ])
 
 

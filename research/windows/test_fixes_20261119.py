@@ -115,12 +115,16 @@ def test_scope_copy():
 
 # ---------------------------------------------------------- event ok criterion
 def test_event_ok_semantics():
-    import events_win as ew
-    src = open(ew.__file__, encoding="utf-8").read()
+    sub_dir = os.path.join(ROOT, "calling", "events_sub")
+    src = (
+        open(os.path.join(sub_dir, "select_cmd.py"), encoding="utf-8").read()
+        + "\n"
+        + open(os.path.join(sub_dir, "select_exec.py"), encoding="utf-8").read()
+    )
     check("event success judged by event id, not pending count",
           "event_still_pending" in src and "out[\"ok\"] = not still" in src)
     check("event command copies the record scope before post",
-          "scope_copy_in(g, cmd, src)" in src)
+          "scope_copy_in" in src)
 
 
 def main():

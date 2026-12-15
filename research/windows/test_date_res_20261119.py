@@ -90,7 +90,11 @@ def test_date_signature():
 def test_date_selection_order():
     print("\n[date]  Windows path uses the exact scan, midday filter first")
     api, cls = api_class()
-    src_w = inspect.getsource(cls._win_date_addr)
+    src_w = (
+        inspect.getsource(cls._win_date_addr)
+        + inspect.getsource(cls._bind_win_date)
+        + inspect.getsource(cls._rank_fallback_date_hits)
+    )
     # 2026-11-19: _find_date_exact gained a `force` parameter and the midday
     # filter moved into _win_date_addr, so this test now checks the invariant
     # where it actually lives instead of pinning an exact call spelling.
@@ -104,7 +108,7 @@ def test_date_selection_order():
           "midday@%d sort@%d" % (i_mid, i_sort))
 
     # The floor rule: the log can lag, never lead -> smallest candidate at/after it.
-    src_f = inspect.getsource(cls._win_date_addr)
+    src_f = src_w
     check("fallback keeps copies >= log - 1 day", "lrv - 24" in src_f)
     check("fallback sorts ascending (smallest above the floor)", "hits.sort(key=lambda a: self.p.i32(a))" in src_f)
 

@@ -19,17 +19,18 @@ T_STR2, T_I64, T_F64 = 0x0017, 0x0167, 0x0290
 
 
 def dump_tokens(g, path=TOKCACHE, limit=None):
-    """Dump the game's token table to disk once; afterwards the game can be closed."""
-    import fieldmap
+    """从运行中游戏镜像按 0x48 哨兵链无地址依赖提取 Token 词表并落盘为 JSON.GZ。"""
+    import sys
+    root = os.path.dirname(HERE)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from engine_abi.fieldmap_win import extract_tokens_from_image
+    import offsets_win as _ow
+
     p = g.p
-    n = p.i32(p.base + fieldmap.G_TOKEN_COUNT)
-    if limit:
-        n = min(n, limit)
-    tbl = {}
-    for i in range(n):
-        s = fieldmap.token_name(g, i)
-        if s:
-            tbl[i] = s
+    blob = p.read(p.base, int(_ow.PE_SIZE_OF_IMAGE))
+    tok_tbl = extract_tokens_from_image(blob, p.base, heap_read=p.read)
+    tbl = {k: v for k, v in tok_tbl.items() if limit is None or k < limit}
     import safe_cache
     safe_cache.save(path, tbl, fmt="json.gz")
     return len(tbl)

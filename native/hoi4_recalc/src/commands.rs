@@ -838,3 +838,196 @@ pub fn scan_commands(pe: &PeImage, rtti: &RttiMap) -> CommandCatalogue {
         commands: by_class,
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionSpec {
+    pub class: String,
+    pub vt: u32,
+    pub ctor: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub param_ctor: Option<u32>,
+    pub dtor: Option<u32>,
+    pub size: u32,
+    pub size_source: String,
+}
+
+/// 判定函数在首次调用前是否读取了未先写入的入参寄存器（RDX/R8/R9）。
+/// 无入参读取 -> 单参 `default_ctor(this)`；否则为带参构造器。
+fn reads_incoming_arg_regs(pe: &PeImage, fn_rva: u32) -> bool {
+    let (begin, end) = pe.fn_bounds(fn_rva).unwrap_or((fn_rva, fn_rva + 0x80));
+    let len = (end.saturating_sub(begin) as usize).min(0x80);
+    let Some(bytes) = pe.read(begin, len) else {
+        return false;
+    };
+    let mut dec = Decoder::with_ip(64, bytes, begin as u64, DecoderOptions::NONE);
+    let mut insn = Instruction::default();
+    let mut overwritten = [false; 16];
+
+    for _ in 0..24 {
+        if !dec.can_decode() {
+            break;
+        }
+        dec.decode_out(&mut insn);
+        if insn.is_invalid() || matches!(insn.mnemonic(), Mnemonic::Call | Mnemonic::Ret | Mnemonic::Jmp) {
+            break;
+        }
+        let m = insn.mnemonic();
+        // `xor r, r` 视为清零写入而非读取
+        if m == Mnemonic::Xor
+            && insn.op_count() == 2
+            && insn.op0_kind() == OpKind::Register
+            && insn.op1_kind() == OpKind::Register
+            && insn.op0_register() == insn.op1_register()
+        {
+            if let Some(s) = reg_slot(insn.op0_register()) {
+                overwritten[s] = true;
+            }
+            continue;
+        }
+        // 检查源操作数与内存基址/变址是否读取了未覆盖的 RDX(2)/R8(8)/R9(9)
+        for i in 0..insn.op_count() {
+            match insn.op_kind(i) {
+                OpKind::Register => {
+                    if i > 0 || !matches!(m, Mnemonic::Mov | Mnemonic::Lea | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd) {
+                        if let Some(s) = reg_slot(insn.op_register(i)) {
+                            if matches!(s, 2 | 8 | 9) && !overwritten[s] {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                OpKind::Memory => {
+                    for mr in [insn.memory_base(), insn.memory_index()] {
+                        if let Some(s) = reg_slot(mr) {
+                            if matches!(s, 2 | 8 | 9) && !overwritten[s] {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if insn.op_count() >= 1 && insn.op0_kind() == OpKind::Register {
+            if matches!(m, Mnemonic::Mov | Mnemonic::Lea | Mnemonic::Movzx | Mnemonic::Movsx | Mnemonic::Movsxd) {
+                if let Some(s) = reg_slot(insn.op0_register()) {
+                    overwritten[s] = true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 匹配 `C[A-Za-z0-9_]*Action` 类名（覆盖 19+ 项 `CDiplomaticAction` 多态子类）。
+fn is_action_class(name: &str) -> bool {
+    if !name.starts_with('C') || !name.ends_with("Action") || name.len() <= 7 {
+        return false;
+    }
+    name.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// 并行扫描 PE 中全部 `C*Action` 多态动作类，提取 `vt / default_ctor / param_ctor / dtor / size`。
+pub fn scan_actions(pe: &PeImage, rtti: &RttiMap, runtime: &RuntimeHelpers) -> BTreeMap<String, ActionSpec> {
+    let mut act_vts: Vec<(String, u32)> = Vec::new();
+    for (cls, vts) in &rtti.classes {
+        if is_action_class(cls) {
+            if let Some(&vt) = vts.first() {
+                act_vts.push((cls.clone(), vt));
+            }
+        }
+    }
+    if act_vts.is_empty() {
+        return BTreeMap::new();
+    }
+
+    let wanted_vts: HashSet<u32> = act_vts.iter().map(|&(_, vt)| vt).collect();
+    let leas = pe.scan_text_leas(&wanted_vts);
+    let op_new = runtime.op_new;
+    let op_del = runtime.op_delete_sized;
+
+    let prelim: Vec<ActionSpec> = act_vts
+        .par_iter()
+        .map(|(cls, vt)| {
+            let vt = *vt;
+            let dtor = read_vt_slot(pe, vt, 0x00);
+            let size_dtor = dtor
+                .and_then(|d| scan_alloc_call(pe, d, 2, op_del))
+                .map(|(_, sz)| sz);
+
+            let mut cand_fns: Vec<u32> = Vec::new();
+            if let Some(sites) = leas.get(&vt) {
+                for &site in sites {
+                    let st = pe.fn_start(site);
+                    if Some(st) == dtor {
+                        continue;
+                    }
+                    if !cand_fns.contains(&st) {
+                        cand_fns.push(st);
+                    }
+                }
+            }
+
+            // 分别选出单参默认构造器（不读入参寄存器 RDX/R8/R9）与带参构造器
+            let mut best_default: Option<(u32, (u8, std::cmp::Reverse<u32>))> = None;
+            let mut best_param: Option<(u32, (u8, std::cmp::Reverse<u32>))> = None;
+            for &st in cand_fns.iter().take(12) {
+                let Some(lay) = analyze_ctor(pe, st, vt, op_new) else {
+                    continue;
+                };
+                let is_pure: u8 = if lay.calls_op_new { 0 } else { 1 };
+                let has_args = reads_incoming_arg_regs(pe, st);
+                let score = (is_pure, std::cmp::Reverse(st));
+                if !has_args {
+                    if best_default.map(|(_, prev)| score > prev).unwrap_or(true) {
+                        best_default = Some((st, score));
+                    }
+                } else if best_param.map(|(_, prev)| score > prev).unwrap_or(true) {
+                    best_param = Some((st, score));
+                }
+            }
+
+            let ctor = best_default.map(|(st, _)| st).or_else(|| best_param.map(|(st, _)| st));
+            let param_ctor = best_param.map(|(st, _)| st).filter(|&p| Some(p) != ctor);
+
+            ActionSpec {
+                class: cls.clone(),
+                vt,
+                ctor,
+                param_ctor,
+                dtor,
+                size: size_dtor.unwrap_or(0),
+                size_source: if size_dtor.is_some() { "dtor".into() } else { "none".into() },
+            }
+        })
+        .collect();
+
+    let mut out: BTreeMap<String, ActionSpec> = BTreeMap::new();
+    for spec in prelim {
+        out.insert(spec.class.clone(), spec);
+    }
+
+    // 用 ctor/param_ctor 调用点前的 `OP_NEW(size)` 补充或交叉校验对象大小
+    let wanted_ctors: HashSet<u32> = out
+        .values()
+        .flat_map(|a| [a.ctor, a.param_ctor])
+        .flatten()
+        .collect();
+    let ctor_calls = pe.scan_text_calls(&wanted_ctors);
+    for spec in out.values_mut() {
+        let size_factory = [spec.ctor, spec.param_ctor]
+            .into_iter()
+            .flatten()
+            .find_map(|c| ctor_calls.get(&c).and_then(|sites| factory_size_for_ctor(pe, sites, op_new)));
+        if let Some(sf) = size_factory {
+            if spec.size == sf {
+                spec.size_source = "dtor+factory".into();
+            } else {
+                spec.size = sf;
+                spec.size_source = "factory".into();
+            }
+        }
+    }
+    out
+}

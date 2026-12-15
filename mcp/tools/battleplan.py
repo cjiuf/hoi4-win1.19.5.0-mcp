@@ -133,13 +133,6 @@ def _wartime_step(a):
                                a.get("dry_run", False))
 
 
-@tool("hoi4_wartime_status",
-      "Pure read: are we at war, and who is the enemy? Cheap check before a wartime micro loop.",
-      {**TAG_DEFAULT})
-def _wartime_status(a):
-    return game().wartime_status()
-
-
 @tool("hoi4_set_front_directive",
       "CAMPAIGN ORDER (the only thing the LLM should send for land war). Arm a "
       "persistent front directive for one enemy: stance hold | balanced_attack | "
@@ -206,7 +199,7 @@ def _clear_front_directive(a):
 
 @tool("hoi4_move_divisions",
       "ROUTE A: order divisions to MOVE to or ATTACK a province - exactly the player's right "
-      "click on the map. Give division pointers (from hoi4_division_objects), or an "
+      "click on the map. Give division pointers (from hoi4_divisions), or an "
       "orders_group, or neither (the whole country). Pass `spread=true` (optional "
       "`max_per_province`, default 8) to automatically distribute a whole army across nearby "
       "friendly provinces around `province` without tripping the 12-division stacking guard or "

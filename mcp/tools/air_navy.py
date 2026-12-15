@@ -7,7 +7,7 @@ import sys
 
 from .common import TAG, _BOOL, _INT, _STR, game, tool
 import session_state as _SS
-from .common import _ptr
+from .navy_impl import exec_naval_mission, exec_naval_remove_regions
 
 _AIR_DONE_PATH = _SS.state_path(_SS.AIR_ATTACH_NAME)
 
@@ -190,133 +190,7 @@ def _naval_regions(a):
        "dry_run": _BOOL},
       ["fleet_ptr", "tf_ptr", "mission"])
 def _naval_mission(a):
-    import sys
-    g = game()
-
-    # Resolve any names to ids up front: a wrong id is a NULL DEREF in the
-    # engine's CanExecute (crash #5 on 2026-11-16), so this is the only place a
-    # name is allowed to become a number. Shared by the Windows and Linux paths.
-    import navalregions as NR
-    req_regions = []
-    for r in (a.get("regions") or []):
-        try:
-            req_regions.append(int(r))
-        except Exception:
-            return {"ok": False, "error": "bad region id: %r" % (r,)}
-    for nm in (a.get("region_names") or []):
-        rid = NR.lookup(nm)
-        if rid is None:
-            return {"ok": False,
-                    "error": "unknown naval region %r -- call hoi4_naval_regions "
-                             "to list the valid names" % (nm,)}
-        if rid not in req_regions:
-            req_regions.append(rid)
-
-    if sys.platform == "win32":
-        import navalops_win as NW
-        p = g.p
-        dry = bool(a.get("dry_run", False))
-
-        def as_handle(s, kind):
-            """raw pointer / packed handle / numeric id -> packed handle."""
-            s = str(s)
-            if s.startswith("0x") and len(s) > 10:
-                ptr = _ptr(s)
-                off = NW.FLEET_HANDLE_OFF if kind == "fleet" else NW.TF_HANDLE_OFF
-                return p.u64(ptr + off), "raw_ptr"
-            v = int(s, 0) if s.startswith("0x") else int(s)
-            if v > 0xFFFFFFFF:
-                return v, "packed"
-            typ = 0x3D if kind == "fleet" else 0x33
-            return (v << 32) | typ, "id"
-
-        try:
-            tfh, tf_kind = as_handle(a["tf_ptr"], "tf")
-            fh, f_kind = as_handle(a["fleet_ptr"], "fleet")
-        except Exception as e:
-            return {"ok": False, "error": "bad fleet_ptr/tf_ptr: %s" % e}
-
-        # resolve BOTH handles before any CanExecute (crash #4/#5 rule)
-        tf_obj = NW.resolve_handle(g, tfh)
-        f_obj = NW.resolve_handle(g, fh)
-        if not tf_obj or tf_obj < 0x10000 or not f_obj or f_obj < 0x10000:
-            return {"ok": False, "error": "fleet/tf handle does not resolve",
-                    "tf_handle": hex(tfh), "fleet_handle": hex(fh),
-                    "tf_obj": hex(tf_obj or 0), "fleet_obj": hex(f_obj or 0)}
-
-        mission = int(a["mission"])
-        cmd = NW.make_set_type(g, [tfh], mission)
-        can = NW.can_exec(g, cmd, NW.CANEXEC_SET_TYPE)
-        res = {
-            "ok": False, "mode": "pe-player-command",
-            "tf_handle": hex(tfh), "fleet_handle": hex(fh),
-            "tf_input": tf_kind, "fleet_input": f_kind,
-            "mission": mission, "mission_name": NW.MISSION_NAMES.get(mission),
-            "can_execute": can, "dry_run": dry,
-            "set_cmd": hex(cmd),
-        }
-        # Report region validity even in dry-run (crash #5 guard is the whole
-        # point of pre-validating them).
-        reg_preview = []
-        for reg in req_regions:
-            good, why = NW.region_is_valid(g, reg)
-            reg_preview.append({"region": reg, "valid": good,
-                                "detail": hex(why) if good else why})
-        res["region_preview"] = reg_preview
-        if not can:
-            res["error"] = "CNavalMissionSetTypeCommand::CanExecute refused"
-            return res
-        if dry:
-            res["ok"] = True
-            res["note"] = "validated only; no command posted"
-            return res
-
-        # post THIS command (not a freshly built one) so nothing is duplicated
-        r_post = NW.post(g, cmd, seconds=2.5)
-        tf_ptr = tf_obj - 0x10          # resolver returns tf+0x10 on PE
-        try:
-            mission_after = p.i32(tf_ptr + NW.TF_MISSION_TYPE_OFF)
-        except Exception:
-            mission_after = None
-        r_m = {"ok": bool(r_post.get("posted")) and mission_after == mission,
-               "posted": r_post, "mission_after": mission_after,
-               "mission": mission, "cmd": hex(cmd)}
-        res["set_mission"] = r_m
-        r_regs = []
-        for reg in req_regions:
-            ok, why = NW.region_is_valid(g, reg)
-            if not ok:
-                r_regs.append({"ok": False, "region": reg, "error": why,
-                               "note": "refused before CanExecute (crash #5 guard)"})
-                continue
-            c = NW.make_add_region(g, fh, reg)
-            cr = NW.can_exec(g, c, NW.CANEXEC_ADD_REGION)
-            if dry or not cr:
-                r_regs.append({"ok": bool(cr) and dry, "region": reg,
-                               "can_execute": cr, "cmd": hex(c),
-                               "note": "not posted" if dry else "CanExecute refused"})
-                continue
-            _posted = NW.post(g, c, seconds=2.5)
-            r_regs.append({"ok": bool(_posted.get("posted")), "region": reg,
-                           "can_execute": cr, "cmd": hex(c), "posted": _posted})
-        res["regions"] = r_regs
-        # 2026-11-19 (measured): a strategic naval REGION belongs to the FLEET
-        # (`fleet+0x54`), not to the task force.  Asking for the same region on
-        # a second TF of the same fleet is refused by the engine — that is
-        # idempotency, not a failure of the call.  The old code folded it into
-        # `ok:false` while ALSO leaving `refused_regions` empty, so the two
-        # fields contradicted each other and the caller retried a no-op.
-        guarded = [x for x in r_regs if "guard" in (x.get("note") or "")]
-        refused = [x["region"] for x in r_regs
-                   if not x.get("ok") and x not in guarded]
-        res["ok"] = bool(r_m.get("ok"))
-        res["refused_regions"] = [x["region"] for x in guarded] + refused
-        if refused:
-            res["note"] = ("region(s) %s refused — most likely already assigned "
-                           "to this fleet (regions are per FLEET, not per task "
-                           "force); the mission itself is set" % refused)
-        return res
-    return {"ok": False, "error": "Linux navalops path removed; Windows PE only"}
+    return exec_naval_mission(a)
 
 
 @tool("hoi4_naval_remove_regions",
@@ -331,83 +205,9 @@ def _naval_mission(a):
        "clear_mission_when_empty": _BOOL, "dry_run": _BOOL},
       ["fleet_ptr", "regions"])
 def _naval_remove_regions(a):
-    import sys
-    if sys.platform != "win32":
-        return {"ok": False, "error": "only implemented on the PE 1.19.5.0 backend"}
-    import navalops_win as NW
-    g = game()
-    p = g.p
-    if "fleet_ptr" not in a or a["fleet_ptr"] is None:
-        return {"ok": False, "error": "missing required parameter: fleet_ptr"}
-    try:
-        s = str(a["fleet_ptr"])
-        if s.startswith("0x") and len(s) > 10:
-            fh = p.u64(_ptr(s) + NW.FLEET_HANDLE_OFF)
-            kind = "raw_ptr"
-        else:
-            v = int(s, 0) if s.startswith("0x") else int(s)
-            fh = v if v > 0xFFFFFFFF else ((v << 32) | 0x3D)
-            kind = "packed" if v > 0xFFFFFFFF else "id"
-    except Exception as e:
-        return {"ok": False, "error": "invalid fleet_ptr %r: %s" % (a.get("fleet_ptr"), e)}
-    obj = NW.resolve_handle(g, fh)
-    if not obj or obj < 0x10000:
-        return {"ok": False, "error": "fleet handle does not resolve",
-                "handle": hex(fh)}
-    ids = [int(x) for x in (a.get("regions") or [])]
-    checked, refused = [], []
-    for rid in ids:
-        ok, why = NW.region_is_valid(g, rid)
-        (checked if ok else refused).append(
-            rid if ok else {"region": rid, "error": why})
-    # CanExecute requires the region to be PRESENT in fleet+0x48. Report that
-    # explicitly so a 'refused' result is diagnosable without a crash.
-    assigned = []
-    n = p.i32(obj + NW.FLEET_REGION_COUNT_OFF)
-    d = p.u64(obj + NW.FLEET_REGION_DATA_OFF)
-    if d > 0x10000 and n > 0:
-        assigned = [p.u64(d + 8*k) for k in range(n)]
-    cnt, arr, _ = NW.region_table(g)
-    missing = [r for r in checked if p.u64(arr + 8*r) not in assigned]
-    cmd = NW.make_remove_regions(g, fh, checked) if checked else 0
-    can = NW.can_exec(g, cmd, NW.CANEXEC_REMOVE_REGION) if cmd else None
-    res = {
-        "ok": False, "mode": "pe-player-command",
-        "fleet_handle": hex(fh), "fleet_input": kind,
-        "fleet_ptr": hex(obj), "regions_requested": ids,
-        "regions_valid": checked, "refused": refused,
-        "assigned_region_objects": [hex(x) for x in assigned],
-        "not_assigned": missing, "can_execute": can,
-        "cmd": hex(cmd) if cmd else None,
-        "dry_run": bool(a.get("dry_run", False)),
-    }
-    if not can:
-        res["error"] = ("CNavalMissionRemoveRegionCommand::CanExecute refused "
-                        "(every id must already be assigned to this fleet)")
-        return res
-    if a.get("dry_run", False):
-        res["ok"] = True
-        res["note"] = "validated only; no command posted"
-        return res
-    posted = NW.post(g, cmd, seconds=2.5)
-    res["posted"] = posted
-    try:
-        res["regions_after"] = p.i32(obj + NW.FLEET_REGION_COUNT_OFF)
-    except Exception:
-        pass
-    res["ok"] = bool(posted.get("posted"))
-    clear_m = bool(a.get("clear_mission_when_empty", True))
-    if res["ok"] and clear_m and res.get("regions_after") == 0:
-        mc = NW.clear_fleet_missions(g, obj)
-        res["mission_cleared"] = bool(mc.get("ok") and mc.get("cleared", 0) > 0)
-        res["mission_clear_detail"] = mc
-    return res
+    return exec_naval_remove_regions(a)
 
 
-@tool("hoi4_air_ger_attach",
-      "Scan the player's own air wings (ownership via CStrategicAir+0x90) and attach "
-      "them round-robin to land armies. Kept as an alias of hoi4_attach_air_wings.",
-      TAG)
 def _air_ger_attach(a):
     import sys
     g = game()

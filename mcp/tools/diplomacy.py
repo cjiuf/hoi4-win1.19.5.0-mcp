@@ -32,20 +32,6 @@ def _wars(a):
     return game().wars(a.get("tag"))
 
 
-@tool("hoi4_diplomatic_action_classes",
-      "The game's 47 diplomatic action classes (declare war, justify/generate war goal, "
-      "guarantee, call to faction, non-aggression, military access, send volunteers, "
-      "coup...). CDiplomaticActionCommand carries one of them.")
-def _dipacts(a):
-    return game().diplomatic_action_classes()
-
-
-@tool("hoi4_diplomacy_guide",
-      "Guide to the diplomatic action classes and how they work.")
-def _dipinfo(a):
-    return game().diplomatic_action_info()
-
-
 @tool("hoi4_wargoal_types", "War goal types (annex_everything, take_state, ...).")
 def _wargoal_types(a):
     return game().wargoal_types()
@@ -77,7 +63,7 @@ def _justify(a):
       "+0x18 days left, +0x20 days per day. `states_in_activity` is the state "
       "array the engine reads when the timer hits zero (+0x68/+0x74) -- 0 means "
       "the completion message will crash hoi4.exe at +0xB2E62E; fix it with "
-      "hoi4_wargoal_repair.")
+      "hoi4_wargoal_repair (debug group, requires HOI4_MCP_ALLOW_DEBUG=1).")
 def _justifying(a):
     return game().justifying()
 
@@ -141,17 +127,6 @@ def _wargoals(a):
       "Diplomatic action classes that can be sent, plus every action class in the game.")
 def _dip_actions(a):
     return game().diplomatic_actions()
-
-
-@tool("hoi4_send_diplomatic_action",
-      "Send a diplomatic action (guarantee, non-aggression pact, military access, "
-      "embargo...). dry_run=true only checks whether it would be allowed.",
-      {"action_class": {"type": "string", "description": "e.g. CNonAggressionPactAction"},
-       "target": {"type": "string"},
-       "dry_run": {"type": "boolean"}},
-      ["action_class", "target"])
-def _send_dip(a):
-    return game().send_diplomatic_action(a["action_class"], a["target"], a.get("dry_run", False))
 
 
 @tool("hoi4_declare_war",

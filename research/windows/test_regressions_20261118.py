@@ -95,8 +95,8 @@ def test_research_occupancy():
           'got.get("researching") in (None, tech_name)' in src)
     check("_load_tech_db can block until the scan lands",
           "def _load_tech_db(self, wait_s=0.0)" in src)
-    import turnloop
-    tl = open(os.path.join(CALLING, "turnloop.py"), encoding="utf-8").read()
+    import importlib
+    tl = inspect.getsource(importlib.import_module("autopilot.turnloop.snapshot"))
     check("snapshot counts research slots by slot_busy",
           'if not sl.get("slot_busy")' in tl)
     hk = open(os.path.join(CALLING, "housekeep.py"), encoding="utf-8").read()
@@ -218,7 +218,11 @@ def test_event_option_scope():
     check("CanExecute pinned at 0x15D66C0", EW.SEL_CANEXEC == 0x15D66C0)
     check("Execute pinned at 0x15D53E0", EW.SEL_EXECUTE == 0x15D53E0)
 
-    src = open(os.path.join(CALLING, "events_win.py"), "r", encoding="utf-8").read()
+    src = (
+        open(os.path.join(CALLING, "events_sub", "select_cmd.py"), "r", encoding="utf-8").read()
+        + "\n"
+        + open(os.path.join(CALLING, "events_sub", "select_exec.py"), "r", encoding="utf-8").read()
+    )
     body = src.split("def make_select_option", 1)[1].split("\ndef ", 1)[0]
     check("builds through the factory", "p.base + SEL_CTOR" in body)
     check("verifies the returned vtable", "p.base + SEL_VT" in body)

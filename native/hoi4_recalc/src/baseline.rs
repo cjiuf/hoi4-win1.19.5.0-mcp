@@ -1,9 +1,10 @@
 //! 1.19.5.0 权威基线对账与跨版本 Profile Diff 报告生成。
 
 use crate::anchors::AnchorResult;
-use crate::commands::CommandSpec;
+use crate::commands::{ActionSpec, CommandSpec};
 use crate::pe::PeMeta;
 use crate::rtti::RttiStats;
+use crate::serializer::{SerializedField, SerializerSummary};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -16,6 +17,17 @@ pub struct Profile {
     pub anchors: BTreeMap<String, AnchorResult>,
     pub commands_count: usize,
     pub commands: BTreeMap<String, CommandSpec>,
+    /// 全量简明类名 -> vtable RVA 列表（schema v2 自包含 RTTI，无需维护独立 rtti_win.json.gz）
+    #[serde(default)]
+    pub vtables: BTreeMap<String, Vec<u32>>,
+    /// 全部 `C*Action` 多态动作类（覆盖 19+ 项外交动作 vt/ctor/size）
+    #[serde(default)]
+    pub actions: BTreeMap<String, ActionSpec>,
+    /// `CPersistent::WriteMembers` 自动反推序列化字段偏移表
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serializer_summary: Option<SerializerSummary>,
+    #[serde(default)]
+    pub fieldmaps: BTreeMap<String, Vec<SerializedField>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -161,14 +161,9 @@ def test_legality_not_unknown_government():
           res2 is False and len(unk2) == 0, f"res={res2}")
 
 
-def test_ragemicro_halt_and_leaving_safe():
-    import ragemicro
-    src_tick = inspect.getsource(ragemicro.RageMicro.tick)
-    check("ragemicro._tick routes kind=='halt' to unitorders.halt",
-          'if a["kind"] == "halt":' in src_tick and "unitorders.halt(self.g, d)" in src_tick)
-    src_safe = inspect.getsource(ragemicro.RageMicro._leaving_is_safe)
-    check("ragemicro._leaving_is_safe does not double-subtract committed_from",
-          "len(staying) - leaving" not in src_safe and "if len(staying) > 0:" in src_safe)
+def test_ragemicro_removed():
+    check("deprecated Linux-era calling/ragemicro.py has been removed",
+          not os.path.exists(os.path.join(ROOT, "calling", "ragemicro.py")))
 
 
 def test_movemicro_halt_tuple_unpack():
@@ -185,7 +180,8 @@ def test_turnloop_pp_none_and_until_date():
     res = turnloop.wake_reasons(prev, cur, pp_threshold=100)
     check("turnloop.diff handles prev['political_power'] is None",
           any("political power reached 150" in x for x in res), f"res={res}")
-    src_w = inspect.getsource(turnloop.TurnLoop.wait)
+    from autopilot.turnloop import loop as _tl_loop
+    src_w = inspect.getsource(turnloop.TurnLoop.wait) + inspect.getsource(_tl_loop._prepare_wait_window)
     check("turnloop.wait preserves target_hours when start_hours is None",
           "target_hours if deadline_hours is None" in src_w)
 
@@ -206,9 +202,8 @@ def test_hard_constraints_intact():
     if _mcp_dir not in sys.path:
         sys.path.insert(0, _mcp_dir)
     import server as _mcp_srv
-    _rage_src = inspect.getsource(_mcp_srv._rage_micro)
-    check("Hard constraint: RageMicro uses independent Game() in mcp/server.py",
-          "ragemicro.RageMicro(Game(), **kw)" in _rage_src)
+    check("Hard constraint: hoi4_rage_micro has been retired from mcp/server.py",
+          "hoi4_rage_micro" not in _mcp_srv.HANDLERS)
     check("Hard constraint: MAX_PAUSE_HOURS = 300 intact in mcp/server.py",
           _mcp_srv.MAX_PAUSE_HOURS == 300)
 
@@ -220,7 +215,7 @@ def main():
     test_events_win_can_execute_mask()
     test_peacewin_overflow_and_rbtree_guard()
     test_legality_not_unknown_government()
-    test_ragemicro_halt_and_leaving_safe()
+    test_ragemicro_removed()
     test_movemicro_halt_tuple_unpack()
     test_turnloop_pp_none_and_until_date()
     test_offsets_win_no_linux_bleed()

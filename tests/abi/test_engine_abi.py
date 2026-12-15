@@ -1,0 +1,232 @@
+# -*- coding: utf-8 -*-
+"""L0 `engine_abi` 全离线单元测试（RTTI 探测、Serializer、熔断门禁、CommandRunner、Profile v2 对账）。"""
+from __future__ import annotations
+
+import json
+import os
+import struct
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+CALLING = os.path.join(ROOT, "calling")
+if CALLING not in sys.path:
+    sys.path.insert(0, CALLING)
+
+from engine_abi.capabilities import CapabilityRegistry, CapabilityUnavailable
+from engine_abi.command import CommandSpec, dispatch_command
+from engine_abi.fieldmap_win import TokenTable, extract_tokens_from_image, resolve_fieldmap
+from engine_abi.resolver import ABIContext
+from engine_abi.rtti_probe import LivePtrRule, probe_live_object
+from tests.fakes import FakeGame, FakeProcess, make_minimal_profile
+
+
+class _FakeCmdBackend:
+    """供 CommandRunner 离线单测使用的无注入假后端。"""
+
+    def __init__(self, post_ok: bool = True):
+        self.post_ok = post_ok
+        self.freed = []
+        self.fake_vts = []
+        self.posted = []
+
+    def alloc(self, game, size):
+        return game.p.alloc(size)
+
+    def free(self, game, ptr):
+        self.freed.append(ptr)
+
+    def session(self, game):
+        return 0x55550000
+
+    def attach_fake_vtable(self, game, cmd_ptr, vt_rva):
+        self.fake_vts.append((cmd_ptr, vt_rva))
+
+    def post_drained(self, game, cmd_ptr):
+        self.posted.append(cmd_ptr)
+        return {
+            "posted": 1 if self.post_ok else 0,
+            "was_paused": True,
+            "drained": bool(self.post_ok),
+        }
+
+
+class TestEngineABI(unittest.TestCase):
+    def test_profile_v2_resolves_360_plus_symbols_with_zero_mismatch(self):
+        """真实 profile_1.19.5.0.json 与 abi_spec.json 必须零误差解析 350+ 跨版本符号并全绿能力域。"""
+        import offsets_win as OW
+
+        prof_path = os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json")
+        if not os.path.isfile(prof_path):
+            self.skipTest("profile_1.19.5.0.json 为本地 hoi4_recalc 构建产物（不入库），先运行 recalc scan 生成")
+        with open(prof_path, encoding="utf-8") as fh:
+            prof = json.load(fh)
+        toks = TokenTable.load_gz(os.path.join(CALLING, "tokens.json.gz"))
+        ctx = ABIContext(profile=prof, tokens=toks)
+
+        self.assertGreaterEqual(len(ctx.resolved), 350)
+        for k, val in ctx.resolved.items():
+            if not hasattr(OW, k):
+                continue
+            actual = getattr(OW, k)
+            if isinstance(val, tuple) and val and actual == val[0]:
+                continue
+            self.assertEqual(actual, val, f"符号 {k} 在 offsets_win 与 ABIContext 不一致")
+
+        summary = ctx.capabilities.summary()
+        self.assertEqual(summary["tier0_ready"], summary["tier0_total"])
+        self.assertEqual(summary["tier1_ready"], summary["tier1_total"])
+        self.assertEqual(summary["degraded"], [])
+
+    def test_capability_gate_fail_closed_on_missing_tier1_symbols(self):
+        """仅缺扩展子系统符号时，Tier-0 保持可用，缺失的 Tier-1 域必须 Fail-Closed 熔断。"""
+        prof = make_minimal_profile(
+            anchors={
+                "G_GAMESTATE": {"value": 0x1000},
+                "G_IDLER": {"value": 0x2000},
+                "IDLER_PAUSED": {"value": 0x6C1},
+                "FN_POST": {"value": 0x3000},
+                "OP_NEW": {"value": 0x4000},
+            },
+            commands={"CSetGameSpeedCommand": {"vt": 0x5000, "size": 0x30}},
+        )
+        reg = CapabilityRegistry()
+        reg.evaluate(prof)
+        self.assertTrue(reg.is_available("session"))
+        self.assertFalse(reg.is_available("intelligence"))
+        with self.assertRaises(CapabilityUnavailable) as cm:
+            reg.require("intelligence")
+        self.assertIn("rtti:CIntelligenceAgency", cm.exception.missing)
+
+    def test_live_rtti_probe_ptr_array_and_inline(self):
+        """活体 RTTI 探测器必须同时准确识别 ptr、CPdxArray<T*> 与 inline 内嵌子对象。"""
+        proc = FakeProcess(base=0x140000000)
+        vtables = {
+            "CCountryManpower": [0x210000],
+            "CIntelligenceAgency": [0x220000],
+            "CState": [0x230000],
+        }
+        country = proc.alloc(0x1000)
+        agency = proc.alloc(0x100)
+        state0 = proc.alloc(0x80)
+        proc.put_u64(country + 0x328, proc.base + 0x210000)  # inline
+        proc.put_u64(agency + 0x00, proc.base + 0x220000)
+        proc.put_u64(country + 0xFC0, agency)  # ptr
+        proc.put_u64(state0 + 0x00, proc.base + 0x230000)
+        proc.put_ptr_array(country + 0x460, [state0])  # array
+
+        rules = [
+            LivePtrRule("CO_MANPOWER_SUB", "CCountry", "CCountryManpower", "inline", 0x1000),
+            LivePtrRule("CO_INTELLIGENCE_AGENCY", "CCountry", "CIntelligenceAgency", "ptr", 0x1000),
+            LivePtrRule("CO_STATES", "CCountry", "CState", "array", 0x1000),
+        ]
+        found = probe_live_object(proc, country, rules, vtables)
+        self.assertEqual(found["CO_MANPOWER_SUB"], 0x328)
+        self.assertEqual(found["CO_INTELLIGENCE_AGENCY"], 0xFC0)
+        self.assertEqual(found["CO_STATES"], 0x460)
+
+    def test_token_chain_scanner_and_fieldmap_resolve(self):
+        """无硬编码地址的 0x48 哨兵链扫描器与 Serializer fieldmap 解码验证。"""
+        ib = 0x140000000
+        sentinel = ib + 0x800
+        n_nodes = 60
+        buf = bytearray(0x2000 + n_nodes * 0x48)
+        for i in range(n_nodes):
+            off = 0x1000 + i * 0x48
+            name = f"field_{i}".encode("ascii")
+            struct.pack_into("<Q", buf, off + 0x00, sentinel)
+            struct.pack_into("<Q", buf, off + 0x08, 100 + i)
+            struct.pack_into("<Q", buf, off + 0x10, ib + off + 0x30)
+            struct.pack_into("<I", buf, off + 0x1C, len(name) + 1)
+            buf[off + 0x30 : off + 0x30 + len(name) + 1] = name + b"\x00"
+
+        toks = extract_tokens_from_image(bytes(buf), ib)
+        self.assertEqual(toks.name_of(100), "field_0")
+        self.assertEqual(toks.id_of("field_59"), 159)
+
+        prof = make_minimal_profile(
+            fieldmaps={"CTestObj": [{"offset": 0xC0, "token_id": 100, "kind": "u8"}]}
+        )
+        fm = resolve_fieldmap(prof, toks, "CTestObj")
+        self.assertEqual(fm["field_0"]["offset"], 0xC0)
+
+    def test_command_runner_dry_run_reject_and_post(self):
+        """CommandRunner 必须完整覆盖 dry_run 零注入、CanExecute 拒绝释放、正常发令回读。"""
+        spec = CommandSpec(cls="CTestCommand", vt=0x2A00000, size=0x40, can_execute=0x1100000)
+
+        # 1) dry_run: 零内存分配、零调用
+        g_dry = FakeGame()
+        r_dry = dispatch_command(g_dry, spec, field_writes=[(0x28, "<i", 7)], dry_run=True)
+        self.assertTrue(r_dry["ok"] and r_dry["dry_run"])
+        self.assertEqual(g_dry.calls, [])
+
+        # 2) CanExecute 拒绝：必须传 NULL (0) 作为第二参数、释放内存且绝不投递
+        seen_canexec_args = []
+
+        def _reject_call(addr, args, **kw):
+            seen_canexec_args.append(tuple(args))
+            return 0
+
+        g_rej = FakeGame(call_handler=_reject_call)
+        be_rej = _FakeCmdBackend()
+        r_rej = dispatch_command(g_rej, spec, field_writes=[(0x28, "<i", 7)], backend=be_rej)
+        self.assertFalse(r_rej["ok"])
+        self.assertEqual(r_rej["rejected"], "can_execute_false")
+        self.assertEqual(len(seen_canexec_args), 1)
+        self.assertEqual(seen_canexec_args[0][1], 0, "CanExecute 第二参数必须传 NULL(0)，严禁传入 CSession*")
+        self.assertEqual(len(be_rej.freed), 1)
+        self.assertEqual(be_rej.posted, [])
+
+        # 3) 正常发令：写字段、挂 fake_vtable、post_drained(真实 posted 协议) 并执行 verify
+        g_ok = FakeGame(call_handler=lambda addr, args, **kw: 1)
+        be_ok = _FakeCmdBackend(post_ok=True)
+        r_ok = dispatch_command(
+            g_ok,
+            spec,
+            field_writes=[(0x28, "<i", 42)],
+            backend=be_ok,
+            verify=lambda: {"confirmed": True},
+        )
+        self.assertTrue(r_ok["ok"])
+        self.assertEqual(r_ok["verified"], {"confirmed": True})
+        self.assertEqual(len(be_ok.fake_vts), 1)
+        self.assertEqual(g_ok.p.i32(be_ok.posted[0] + 0x28), 42)
+
+    def test_offsets_proxy_sync_and_no_annotations_leak(self):
+        """offsets 必须动态透传 offsets_win 更新且严禁泄露 __future__.annotations。"""
+        import offsets as O
+        import offsets_win as OW
+
+        self.assertFalse(hasattr(O, "annotations"))
+        self.assertFalse(hasattr(OW, "annotations"))
+        self.assertNotIn("annotations", O.__all__)
+
+        orig = OW.G_GAMESTATE
+        try:
+            OW.G_GAMESTATE = orig + 0x10
+            self.assertEqual(O.G_GAMESTATE, orig + 0x10)
+        finally:
+            OW.G_GAMESTATE = orig
+        self.assertEqual(O.G_GAMESTATE, orig)
+
+    def test_fieldmap_i64_vs_fixed_decoding(self):
+        """fieldmap.read_fields 仅对显式 fixed 或已知定点字段除 1e5，普通 i64 返回原整数。"""
+        import fieldmap as fm
+
+        g = FakeGame()
+        obj = g.p.alloc(0x40)
+        g.p.put_i64(obj + 0x08, 123456)
+        g.p.put_i64(obj + 0x10, 250000)
+        res = fm.read_fields(
+            g,
+            obj,
+            {0x08: ("division_template_id", "i64"), 0x10: ("organisation", "i64")},
+        )
+        self.assertEqual(res["division_template_id"], 123456)
+        self.assertEqual(res["organisation"], 2.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

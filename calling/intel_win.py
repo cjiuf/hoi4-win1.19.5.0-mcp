@@ -335,19 +335,7 @@ def agency_status(g: Any, tag: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
-def _find_game_dir() -> Optional[str]:
-    """定位 HOI4 安装目录（统一复用 config.game_dir，兜底 HOI4_PATH）。"""
-    try:
-        import config
-        gd = config.game_dir(required=False)
-        if gd and os.path.isdir(gd):
-            return gd
-    except Exception:
-        pass
-    env_gd = os.environ.get("HOI4_PATH")
-    if env_gd and os.path.isdir(env_gd):
-        return env_gd
-    return None
+from pdx_parser import find_game_dir as _find_game_dir
 
 
 def agency_upgrade_catalog(g: Any = None, tag: Optional[str] = None) -> Dict[str, Any]:

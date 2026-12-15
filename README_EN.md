@@ -20,13 +20,13 @@
 
 <p align="center">
   <b>Native memory observation & legitimate command-queue automation for Windows x64 <code>Hearts of Iron IV 1.19.5.0</code></b><br>
-  <sub>Zero-pause Win32 read-only inspection · Native <code>CCommandQueue</code> player commands · Dual-mode MCP (Full 179 play tools / Compact 5 tools)</sub>
+  <sub>Zero-pause Win32 read-only inspection · Native <code>CCommandQueue</code> player commands · Dual-mode MCP (Full 160 play tools + 15 hidden debug / Compact 5 tools)</sub>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/HOI4-1.19.5.0%20(Operation%20Postern)-2b3440?style=for-the-badge">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20PE-3d6b4a?style=for-the-badge">
-  <img src="https://img.shields.io/badge/MCP-Full%20179%20%7C%20Compact%205-c8a04a?style=for-the-badge">
+  <img src="https://img.shields.io/badge/MCP-Full%20160%20%7C%20Compact%205-c8a04a?style=for-the-badge">
   <img src="https://img.shields.io/badge/Acceleration-Rust%20PyO3%20%2B%20Rayon-a85520?style=for-the-badge">
   <img src="https://img.shields.io/badge/License-MIT-3d6b4a?style=for-the-badge">
 </p>
@@ -40,7 +40,7 @@
 Using **zero-pause Win32 `ReadProcessMemory` inspection** and the game's own **`CCommandQueue` player command channel**, it lets LLMs read live war state and issue legitimate player actions:
 
 - **Not a cheat tool**: Every action constructs a genuine engine `CCommand` subclass and passes through the game's own `CanExecute` validation — no console commands, no raw memory value edits, and no mouse/keyboard UI click injection.
-- **Dual-mode stdio MCP server**: Supports both **Full mode (179 granular play tools; `hoi4_debug_*` disabled by default)** and **Compact 5-tool mode (schema < 1k tokens, 72 Plan DSL actions & 28 read-only inspect topics)** with zero third-party MCP SDK dependencies.
+- **Dual-mode stdio MCP server**: Supports both **Full mode (160 granular play tools; 15 debug/self-test tools live in a hidden `debug` group, off by default)** and **Compact 5-tool mode (schema < 1k tokens, 72 Plan DSL actions & 28 read-only inspect topics)** with zero third-party MCP SDK dependencies.
 - **Optional Rust native acceleration**: Includes `native/hoi4_fastmem` (PyO3 + Rayon multi-threaded Win32 memory scanner & batch reader) with seamless fallback to pure Python/numpy when absent.
 
 ---
@@ -55,7 +55,7 @@ Using **zero-pause Win32 `ReadProcessMemory` inspection** and the game's own **`
 
 ### What upstream left unimplemented, now done
 
-All three unchecked items on the upstream Roadmap are complete: the **Windows port** (PE backend plus offset tables re-measured against `hoi4.exe`), **Air and navy micro** (upstream notes the commands were extracted but never fired in anger), and **Peace conference automation** (programmatic demand submission and conference close). The four command areas upstream flags as "parameter layouts extracted but never tested in-game" — division templates, air missions, navy and intelligence — are likewise implemented and live-verified here. On top of that come theatre topology, the variant designer, the amphibious state machines, MOD parsing and the Compact mode, none of which exist upstream. The tool count went from 107 to **179** (what `tools/list` actually exposes).
+All three unchecked items on the upstream Roadmap are complete: the **Windows port** (PE backend plus offset tables re-measured against `hoi4.exe`), **Air and navy micro** (upstream notes the commands were extracted but never fired in anger), and **Peace conference automation** (programmatic demand submission and conference close). The four command areas upstream flags as "parameter layouts extracted but never tested in-game" — division templates, air missions, navy and intelligence — are likewise implemented and live-verified here. On top of that come theatre topology, the variant designer, the amphibious state machines, MOD parsing and the Compact mode, none of which exist upstream. The tool count went from 107 to **175** (160 exposed by default `tools/list`, plus 15 debug/self-test tools in the hidden `debug` group).
 
 ### Remaining Edge Items
 - **High-level wrapper for sea transport reinforcement** (`CTransportUnitCommand` RVAs are verified in `offsets_win.py`; post-landing reinforcement currently relies on front-line automatic sea transit)
@@ -73,20 +73,20 @@ All three unchecked items on the upstream Roadmap are complete: the **Windows po
                                   │ JSON-RPC 2.0 over stdio
 ┌─────────────────────────────────▼────────────────────────────────────┐
 │  clausewitz.py / mcp/server.py                                       │
-│    • Full mode:    179 granular play hoi4_* tools                    │
-│    • Compact mode: 5 tools + turnengine (72 actions / 28 topics)     │
+│    • Full mode:    160 play tools (+15 hidden debug, mcp/tools/)     │
+│    • Compact mode: 5 tools + mcp_server/compact (72 act / 28 topics) │
 └──────────────────┬───────────────────────────────┬───────────────────┘
                    │ Pure read-only inspection     │ Native command queue
 ┌──────────────────▼────────────────┐ ┌────────────▼───────────────────┐
-│  calling/ (Core Call Layer)       │ │  calling/cmdwin.py & winject   │
+│  calling/ (Core Call Layer)       │ │  cmdwin(+cmdwin_sub) & winject │
 │    • mem.py / fastmem.py (Rust)   │ │    • Dual-page W^X + PE gate   │
-│    • game.py / offsets_win.py     │ │    • Native ctor + CanExecute  │
+│    • game.py + domains/ mixins    │ │    • Native ctor + CanExecute  │
 │    • front_topology / doctrine    │ │    • fake_vtable CRT guard     │
 │    • designmeta / variant_win     │ │    • post_drained verification │
 │    • armyops_win / airops_win     │ │                                │
 │    • intel_win / projects_win     │ │                                │
 │    • paradrop_sm / divreserve     │ │                                │
-│    • macros / autopilot / reddots │ │                                │
+│    • macros / micro / frontd      │ │                                │
 └──────────────────┬────────────────┘ └────────────┬───────────────────┘
                    │ ReadProcessMemory              │ CCommandQueue::Post
 ┌──────────────────▼───────────────────────────────▼───────────────────┐
@@ -131,7 +131,7 @@ python clausewitz.py status
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve --compact
   ```
-- **Full 179-tool mode** (all `hoi4_debug_*` cheat/debug tools are disabled and hidden by default; set `HOI4_MCP_ALLOW_DEBUG=1` for local RE debugging, and `hoi4_debug_eval` additionally requires `HOI4_MCP_ALLOW_EVAL=1`):
+- **Full 160-tool mode** (all `hoi4_debug_*` cheat/debug tools plus 10 self-test/RE tools (`debug` group) are disabled and hidden by default; set `HOI4_MCP_ALLOW_DEBUG=1` for local RE debugging, and `hoi4_debug_eval` additionally requires `HOI4_MCP_ALLOW_EVAL=1`):
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve
   ```
@@ -159,12 +159,19 @@ Precompiled `calling/hoi4_fastmem.pyd` is bundled in GitHub Releases; without it
 | Path | Description |
 |---|---|
 | `clausewitz.py` | Unified CLI entry point: `serve` (`--compact`), `doctor`, `status`, `brief`, `tools`, `tables`, `shell` |
-| `calling/` | Core Win32 memory layer, game object model, PE `1.19.5.0` offsets (`offsets_win.py`), command tables & guardrails |
-| `mcp/` | Zero-dependency stdio MCP server (`server.py`) and Windows client config templates |
-| `native/` | `hoi4_fastmem` (Rust Win32 parallel scanner) and `hoi4_recalc` (PE offset verifier) |
+| `engine_abi/` | L0 declarative ABI: `spec/abi_spec.json`, `defaults_1.19.5.0.json`, per-domain fail-closed capability gates & `CommandRunner` (`ABIContext`/`fieldmap_win`/version gate and `BASE_INIT` are used in production; `CommandRunner` and capability gates are not yet wired in) |
+| `game_model/` | L1 unified `@operation` registry (foundation layer: unit-tested only; production tools still use `mcp/tools/` + built-in `mcp_server/compact` tables) |
+| `calling/` | Core Win32 memory layer & game object model (`game.py` + `domains/` mixins; large modules split into `*_sub/` packages behind thin facades), command tables |
+| `autopilot/` | L2 autopilot: `reddots/` gates, `turnloop/`, `orders/` Standing Orders |
+| `mcp_server/compact/` | L3 Compact 5-tool mode (data-driven Plan DSL actions & inspect topics) |
+| `mcp/` | Zero-dependency stdio MCP server (`server.py` protocol core) + per-domain `tools/` package and client config templates |
+| `native/` | `hoi4_fastmem` (Rust Win32 parallel scanner) and `hoi4_recalc` v2 (cross-version PE recalculation: `scan` / `diff --old --new` / `assets`) |
 | `research/` | PE `1.19.5.0` disassembly notes (`WINDOWS_1.19.5.md`), offline RE helpers & regression tests (`research/windows/test_*.py`) |
 | `docs/` | Strategy prompt reference (`STRATEGY_PROMPT.md`) and fixed-point / dynamic variable notes |
 | `tools/` | Standalone release bundle builder (`build_bundle.py`) |
+
+> **Note**: in `engine_abi/` (L0), `ABIContext`/`fieldmap_win`/the version gate are already used in production; what is not yet wired in is `CommandRunner`/`dispatch_command`, `rtti_probe` and the capability gates, plus the `game_model/` (L1) `@operation` registry (no production callers yet; tool routing remains in `mcp/tools/` and `mcp_server/compact`).
+> `research/windows/profile_1.19.5.0.json` is a local build artifact produced by `hoi4_recalc scan` (~1.2 MB, changes on every recalculation) and is no longer tracked in git (listed in `.gitignore`). After a fresh clone, generate it with `hoi4_recalc scan --exe <hoi4.exe> --out research/windows/profile_1.19.5.0.json`; when absent, the code falls back to the static baseline in `engine_abi/spec/defaults_1.19.5.0.json`.
 
 ---
 
@@ -175,6 +182,8 @@ Run the full offline test suite and single-source offset check on Windows withou
 ```powershell
 python tests/run_hermetic.py --with-legacy -q
 python research/windows/test_offsets_single_source.py
+python tests/test_architecture_guard.py      # ratchet: <=500 lines/file, <=100 lines/function, 0 cycles, 0 raw RVAs
+python tests/test_mcp_schema_contract.py     # Full/Compact tool contract
 ```
 
 ---

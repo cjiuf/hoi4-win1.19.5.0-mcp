@@ -67,7 +67,7 @@ class FocusMixin:
         "GER_extra_tech_slot":            1800,
     }
 
-    VCAN_FOCUS_WIN = 0x11F2940
+    VCAN_FOCUS_WIN = O.CMD_CANEXEC_SET_NATIONAL_FOCUS
 
     def focus_tree(self, tag=None):
         c = self._c(tag)

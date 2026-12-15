@@ -1,0 +1,266 @@
+{
+  "construction_state": {
+    "infra_then_slots": {
+      "description": "硬前提 slots_free >= min_slots，优先高基础设施（HOI4 每级基建 +20% 建造速度），次按空槽降序。",
+      "formula": "filter(slots_free >= min_slots, !excluded) -> sort(-infra, -slots_free, state_id)",
+      "params": {
+        "min_slots": {
+          "type": "int",
+          "min": 1,
+          "max": 25,
+          "default": 1
+        },
+        "exclude_states": {
+          "type": "list_int",
+          "default": []
+        },
+        "core_only": {
+          "type": "bool",
+          "default": false
+        }
+      }
+    },
+    "max_free_slots": {
+      "description": "硬前提 slots_free >= min_slots，优先空槽最多的州，次按基建降序。",
+      "formula": "filter(slots_free >= min_slots, !excluded) -> sort(-slots_free, -infra, state_id)",
+      "params": {
+        "min_slots": {
+          "type": "int",
+          "min": 1,
+          "max": 25,
+          "default": 1
+        },
+        "exclude_states": {
+          "type": "list_int",
+          "default": []
+        },
+        "core_only": {
+          "type": "bool",
+          "default": false
+        }
+      }
+    },
+    "explicit": {
+      "description": "严格按调用方给定的州 ID 顺序选址（自动跳过满槽州）。",
+      "formula": "for sid in states: pick if slots_free >= min_slots",
+      "params": {
+        "states": {
+          "type": "list_int",
+          "required": true
+        },
+        "min_slots": {
+          "type": "int",
+          "min": 1,
+          "max": 25,
+          "default": 1
+        }
+      }
+    }
+  },
+  "research_fallback": {
+    "none": {
+      "description": "科研队列耗尽时不自动选填，保持空槽并唤醒模型决策。",
+      "formula": "if queue exhausted -> wake",
+      "params": {}
+    },
+    "on_time_score": {
+      "description": "在 ahead_years <= max_ahead_years 且不在 never / XOR 冲突的可研科技中，按引擎综合评分择优。",
+      "formula": "filter(ahead_years <= max_ahead_years, !never, !xor_conflict) -> argmax(score, -start_year)",
+      "params": {
+        "prefer_categories": {
+          "type": "list_str",
+          "default": []
+        }
+      }
+    },
+    "industry_first": {
+      "description": "严格不超前（<= max_ahead_years），按 工业 > 电子 > 步兵 > 火炮 > 支援 > 装甲 > 空军 顺序补齐空槽。",
+      "formula": "filter(ahead_years <= max_ahead_years, !never, !xor_conflict) -> sort(cat_rank, ahead_years, -score)",
+      "params": {}
+    }
+  },
+  "production_alloc": {
+    "ratio_hysteresis": {
+      "description": "按给定大类比例（inf/art/armor/air）与滞回阈值分配空闲军工，保护 min_factories 底线；空闲军工为 0 时支持按冷却期从严重超储产线（如步枪 >=2.5x 安全线）受控抽厂补紧缺线。",
+      "formula": "shortfall(line) = total_mil * ratio[group] * line_share - cur_factories; assign idle; if idle==0 and rebalance_surplus and cooldown passed: reclaim from surplus(>=threshold, >min_factories) -> feed shortfall lines",
+      "params": {
+        "ratios": {
+          "type": "ratio_map",
+          "default": {
+            "inf": 0.34,
+            "art": 0.21,
+            "armor": 0.2,
+            "air": 0.25
+          }
+        },
+        "hysteresis_factories": {
+          "type": "int",
+          "min": 0,
+          "max": 10,
+          "default": 1
+        },
+        "min_factories": {
+          "type": "int_map",
+          "default": {}
+        },
+        "allocate_dockyards": {
+          "type": "bool",
+          "default": true
+        },
+        "rebalance_surplus": {
+          "type": "bool",
+          "default": true
+        },
+        "surplus_ratio_threshold": {
+          "type": "float",
+          "min": 1.5,
+          "max": 10.0,
+          "default": 2.5
+        },
+        "rebalance_cooldown_days": {
+          "type": "int",
+          "min": 14,
+          "max": 365,
+          "default": 60
+        }
+      }
+    },
+    "keep_current": {
+      "description": "不改变现有配比，仅保留当前分配（可选仅分船坞或按换代策略换装）。",
+      "formula": "no-op on military ratios; optional dockyard fill",
+      "params": {
+        "allocate_dockyards": {
+          "type": "bool",
+          "default": true
+        }
+      }
+    }
+  },
+  "production_upgrade": {
+    "payback": {
+      "description": "仅对同 archetype 且回本天数 <= max_payback_days 的过时产线换代，库存低于安全天数时跳过换装保护前线补给。",
+      "formula": "upgrade iff obsolete and payback_days <= max_payback_days and stock_days >= min_stockpile_days",
+      "params": {
+        "max_payback_days": {
+          "type": "float",
+          "min": 1.0,
+          "max": 180.0,
+          "default": 45.0
+        },
+        "min_stockpile_days": {
+          "type": "float",
+          "min": 0.0,
+          "max": 365.0,
+          "default": 30.0
+        }
+      }
+    },
+    "never": {
+      "description": "绝不自动切换产线装备型号，仅记录过时产线交由模型处理。",
+      "formula": "no-op",
+      "params": {}
+    }
+  },
+  "pp_agenda": {
+    "strict_agenda": {
+      "description": "严格按 agenda 声明顺序逐项购买，每项购买前强制校验 pp - cost >= reserve_pp；前一项未完成绝不越过。",
+      "formula": "pick first pending item; execute iff when_ok and pp - cost >= reserve_pp",
+      "params": {}
+    },
+    "greedy_agenda": {
+      "description": "遍历 agenda 跳过暂不满足 when 或前置条件的项，购买首个可负担且满足 reserve_pp 的项。",
+      "formula": "pick first pending item with when_ok and available and pp - cost >= reserve_pp",
+      "params": {}
+    }
+  },
+  "division_assign": {
+    "merge_existing_then_new": {
+      "description": "自动跳过伞兵，按 role_rules 匹配模板关键字，优先并入未满编（< max_per_army）既有集团军，满编则建新军。",
+      "formula": "filter(!paradrop) -> match role_rules -> merge army(divisions < max_per_army) else create_army",
+      "params": {
+        "max_per_army": {
+          "type": "int",
+          "min": 1,
+          "max": 24,
+          "default": 24
+        },
+        "role_rules": {
+          "type": "list_dict",
+          "default": []
+        }
+      }
+    },
+    "single_pool": {
+      "description": "自动跳过伞兵，所有新下地陆军师统一并入未满编既有集团军，满编则建新军。",
+      "formula": "filter(!paradrop) -> merge first non-paradrop army(divisions < max_per_army) else create_army",
+      "params": {
+        "max_per_army": {
+          "type": "int",
+          "min": 1,
+          "max": 24,
+          "default": 24
+        }
+      }
+    }
+  },
+  "general_assign": {
+    "trait_then_skill": {
+      "description": "按 prefer_traits 命中数降序、次按加权四维技能降序筛选空闲军长（支持 min_skill 门槛与按角色指定特质）。",
+      "formula": "filter(available, rank==corps_commander, skill>=min_skill) -> argmax(trait_hits, weighted_skill)",
+      "params": {
+        "prefer_traits": {
+          "type": "list_str",
+          "default": []
+        },
+        "role_prefer_traits": {
+          "type": "str_list_map",
+          "default": {}
+        },
+        "min_skill": {
+          "type": "int",
+          "min": 0,
+          "max": 10,
+          "default": 0
+        },
+        "weights": {
+          "type": "float_map",
+          "default": {
+            "attack": 1.0,
+            "defense": 1.0,
+            "planning": 0.8,
+            "logistics": 0.8
+          }
+        }
+      }
+    },
+    "highest_total_skill": {
+      "description": "按攻防计划后勤四维总和降序指派空闲军长。",
+      "formula": "filter(available, rank==corps_commander, skill>=min_skill) -> argmax(attack+defense+planning+logistics)",
+      "params": {
+        "min_skill": {
+          "type": "int",
+          "min": 0,
+          "max": 10,
+          "default": 0
+        }
+      }
+    },
+    "none": {
+      "description": "不自动分配将领，留给模型手选。",
+      "formula": "no-op",
+      "params": {}
+    }
+  },
+  "event_handling": {
+    "auto_trivial": {
+      "description": "仅自动放行「单一适用选项」或「全适用选项无实质效果差异的纯新闻事件」（绝不触碰 unresolved_scope）；有真实分歧事件立即熔断停表。",
+      "formula": "auto iff !unresolved_scope and (single_applicable_option or equivalent_news_options); else KERNEL_FLOOR(decisive_event)",
+      "params": {}
+    },
+    "wake_all": {
+      "description": "任何待决事件均不自动处理，立即触发内核熔断唤醒模型。",
+      "formula": "always KERNEL_FLOOR(decisive_event)",
+      "params": {}
+    }
+  }
+}

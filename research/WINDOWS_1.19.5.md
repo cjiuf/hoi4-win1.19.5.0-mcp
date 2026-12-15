@@ -299,19 +299,21 @@ call3 -> process died
 
 ```powershell
 python research\windows\rtti_win.py      # 0.5 s  -> research/windows/rtti_win.pkl   (19 706 types / 16 567 vtables)
-python research\windows\win_gs.py        # gamestate chain + 440-country table
-python research\windows\wmap.py          # CCountry structural map (pointer fields + arrays)
-python research\windows\wstate2.py       # alloc-tagged CPdxArray enumeration (states!)
-python research\windows\wstate3.py       # CState owner/controller + percentage fields
-python research\windows\wtag.py          # country-tag std::string table
-python research\windows\wconsole.py      # find the CConsoleCmd array in .data
-python research\windows\wconsole3.py     # decode all 370 console commands
-python research\windows\wdiff.py         # differential field scan (finds ticking values)
+# 以下探针脚本已在 refactor/v2-architecture 重构中移除；其结论已固化进
+# calling/offsets_win.py、engine_abi/spec/defaults_1.19.5.0.json 与 research/WINDOWS_1.19.5.md：
+#   win_gs.py        （gamestate chain + 440-country table，已移除）
+#   wmap.py          （CCountry structural map，已移除）
+#   wstate2.py       （alloc-tagged CPdxArray enumeration，已移除）
+#   wstate3.py       （CState owner/controller + percentage fields，已移除）
+#   wtag.py          （country-tag std::string table，已移除）
+#   wconsole.py      （find the CConsoleCmd array in .data，已移除）
+#   wconsole3.py     （decode all 370 console commands，已移除）
+#   wdiff.py         （differential field scan，已移除）
 ```
 
 ## 9. Console manager - static map (basis for the Execute route)
 
-`research/windows/wxref.py` scans `.text` for RIP-relative `lea`/`mov` whose displacement lands on
+`research/windows/wxref.py`（已移除；现用 `python research/windows/pedis.py xref <RVA>`）scans `.text` for RIP-relative `lea`/`mov` whose displacement lands on
 the console manager global `0x33DD968`. **13 references**, all in `.text`:
 
 ```
@@ -502,7 +504,7 @@ stub at 0x00 (below the stack), result/flag at 0x60/0x70, a 32 KiB stack at
 ### Verified
 
 ```
-$ python wstress.py 60 0.02
+$ python wstress.py 60 0.02        # wstress.py 已移除；以下为当时的实测输出
 scratch 0x2d9f7a50000  payload 0x9200
 after 60 calls: bad=0  dirty=False  calls=61
 detached cleanly
@@ -3658,7 +3660,7 @@ for (每个 participant in [conf+0xF8, +0x104 个]) {
 | 文件 | 作用 |
 |---|---|
 | `stage/wfuns.py` | 读 `.pdata`，任意 RVA -> 函数起止（`0xEB50E0..0xEB5369` 这种边界就是它给的） |
-| `stage/wdis.py` | capstone 反汇编指定 RVA，自动标注 call/jmp 目标 RVA |
+| `stage/wdis.py`（已移除；现用 `research/windows/pedis.py dis`） | capstone 反汇编指定 RVA，自动标注 call/jmp 目标 RVA |
 | `stage/wcalls.py` | 全 `.text` 扫 `E8 rel32`，列出所有调用某 RVA 的站点 |
 | `stage/wlea.py` | 扫 `8D/8B modrm disp32`，找"谁碰了 +0x1F8 / +0x1C8 这个字段" |
 | `stage/wvt.py` | 按 RVA 打印虚表项 |
@@ -5468,7 +5470,7 @@ GER_war_with_france      prerequisite = { GER_around_maginot | GER_operation_wes
 的国策链全废。**
 
 工具侧还验证了两次：`hoi4_set_focus("GER_anschluss")` 和
-`hoi4_set_focus_ptr(<live ptr>)` 都返回 `posted:1 / current:null`，引擎真的拒绝。
+`hoi4_set_focus_ptr(<live ptr>)`（该工具已移除，现用 `hoi4_set_focus(ptr=<live ptr>)`）都返回 `posted:1 / current:null`，引擎真的拒绝。
 
 > **结论 / 待修**：`hoi4_selectable_focuses` 的 `S0_playbook` 排序把
 > `GER_reorganize_the_wehrmacht`(1995) 排在 `GER_heed_von_neuraths_concerns`(1875)
@@ -5551,7 +5553,7 @@ Stack: PHYSFS_swapULE64 + 9564894 / +9569762 / +10406064 / +5374125 ...
 | `mission_on` 到底是什么意思 | 全世界 210 个联队里 82 个有任务、只有 2 个 `+0xA4=1`（都在交战区）。结论：`+0xA4` 是"正在出动"，不是"玩家已启用"。作战时才为真 |
 | `AIR_NO_MISSION` 永远清不掉（运输机没有战略任务） | **已修**：`_light_alerts` 排除 `transport_plane` |
 | `housekeep` 的科研步骤静默失败（4 个槽全空但整体不报错） | **已修**：科研挪到最后执行 + 失败重试一次 |
-| `hoi4_conveyor_progress` 全部返回 `null` | **未修**（读训练进度字段失败）。训练进度目前只能靠师数变化间接看 |
+| `hoi4_conveyor_progress`（已移除）全部返回 `null` | **未修**（读训练进度字段失败）。训练进度目前只能靠师数变化间接看 |
 | `hoi4_focus_detail` 返回乱码（`prerequisites: 683`、filters 全是二进制垃圾） | **未修**。前置关系改从 `common/national_focus/*.txt` 直接读，更可靠 |
 | `hoi4_pause_in_hours` 返回值永远 `ok:false` 但实际生效 | 见 91.5，建议整体停用 |
 
@@ -5791,7 +5793,7 @@ playbook 启发式**，不是引擎条件；54 师/1937 年只是对 `strength_r
   必须先 `hoi4_pause(paused=False)`。
 - **`hoi4_train_divisions(lines=5)` 调两次会开两条传送带**（2 条 + 6 条 = 8 条线），
   师数确实涨得更快：30 → 37（3.5 个月）→ 44 → 46。
-- **`hoi4_deploy_ready` / `hoi4_conveyor_progress` 读不到 progress**（全是 null），
+- **`hoi4_deploy_ready` / `hoi4_conveyor_progress`（已移除）读不到 progress**（全是 null），
   所以没法"提前部署"凑师数，只能等自然训练完。
 - **`hoi4_air_mission(tac_bomber, 1)` 会被引擎拒绝**——战术轰炸机没有
   "制空权"任务。用 `2`（CAS）或 `8`（战略轰炸）。同理
@@ -5918,7 +5920,7 @@ GER_around_maginot                  1939.11.02 ✅ (只给战争目标，不自�
 - 宣战顺序：先 `hoi4_deploy_to_border(target_tag="BEL")` 铺满边境，
   再 `hoi4_declare_war("BEL")`（比利时被法国+英国担保，会自动拉进整个盟军）。
 - 进攻用 `hold` 稳住补给线，只对**单点**手动 `hoi4_attack_country` 或
-  `hoi4_rage_micro`，不要整条线 blitzkrieg。
+  `hoi4_rage_micro`（已移除），不要整条线 blitzkrieg。
 
 ---
 
@@ -6086,7 +6088,7 @@ playbook 猜测，与引擎无关，**不要当门槛**。
 **本工具链现状（2026-11-17）**：这条现在**跑不通**——
 `hoi4_duplicate_division_template` 在 win32 上硬拦（会打死游戏），
 `CCreateDivisionTemplateCommand` 的参数字段是坏的（`arg1` 8 字节 deref 明显不对），
-`hoi4_deploy_ready` / `hoi4_conveyor_progress` 一律返回 `progress: null`。
+`hoi4_deploy_ready` / `hoi4_conveyor_progress`（已移除）一律返回 `progress: null`。
 
 变通（可行但不优雅）：把 `Infanterie-Division` 直接改成 1 营 → 刷师 → 点国策 →
 改回 9 营。改回那次要 8 个营 = 40 XP。
@@ -6961,7 +6963,7 @@ obj = g.call(p.base + 0x2284870, (struct.unpack('<Q', h)[0],), absolute=True)
 ```
 
 `0x2284870` 是纯查表（`0x34FFC00` 的 100 张哈希表），不改任何状态，风险远低于 ctor。
-`research/windows/whandle.py` 已有它的 Python 实现，可以先用纯读版对一遍。
+`research/windows/whandle.py`（已移除）曾有它的 Python 实现，可以先用纯读版对一遍。
 
 ### 105.8 真相：游戏窗口不在前台（2026-11-19 00:25，实机跑通）
 

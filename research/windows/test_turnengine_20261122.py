@@ -538,20 +538,9 @@ def test_sweep_fixes_20261122():
     import game
     import server
 
-    # P2-3: Windows 下 tools/list 默认隐藏 Linux 专属工具 hoi4_send_diplomatic_action
-    orig_prof = server._MCP_PROFILE
-    orig_show = server._SHOW_UNSUPPORTED
-    try:
-        server._MCP_PROFILE = "full"
-        server._SHOW_UNSUPPORTED = False
-        names = {t["name"] for t in server._active_tools()}
-        if sys.platform == "win32":
-            assert "hoi4_send_diplomatic_action" not in names
-        server._SHOW_UNSUPPORTED = True
-        assert "hoi4_send_diplomatic_action" in {t["name"] for t in server._active_tools()}
-    finally:
-        server._MCP_PROFILE = orig_prof
-        server._SHOW_UNSUPPORTED = orig_show
+    # P2-3: 失效的 Linux 专属工具 hoi4_send_diplomatic_action 已彻底移除
+    all_names = {t["name"] for t in server.TOOLS}
+    assert "hoi4_send_diplomatic_action" not in all_names
 
     # 统一缺参拦截（不再吐土耳其语 HATA / KeyError traceback）
     orig_prof2 = server._MCP_PROFILE

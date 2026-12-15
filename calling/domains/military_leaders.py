@@ -127,7 +127,7 @@ class MilitaryLeadersMixin:
         and is indexed by province id, so the pointer is a pure read now.
         """
         p = self.p
-        gs = p.u64(self.va(getattr(O, "G_GAMESTATE", 0x33DD6B0)))
+        gs = p.u64(self.va(O.G_GAMESTATE))
         if not gs:
             return 0
         arr = _arr(p, gs, getattr(O, "GS_PROVINCES", 0x2B0))

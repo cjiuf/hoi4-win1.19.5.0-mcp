@@ -1,0 +1,238 @@
+{
+  "limits": {
+    "max_new_func_loc": 100,
+    "max_new_func_branches": 18,
+    "max_new_file_loc": 500
+  },
+  "giant_files": {
+    "calling/divreserve.py": 830,
+    "calling/doctrine.py": 659,
+    "calling/domains/air_navy.py": 635,
+    "calling/domains/diplomacy_war.py": 968,
+    "calling/domains/economy_build.py": 767,
+    "calling/domains/focus.py": 815,
+    "calling/domains/military_leaders.py": 714,
+    "calling/domains/overview.py": 677,
+    "calling/domains/resolver.py": 674,
+    "calling/domains/stats_vars.py": 697,
+    "calling/equipmeta.py": 933,
+    "calling/game.py": 744,
+    "calling/intel_win.py": 878,
+    "calling/legality.py": 526,
+    "calling/micro/directives.py": 619,
+    "calling/navalops_win.py": 564,
+    "calling/objindex.py": 902,
+    "calling/playbooks.py": 522,
+    "calling/process/windows.py": 552,
+    "calling/process/winject.py": 935,
+    "calling/projects_win.py": 528,
+    "calling/staff_supply.py": 887,
+    "calling/templedit.py": 686,
+    "calling/trade_win.py": 615
+  },
+  "giant_funcs": {
+    "calling/advisors.py::load_advisors": {
+      "loc": 112,
+      "branches": 20
+    },
+    "calling/assets.py::rebuild": {
+      "loc": 93,
+      "branches": 20
+    },
+    "calling/divreserve.py::_group_identity": {
+      "loc": 81,
+      "branches": 19
+    },
+    "calling/divreserve.py::prune_stale_entries": {
+      "loc": 89,
+      "branches": 23
+    },
+    "calling/doctrine.py::__init__": {
+      "loc": 99,
+      "branches": 20
+    },
+    "calling/domains/air_navy.py::air_mission": {
+      "loc": 150,
+      "branches": 28
+    },
+    "calling/domains/air_navy.py::attach_air_wings_to_armies": {
+      "loc": 113,
+      "branches": 19
+    },
+    "calling/domains/air_navy.py::naval_mission": {
+      "loc": 123,
+      "branches": 26
+    },
+    "calling/domains/battleplan.py::plan_front": {
+      "loc": 115,
+      "branches": 22
+    },
+    "calling/domains/diplomacy_war.py::declare_war": {
+      "loc": 102,
+      "branches": 8
+    },
+    "calling/domains/diplomacy_war.py::justify_wargoal": {
+      "loc": 190,
+      "branches": 33
+    },
+    "calling/domains/economy_build.py::add_construction": {
+      "loc": 131,
+      "branches": 17
+    },
+    "calling/domains/economy_build.py::construction_queue": {
+      "loc": 293,
+      "branches": 77
+    },
+    "calling/domains/economy_build.py::state_detail": {
+      "loc": 135,
+      "branches": 35
+    },
+    "calling/domains/focus.py::selectable_focuses": {
+      "loc": 258,
+      "branches": 51
+    },
+    "calling/domains/military_leaders.py::generals": {
+      "loc": 134,
+      "branches": 29
+    },
+    "calling/domains/military_leaders.py::recruit_unit_leader": {
+      "loc": 238,
+      "branches": 42
+    },
+    "calling/domains/overview.py::_light_alerts": {
+      "loc": 323,
+      "branches": 88
+    },
+    "calling/domains/resolver.py::resolve": {
+      "loc": 122,
+      "branches": 51
+    },
+    "calling/domains/stats_vars.py::_native_var": {
+      "loc": 306,
+      "branches": 95
+    },
+    "calling/domains/stats_vars.py::country_stats": {
+      "loc": 86,
+      "branches": 23
+    },
+    "calling/equipmeta.py::_extract_bare_tokens": {
+      "loc": 59,
+      "branches": 19
+    },
+    "calling/equipmeta.py::_parse_all": {
+      "loc": 109,
+      "branches": 27
+    },
+    "calling/fastmem.py::read_divisions_batch_py": {
+      "loc": 97,
+      "branches": 19
+    },
+    "calling/intel_win.py::agency_status": {
+      "loc": 143,
+      "branches": 29
+    },
+    "calling/legality.py::_eval_tristate": {
+      "loc": 195,
+      "branches": 56
+    },
+    "calling/legality.py::_state": {
+      "loc": 61,
+      "branches": 21
+    },
+    "calling/micro/directives.py::_run_front_tick": {
+      "loc": 251,
+      "branches": 34
+    },
+    "calling/micro/directives.py::tactical_front_tick": {
+      "loc": 150,
+      "branches": 28
+    },
+    "calling/milestones.py::_detect_seaborne_imports": {
+      "loc": 67,
+      "branches": 23
+    },
+    "calling/milestones.py::evaluate_milestones": {
+      "loc": 111,
+      "branches": 16
+    },
+    "calling/objindex.py::build": {
+      "loc": 92,
+      "branches": 23
+    },
+    "calling/objindex.py::refresh": {
+      "loc": 75,
+      "branches": 20
+    },
+    "calling/pecmd.py::build": {
+      "loc": 66,
+      "branches": 19
+    },
+    "calling/pecmd.py::ctor_layout": {
+      "loc": 100,
+      "branches": 28
+    },
+    "calling/process/winject.py::call": {
+      "loc": 231,
+      "branches": 28
+    },
+    "calling/profile.py::load": {
+      "loc": 105,
+      "branches": 15
+    },
+    "calling/projects_win.py::special_projects_status": {
+      "loc": 126,
+      "branches": 20
+    },
+    "calling/session.py::pause": {
+      "loc": 135,
+      "branches": 21
+    },
+    "calling/staff_army.py::state": {
+      "loc": 67,
+      "branches": 24
+    },
+    "calling/staff_industry.py::construction_plan": {
+      "loc": 91,
+      "branches": 20
+    },
+    "calling/staff_supply.py::plan": {
+      "loc": 201,
+      "branches": 30
+    },
+    "calling/templedit.py::_pe_edit_template": {
+      "loc": 102,
+      "branches": 12
+    },
+    "calling/templedit.py::_pe_plan": {
+      "loc": 122,
+      "branches": 33
+    },
+    "calling/templedit.py::_scan_pool_range": {
+      "loc": 58,
+      "branches": 21
+    },
+    "calling/trade_win.py::create_trade": {
+      "loc": 226,
+      "branches": 30
+    },
+    "calling/trade_win.py::resource_pointers": {
+      "loc": 46,
+      "branches": 19
+    },
+    "calling/win_pipeline.py::run": {
+      "loc": 99,
+      "branches": 19
+    },
+    "mcp/tools/macros.py::_staff_tick": {
+      "loc": 100,
+      "branches": 21
+    },
+    "mcp/tools/runtime.py::_selfheal_check": {
+      "loc": 89,
+      "branches": 22
+    }
+  },
+  "circular_imports": [],
+  "inline_rvas": {},
+  "layer_violations": []
+}

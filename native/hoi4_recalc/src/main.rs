@@ -15,6 +15,7 @@ mod pdx;
 mod pe;
 mod pickle;
 mod rtti;
+mod serializer;
 mod vfs;
 
 use baseline::{render_diff, render_report, verify_1195, Profile};
@@ -109,22 +110,31 @@ fn cmd_scan(args: &[String]) -> Result<i32, String> {
 
     let t2 = Instant::now();
     let cmd_cat = commands::scan_commands(&img, &rtti_map);
+    let act_map = commands::scan_actions(&img, &rtti_map, &cmd_cat.runtime);
     let ms_cmd = t2.elapsed().as_millis();
 
     let t3 = Instant::now();
     let anchor_map = anchors::resolve_anchors(&img, &rtti_map, &cmd_cat);
     let ms_anc = t3.elapsed().as_millis();
 
+    let t4 = Instant::now();
+    let ser_cat = serializer::scan_serializers(&img, &rtti_map);
+    let ms_ser = t4.elapsed().as_millis();
+
     let total_ms = t_total.elapsed().as_millis();
 
     let profile = Profile {
-        schema_version: 1,
+        schema_version: 2,
         tool: format!("hoi4_recalc/{}", env!("CARGO_PKG_VERSION")),
         pe: img.meta.clone(),
         rtti_stats: rtti_map.stats.clone(),
         anchors: anchor_map,
         commands_count: cmd_cat.commands.len(),
         commands: cmd_cat.commands,
+        vtables: rtti_map.classes.clone(),
+        actions: act_map,
+        serializer_summary: Some(ser_cat.summary.clone()),
+        fieldmaps: ser_cat.fieldmaps,
     };
 
     println!(
@@ -135,15 +145,18 @@ fn cmd_scan(args: &[String]) -> Result<i32, String> {
         profile.pe.pdata_functions
     );
     println!(
-        "[hoi4_recalc] RTTI: classes={} vtables={} | Commands: {} | Anchors: {}",
+        "[hoi4_recalc] RTTI: classes={} vtables={} | Commands: {} | Actions: {} | Anchors: {} | Fieldmaps: {} classes ({} fields)",
         profile.rtti_stats.classes,
         profile.rtti_stats.vtables,
         profile.commands_count,
-        profile.anchors.len()
+        profile.actions.len(),
+        profile.anchors.len(),
+        ser_cat.summary.extracted_classes,
+        ser_cat.summary.total_fields
     );
     println!(
-        "[hoi4_recalc] Timings: pe={}ms rtti={}ms cmds={}ms anchors={}ms total={}ms",
-        ms_pe, ms_rtti, ms_cmd, ms_anc, total_ms
+        "[hoi4_recalc] Timings: pe={}ms rtti={}ms cmds+acts={}ms anchors={}ms ser={}ms total={}ms",
+        ms_pe, ms_rtti, ms_cmd, ms_anc, ms_ser, total_ms
     );
 
     if let Some(op) = &out_path {

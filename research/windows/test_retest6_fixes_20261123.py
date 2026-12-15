@@ -710,9 +710,11 @@ def test_p2_2_and_p2_3():
     import session as sess
 
     import inspect
+    from domains import _bp_select
     g_src = (
         inspect.getsource(gm.Game.plan_front)
         + inspect.getsource(gm.Game.activate_army_battleplans)
+        + inspect.getsource(_bp_select)
     )
     check("activate_army_battleplans 输出 armies_held_back_detail 含 divisions/provinces_sample/bordering",
           '"armies_held_back_detail": held_detail' in g_src

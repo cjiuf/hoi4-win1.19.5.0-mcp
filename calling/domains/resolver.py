@@ -88,7 +88,7 @@ class ResolverMixin:
 
     KIND_HELP = {
         "handle": "A unit or character HANDLE: 'charhandle:GER_x' or 'divhandle:<index>' "
-                  "(or get one with hoi4_handle; written as an i64)",
+                  "(or get one with hoi4_handle when HOI4_MCP_ALLOW_DEBUG=1; written as an i64)",
         "ptr": "An object pointer: 'focus:', 'tech:', 'idea:', 'decision:', 'template:', "
                "a reference such as 'subunit:', 'fleet:', 'character:' or 'wargoal:'",
         "int": "Integer",
@@ -356,7 +356,8 @@ class ResolverMixin:
             return {"ok": False, "blocked": True,
                     "error": "This command's field layout is unverified; writing to unknown offsets "
                              "can crash the game: %s" % risky,
-                    "hint": "Check the parameters with hoi4_command_help. "
+                    "hint": "Check the parameters with hoi4_command_help (requires "
+                            "HOI4_MCP_ALLOW_DEBUG=1) or calling/tables/commands.txt. "
                             "Pass force=true to try anyway.",
                     "known_offsets": [hex(o) for o in sorted(known_offs)]}
         # do the pointer fields actually point at a real object?
