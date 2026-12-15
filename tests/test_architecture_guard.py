@@ -73,13 +73,14 @@ def _collect_metrics() -> Dict[str, object]:
     inline_rvas: Dict[str, int] = {}
     layer_violations: List[str] = []
 
+    # 记录顶层模块名 -> 完整路径前缀，避免顶层包名与 calling/ 内模块重名误报
     all_files = _iter_py_files()
-    # 局部模块名索引（用于检测 calling/ 内互相导入的循环依赖）
     calling_mods: Set[str] = set()
+    top_pkgs = set(LAYER_ORDER.keys())
     for rel, _ in all_files:
         if rel.startswith("calling/"):
             bn = os.path.splitext(os.path.basename(rel))[0]
-            if bn != "__init__":
+            if bn != "__init__" and bn not in top_pkgs:
                 calling_mods.add(bn)
 
     call_graph: Dict[str, Set[str]] = collections.defaultdict(set)

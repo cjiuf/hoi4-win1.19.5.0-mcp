@@ -7,7 +7,7 @@ from collections import Counter, deque
 
 import session_state as _SS
 
-from .directives import _load_front_state
+from .state_io import _load_front_state
 from .pathing import (
     A_OOS,
     A_ORG,

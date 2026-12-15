@@ -55,7 +55,8 @@ import struct
 
 import offsets as O
 import offsets_win as _OW
-from commands import BASE_INIT
+from engine_abi.command import BASE_INIT
+from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 
 FN_POST = _OW.CMD_FN_POST
 IDLER_VT_SESSION = _OW.CMD_IDLER_VT_SESSION
@@ -216,8 +217,7 @@ def enqueue(game, cmd, tick=None, seq=None):
     message and then calls the command's deleting destructor, which is where the
     earlier experiments died.  Stamp and enqueue directly instead.
     """
-    import win_pipeline as _wp
-    _wp.ensure_live_version(game, only_if_live=True)
+    _ensure_live_version(game, only_if_live=True)
     p = game.p
     s = session(game)
     if tick is None:
@@ -519,8 +519,7 @@ def post_drained(game, cmd, seconds=2.0, done_fn=None):
     """
     import time as _t
     import session as S
-    import win_pipeline as _wp
-    _wp.ensure_live_version(game, only_if_live=True)
+    _ensure_live_version(game, only_if_live=True)
     p = game.p
     idler = p.u64(p.base + S.G_IDLER)
     if not idler:
@@ -1596,8 +1595,7 @@ def set_game_speed(game, speed, measure_seconds=None, use_command=False):
     clamped = (engine_speed != requested)
 
     p = game.p
-    import win_pipeline as _wp
-    _wp.ensure_live_version(game, only_if_live=True)
+    _ensure_live_version(game, only_if_live=True)
     gs = p.u64(p.base + O.G_GAMESTATE)
     if not gs:
         return {

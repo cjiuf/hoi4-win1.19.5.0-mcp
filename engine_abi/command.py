@@ -14,6 +14,12 @@ import struct
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
+# CCommand 基类统一初始化布局（+0x08..+0x24），用于无参构造或手工组装命令头
+BASE_INIT = [
+    (0x08, "<B", 0), (0x0C, "<i", -1), (0x10, "<q", 0),
+    (0x18, "<H", 0xFFFF), (0x1A, "<q", 0), (0x22, "<H", 0),
+]
+
 
 @dataclass(frozen=True)
 class CommandSpec:

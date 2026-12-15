@@ -136,8 +136,16 @@ class TestMCPSchemaContract(unittest.TestCase):
         pat = re.compile(r"\b(hoi4_[a-z0-9_]+)\s*\(")
         targets = [
             os.path.join(CALLING, "reddots.py"),
+            os.path.join(ROOT, "autopilot", "reddots", "detectors_politics.py"),
+            os.path.join(ROOT, "autopilot", "reddots", "detectors_economy.py"),
+            os.path.join(ROOT, "autopilot", "reddots", "detectors_military.py"),
+            os.path.join(ROOT, "autopilot", "reddots", "engine.py"),
             os.path.join(CALLING, "turnengine.py"),
-            os.path.join(CALLING, "autopilot.py"),
+            os.path.join(ROOT, "mcp_server", "compact", "brief_render.py"),
+            os.path.join(ROOT, "mcp_server", "compact", "brief_collect.py"),
+            os.path.join(ROOT, "mcp_server", "compact", "inspect_topics.py"),
+            os.path.join(ROOT, "mcp_server", "compact", "runner.py"),
+            os.path.join(ROOT, "autopilot", "standing_orders.py"),
             os.path.join(CALLING, "macros.py"),
             os.path.join(CALLING, "housekeep.py"),
             os.path.join(CALLING, "domains", "overview.py"),

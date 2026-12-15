@@ -12,15 +12,7 @@ works. This module uses the same path: not a cheat, the player's own action chan
 from __future__ import annotations
 import os
 
-# Every CCommand constructor does the same base initialisation:
-#   [+0x08]=0(byte)  [+0x0c]=-1 [+0x10]=-1  [+0x14]=0(u16) [+0x16]=0xffff
-#   [+0x18]=0(u16)   [+0x1c]=0 [+0x20]=0    [+0x00]=vptr
-# which is why a command can be built without calling its constructor.
-BASE_INIT = [
-    # observed in CSetNationalFocusCommand ctor @0x1cf6ed0 (1.19.4.1)
-    (0x08, "<B", 0), (0x0C, "<i", -1), (0x10, "<q", 0),
-    (0x18, "<H", 0xFFFF), (0x1A, "<q", 0), (0x22, "<H", 0),
-]
+from engine_abi.command import BASE_INIT  # noqa: F401
 
 # name -> (vtable ELF offset, object size, type id, fields)
 # fields: [(offset, struct format, meaning)]

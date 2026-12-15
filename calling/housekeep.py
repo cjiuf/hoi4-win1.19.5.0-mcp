@@ -950,7 +950,7 @@ class HousekeepMixin:
         """
         p = self.p
         import sys
-        from game import _arr
+        from domains._shared import _arr
         # `conveyors()` returns dicts; older call sites passed the raw pointer.
         ptr = int(conv["ptr"], 16) if isinstance(conv, dict) else int(conv)
         # 2026-11-17: the line array AND the deployment pointer both moved on the
