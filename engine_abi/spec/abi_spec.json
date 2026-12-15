@@ -1,0 +1,1385 @@
+{
+  "schema_version": 1,
+  "description": "HOI4 Windows x64 声明式跨版本 ABI 绑定真源（无硬编码版本地址）",
+  "anchor_bindings": {
+    "AIR_VT_WING": "VT_AIRWING",
+    "AIR_VT_WINGPOOL": "VT_AIRWINGPOOL",
+    "ALLOC_VTABLE": "ALLOC_VTABLE",
+    "CMD_FN_DIPLO_VALIDATE": "FN_DIPLO_VALIDATE",
+    "CMD_FN_GET_COUNTRY": "FN_GET_COUNTRY",
+    "CMD_FN_NOOP_DTOR": "FN_NOOP_DTOR",
+    "CMD_FN_POST": "FN_POST",
+    "CMD_FN_RESOLVE_HANDLE": "FN_RESOLVE_HANDLE",
+    "CMD_FN_SET_GAME_SPEED": "FN_SET_GAME_SPEED",
+    "CMD_OP_DELETE_SIZED": "OP_DELETE_SIZED",
+    "CMD_OP_NEW": "OP_NEW",
+    "CMD_QUEUE_VT_PUSH": "CMD_QUEUE_VT_PUSH",
+    "CMD_SESSION_BUSY_FLAG": "SESSION_BUSY_FLAG",
+    "CMD_SESSION_QUEUE": "SESSION_CMD_QUEUE",
+    "CMD_VT_BUILDING_REF": "VT_BUILDING_REF",
+    "CMD_VT_DECLARE_WAR": "VT_DECLARE_WAR",
+    "CMD_VT_DIPLO_CMD": "VT_DIPLO_CMD",
+    "CMD_VT_GENERATE_WARGOAL": "VT_GENERATE_WARGOAL",
+    "CO_DEPLOYMENT_STATUS": "CO_DEPLOYMENT_STATUS",
+    "CO_FOCUS_TREE": "CO_FOCUS_TREE",
+    "CO_POLITICAL_STATUS": "CO_POLITICAL_STATUS",
+    "CO_PRODUCTION_STATUS": "CO_PRODUCTION_STATUS",
+    "CO_TECHNOLOGY_STATUS": "CO_TECHNOLOGY_STATUS",
+    "EVENT_EVT_VTS": "VT_EVENT",
+    "EVENT_SCOPE_VT": "VT_EVENT_SCOPE",
+    "EVENT_WND_VTS": "VT_EVENT_WINDOW",
+    "GS_COUNTRIES": "GS_COUNTRIES",
+    "GS_GAME_SPEED": "GS_GAME_SPEED",
+    "G_DEFAULT_ALLOC": "G_DEFAULT_ALLOC",
+    "G_GAMESTATE": "G_GAMESTATE",
+    "G_GAME_SPEED_SECONDS": "G_GAME_SPEED_SECONDS",
+    "G_IDLER": "G_IDLER",
+    "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
+    "NAVAL_FLEET_VTS": "VT_FLEET",
+    "NAVAL_TASKFORCE_VTS": "VT_TASKFORCE",
+    "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
+    "PEACE_CANEXEC_PASS": "PEACE_CANEXEC_PASS",
+    "PEACE_DONE_VT": "PEACE_DONE_VT",
+    "PEACE_ENDTURN_VT": "PEACE_ENDTURN_VT",
+    "PEACE_EXEC_DONE": "PEACE_EXEC_DONE",
+    "PEACE_EXEC_ENDTURN": "PEACE_EXEC_ENDTURN",
+    "PEACE_EXEC_PASS": "PEACE_EXEC_PASS",
+    "PEACE_FN_INSTALL_TURN": "PEACE_FN_INSTALL_TURN",
+    "PEACE_GET_CONF": "PEACE_GET_CONF",
+    "PEACE_PASS_VT": "PEACE_PASS_VT",
+    "PEACE_VT_CONFERENCE": "VT_PEACE_CONFERENCE",
+    "PEACE_VT_TURN": "VT_PEACE_TURN",
+    "SESSION_IDLER_PAUSED": "IDLER_PAUSED",
+    "VT_BUILDING_LINE": "VT_BUILDING_LINE",
+    "VT_COUNTRY": "VT_COUNTRY",
+    "VT_CURRENT_GAMESTATE": "VT_CURRENT_GAMESTATE",
+    "VT_GAMESTATE": "VT_GAMESTATE",
+    "VT_MIL_LINE": "VT_MIL_LINE",
+    "VT_NAV_LINE": "VT_NAV_LINE",
+    "VT_STATE": "VT_STATE",
+    "VT_WARGOAL": "VT_WARGOAL"
+  },
+  "rtti_bindings": {
+    "AIR_STRAT_REGION_VT": "CStrategicRegion",
+    "AIR_VT_WING_MAIN": "CAirWing",
+    "AIR_VT_WING_SECONDARY": {
+      "class": "CAirWing",
+      "mode": "index",
+      "index": 1
+    },
+    "COMBAT_WR_WIN_VTABLE": "CWarRelation",
+    "DESIGN_VT_CREATE_TAIL": "CTraitBonus",
+    "DESIGN_VT_EQ_DB": "CEquipmentDatabase",
+    "DESIGN_VT_MODULE": "CEquipmentModule",
+    "DESIGN_VT_UPGRADE": "CEquipmentUpgrade",
+    "INTEL_VT_AGENCY": "CIntelligenceAgency",
+    "INTEL_VT_OPERATIVE": "COperativeLeader",
+    "INTEL_VT_OP_MGR": "CCountryOperationManager",
+    "INTEL_VT_UPGRADE": "CAgencyUpgrade",
+    "INTEL_VT_UPGRADE_DB": "CAgencyUpgradeDatabase",
+    "NAVAL_FLEET_VT": "CFleet",
+    "NAVAL_TASKFORCE_VT": "CTaskForce",
+    "ORDER_CARMY_VT": "CArmy",
+    "ORDER_OG_VT": "COrdersGroup",
+    "ORDER_OG_VT_SECONDARY": "CArmyGroup",
+    "ORDER_VT_ORDER_INSTANCE": "COrderInstance",
+    "PROJECT_VT_FACILITY": "CProgram",
+    "PROJECT_VT_INSTANCE": "CProject",
+    "PROJECT_VT_POOL": "CProjectPool",
+    "PROJECT_VT_PROGRAM_STATUS": "CProgramStatus",
+    "PROJECT_VT_SCIENTIST": "CScientist",
+    "PROJECT_VT_TEMPLATE": "CProjectTemplate",
+    "VARIANT_UPGRADES_VT": "CEquipmentUpgradesInstance",
+    "VARIANT_VT": "CEquipmentVariant"
+  },
+  "cmd_bindings": {
+    "AIR_CANEXEC_ATTACH": {
+      "class": "CAttachAirWingToArmyCommand",
+      "slot": "can_execute"
+    },
+    "AIR_CANEXEC_ENABLE_MISSION": {
+      "class": "CStratAirEnableMissionCommand",
+      "slot": "can_execute"
+    },
+    "AIR_CANEXEC_SET_MISSION": {
+      "class": "CStratAirSetMissionCommand",
+      "slot": "can_execute"
+    },
+    "AIR_CANEXEC_TRANSFER": {
+      "class": "CStratAirTransferCommand",
+      "slot": "can_execute"
+    },
+    "AIR_EXEC_TRANSFER": {
+      "class": "CStratAirTransferCommand",
+      "slot": "execute"
+    },
+    "AIR_SIZE_ATTACH": {
+      "class": "CAttachAirWingToArmyCommand",
+      "slot": "size"
+    },
+    "AIR_SIZE_ENABLE_MISSION": {
+      "class": "CStratAirEnableMissionCommand",
+      "slot": "size"
+    },
+    "AIR_SIZE_SET_MISSION": {
+      "class": "CStratAirSetMissionCommand",
+      "slot": "size"
+    },
+    "AIR_SIZE_TRANSFER": {
+      "class": "CStratAirTransferCommand",
+      "slot": "size"
+    },
+    "AIR_VT_ATTACH": {
+      "class": "CAttachAirWingToArmyCommand",
+      "slot": "vt"
+    },
+    "AIR_VT_ENABLE_MISSION": {
+      "class": "CStratAirEnableMissionCommand",
+      "slot": "vt"
+    },
+    "AIR_VT_SET_MISSION": {
+      "class": "CStratAirSetMissionCommand",
+      "slot": "vt"
+    },
+    "AIR_VT_TRANSFER": {
+      "class": "CStratAirTransferCommand",
+      "slot": "vt"
+    },
+    "CMD_CANEXEC_ADD_ADVISOR": {
+      "class": "CAddAdvisorCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_SET_GAME_SPEED": {
+      "class": "CSetGameSpeedCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_SET_PROD_LINE": {
+      "class": "CSetProductionLineCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_SET_RESEARCH": {
+      "class": "CSetResearchCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_UNLOCK_DOCTRINE": {
+      "class": "CUnlockGrandDoctrineCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CTOR_ADD_ADVISOR": {
+      "class": "CAddAdvisorCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_ADD_CONSTRUCTION": {
+      "class": "CAddConstructionCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_DROP_NATIONAL_FOCUS": {
+      "class": "CDropCurrentNationalFocusCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_REMOVE_CONVEYOR": {
+      "class": "CRemoveConveyorCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_REMOVE_CONVEYOR_LINE": {
+      "class": "CRemoveConveyorLineCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_SET_GAME_SPEED": {
+      "class": "CSetGameSpeedCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_SET_NATIONAL_FOCUS": {
+      "class": "CSetNationalFocusCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_SET_PROD_LINE": {
+      "class": "CSetProductionLineCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_SET_RESEARCH": {
+      "class": "CSetResearchCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_UNLOCK_DOCTRINE": {
+      "class": "CUnlockGrandDoctrineCommand",
+      "slot": "ctor"
+    },
+    "CMD_SIZE_DROP_NATIONAL_FOCUS": {
+      "class": "CDropCurrentNationalFocusCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_REMOVE_CONVEYOR": {
+      "class": "CRemoveConveyorCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_REMOVE_CONVEYOR_LINE": {
+      "class": "CRemoveConveyorLineCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_SET_GAME_SPEED": {
+      "class": "CSetGameSpeedCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_SET_PROD_LINE": {
+      "class": "CSetProductionLineCommand",
+      "slot": "size"
+    },
+    "CMD_VT_ADD_ADVISOR": {
+      "class": "CAddAdvisorCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_ADD_CONSTRUCTION": {
+      "class": "CAddConstructionCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_DROP_NATIONAL_FOCUS": {
+      "class": "CDropCurrentNationalFocusCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_INCREASE_GAME_SPEED": {
+      "class": "CIncreaseGameSpeedCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_REMOVE_CONVEYOR": {
+      "class": "CRemoveConveyorCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_REMOVE_CONVEYOR_LINE": {
+      "class": "CRemoveConveyorLineCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_SET_GAME_SPEED": {
+      "class": "CSetGameSpeedCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_SET_NATIONAL_FOCUS": {
+      "class": "CSetNationalFocusCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_SET_PROD_LINE": {
+      "class": "CSetProductionLineCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_SET_RESEARCH": {
+      "class": "CSetResearchCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_UNLOCK_DOCTRINE": {
+      "class": "CUnlockGrandDoctrineCommand",
+      "slot": "vt"
+    },
+    "DESIGN_CANEXEC_CREATE": {
+      "class": "CCreateEquipmentVariantCommand",
+      "slot": "can_execute"
+    },
+    "DESIGN_CANEXEC_RENAME": {
+      "class": "CRenameEquipmentVariantCommand",
+      "slot": "can_execute"
+    },
+    "DESIGN_CANEXEC_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "can_execute"
+    },
+    "DESIGN_CTOR_RENAME": {
+      "class": "CRenameEquipmentVariantCommand",
+      "slot": "ctor"
+    },
+    "DESIGN_CTOR_SET_OBSOLETE": {
+      "class": "CSetObsoleteEquipmentVariantCommand",
+      "slot": "ctor"
+    },
+    "DESIGN_CTOR_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "ctor"
+    },
+    "DESIGN_EXEC_CREATE": {
+      "class": "CCreateEquipmentVariantCommand",
+      "slot": "execute"
+    },
+    "DESIGN_EXEC_RENAME": {
+      "class": "CRenameEquipmentVariantCommand",
+      "slot": "execute"
+    },
+    "DESIGN_EXEC_SET_OBSOLETE": {
+      "class": "CSetObsoleteEquipmentVariantCommand",
+      "slot": "execute"
+    },
+    "DESIGN_EXEC_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "execute"
+    },
+    "DESIGN_SIZE_CREATE": {
+      "class": "CCreateEquipmentVariantCommand",
+      "slot": "size"
+    },
+    "DESIGN_SIZE_RENAME": {
+      "class": "CRenameEquipmentVariantCommand",
+      "slot": "size"
+    },
+    "DESIGN_SIZE_SET_OBSOLETE": {
+      "class": "CSetObsoleteEquipmentVariantCommand",
+      "slot": "size"
+    },
+    "DESIGN_SIZE_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "size"
+    },
+    "DESIGN_VT_CREATE": {
+      "class": "CCreateEquipmentVariantCommand",
+      "slot": "vt"
+    },
+    "DESIGN_VT_RENAME": {
+      "class": "CRenameEquipmentVariantCommand",
+      "slot": "vt"
+    },
+    "DESIGN_VT_SET_OBSOLETE": {
+      "class": "CSetObsoleteEquipmentVariantCommand",
+      "slot": "vt"
+    },
+    "DESIGN_VT_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "vt"
+    },
+    "EVENT_SEL_CANEXEC": {
+      "class": "CSelectEventOptionCommand",
+      "slot": "can_execute"
+    },
+    "EVENT_SEL_SIZE": {
+      "class": "CSelectEventOptionCommand",
+      "slot": "size"
+    },
+    "EVENT_SEL_VT": {
+      "class": "CSelectEventOptionCommand",
+      "slot": "vt"
+    },
+    "INTEL_CANEXEC_CANCEL_CREATE": {
+      "class": "CIntelligenceAgencyCancelCreationCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_CREATE": {
+      "class": "CIntelligenceAgencyCreationCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_CREATE_OPERATION": {
+      "class": "CCreateOperationCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_LAUNCH_OPERATION": {
+      "class": "CLaunchOperationCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_QUEUE_UPGRADE": {
+      "class": "CIntelligenceAgencyQueueUpgradeCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_RECRUIT_OP": {
+      "class": "CRecruitOperativeCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_SET_MISSION": {
+      "class": "CSetOperativeMissionCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_SPYMASTER": {
+      "class": "CBecomeSpyMasterCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_CANEXEC_UPGRADE_CMD": {
+      "class": "CIntelligenceAgencyUpgradeCommand",
+      "slot": "can_execute"
+    },
+    "INTEL_EXEC_CANCEL_CREATE": {
+      "class": "CIntelligenceAgencyCancelCreationCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_CREATE": {
+      "class": "CIntelligenceAgencyCreationCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_CREATE_OPERATION": {
+      "class": "CCreateOperationCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_LAUNCH_OPERATION": {
+      "class": "CLaunchOperationCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_QUEUE_UPGRADE": {
+      "class": "CIntelligenceAgencyQueueUpgradeCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_RECRUIT_OP": {
+      "class": "CRecruitOperativeCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_SET_MISSION": {
+      "class": "CSetOperativeMissionCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_SPYMASTER": {
+      "class": "CBecomeSpyMasterCommand",
+      "slot": "execute"
+    },
+    "INTEL_EXEC_UPGRADE_CMD": {
+      "class": "CIntelligenceAgencyUpgradeCommand",
+      "slot": "execute"
+    },
+    "INTEL_SIZE_CANCEL_CREATE": {
+      "class": "CIntelligenceAgencyCancelCreationCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_CREATE": {
+      "class": "CIntelligenceAgencyCreationCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_CREATE_OPERATION": {
+      "class": "CCreateOperationCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_LAUNCH_OPERATION": {
+      "class": "CLaunchOperationCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_QUEUE_UPGRADE": {
+      "class": "CIntelligenceAgencyQueueUpgradeCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_RECRUIT_OP": {
+      "class": "CRecruitOperativeCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_SET_MISSION": {
+      "class": "CSetOperativeMissionCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_SPYMASTER": {
+      "class": "CBecomeSpyMasterCommand",
+      "slot": "size"
+    },
+    "INTEL_SIZE_UPGRADE_CMD": {
+      "class": "CIntelligenceAgencyUpgradeCommand",
+      "slot": "size"
+    },
+    "INTEL_VT_CANCEL_CREATE": {
+      "class": "CIntelligenceAgencyCancelCreationCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_CREATE": {
+      "class": "CIntelligenceAgencyCreationCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_CREATE_OPERATION": {
+      "class": "CCreateOperationCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_LAUNCH_OPERATION": {
+      "class": "CLaunchOperationCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_QUEUE_UPGRADE": {
+      "class": "CIntelligenceAgencyQueueUpgradeCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_RECRUIT_OP": {
+      "class": "CRecruitOperativeCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_SET_MISSION": {
+      "class": "CSetOperativeMissionCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_SPYMASTER": {
+      "class": "CBecomeSpyMasterCommand",
+      "slot": "vt"
+    },
+    "INTEL_VT_UPGRADE_CMD": {
+      "class": "CIntelligenceAgencyUpgradeCommand",
+      "slot": "vt"
+    },
+    "INVASION_CANEXEC_ADD_TARGET": {
+      "class": "CAddNavalInvasionTargetCommand",
+      "slot": "can_execute"
+    },
+    "INVASION_CANEXEC_REMOVE_TARGET": {
+      "class": "CRemoveNavalInvasionTargetCommand",
+      "slot": "can_execute"
+    },
+    "INVASION_CANEXEC_SET_SOURCE": {
+      "class": "COrderSetInvasionSourceCommand",
+      "slot": "can_execute"
+    },
+    "INVASION_EXEC_ADD_TARGET": {
+      "class": "CAddNavalInvasionTargetCommand",
+      "slot": "execute"
+    },
+    "INVASION_EXEC_DELETE_AIR_NAVAL": {
+      "class": "COrderDeleteAirborneNavalCommand",
+      "slot": "execute"
+    },
+    "INVASION_EXEC_REMOVE_TARGET": {
+      "class": "CRemoveNavalInvasionTargetCommand",
+      "slot": "execute"
+    },
+    "INVASION_EXEC_SET_SOURCE": {
+      "class": "COrderSetInvasionSourceCommand",
+      "slot": "execute"
+    },
+    "INVASION_EXEC_TRANSPORT_UNIT": {
+      "class": "CTransportUnitCommand",
+      "slot": "execute"
+    },
+    "INVASION_SIZE_ADD_TARGET": {
+      "class": "CAddNavalInvasionTargetCommand",
+      "slot": "size"
+    },
+    "INVASION_SIZE_REMOVE_TARGET": {
+      "class": "CRemoveNavalInvasionTargetCommand",
+      "slot": "size"
+    },
+    "INVASION_SIZE_SET_SOURCE": {
+      "class": "COrderSetInvasionSourceCommand",
+      "slot": "size"
+    },
+    "INVASION_VT_ADD_TARGET": {
+      "class": "CAddNavalInvasionTargetCommand",
+      "slot": "vt"
+    },
+    "INVASION_VT_DELETE_AIR_NAVAL": {
+      "class": "COrderDeleteAirborneNavalCommand",
+      "slot": "vt"
+    },
+    "INVASION_VT_REMOVE_TARGET": {
+      "class": "CRemoveNavalInvasionTargetCommand",
+      "slot": "vt"
+    },
+    "INVASION_VT_SET_SOURCE": {
+      "class": "COrderSetInvasionSourceCommand",
+      "slot": "vt"
+    },
+    "INVASION_VT_TRANSPORT_UNIT": {
+      "class": "CTransportUnitCommand",
+      "slot": "vt"
+    },
+    "NAVAL_CANEXEC_ADD_REGION": {
+      "class": "CNavalMissionAddRegionCommand",
+      "slot": "can_execute"
+    },
+    "NAVAL_CANEXEC_REMOVE_REGION": {
+      "class": "CNavalMissionRemoveRegionCommand",
+      "slot": "can_execute"
+    },
+    "NAVAL_CANEXEC_SET_TYPE": {
+      "class": "CNavalMissionSetTypeCommand",
+      "slot": "can_execute"
+    },
+    "NAVAL_EXEC_ADD_REGION": {
+      "class": "CNavalMissionAddRegionCommand",
+      "slot": "execute"
+    },
+    "NAVAL_EXEC_REMOVE_REGION": {
+      "class": "CNavalMissionRemoveRegionCommand",
+      "slot": "execute"
+    },
+    "NAVAL_EXEC_SET_TYPE": {
+      "class": "CNavalMissionSetTypeCommand",
+      "slot": "execute"
+    },
+    "NAVAL_SIZE_ADD_REGION": {
+      "class": "CNavalMissionAddRegionCommand",
+      "slot": "size"
+    },
+    "NAVAL_SIZE_REMOVE_REGION": {
+      "class": "CNavalMissionRemoveRegionCommand",
+      "slot": "size"
+    },
+    "NAVAL_VT_ADD_REGION": {
+      "class": "CNavalMissionAddRegionCommand",
+      "slot": "vt"
+    },
+    "NAVAL_VT_REMOVE_REGION": {
+      "class": "CNavalMissionRemoveRegionCommand",
+      "slot": "vt"
+    },
+    "NAVAL_VT_SET_TYPE": {
+      "class": "CNavalMissionSetTypeCommand",
+      "slot": "vt"
+    },
+    "ORDER_ARMY_GROUP_SIZE": {
+      "class": "CArmyGroupCommand",
+      "slot": "size"
+    },
+    "ORDER_ARMY_GROUP_VT": {
+      "class": "CArmyGroupCommand",
+      "slot": "vt"
+    },
+    "ORDER_CANEXEC_ASSIGN": {
+      "class": "COrderAssignCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_CANEXEC_PARADROP_SOURCE": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_CANEXEC_PARADROP_TARGET": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_EXEC_PARADROP_SOURCE": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "execute"
+    },
+    "ORDER_EXEC_PARADROP_TARGET": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "execute"
+    },
+    "ORDER_FN_CANEXE_OFFENSIVE": {
+      "class": "COrderNewFrontCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_FN_DELETE_CTOR": {
+      "class": "COrderDeleteCommand",
+      "slot": "ctor"
+    },
+    "ORDER_FN_NEW_OFFENSIVE_CMD": {
+      "class": "COrderNewFrontCommand",
+      "slot": "ctor"
+    },
+    "ORDER_FN_NEW_ROOT_CMD": {
+      "class": "COrderNewRootCommand",
+      "slot": "ctor"
+    },
+    "ORDER_FN_OFFENSIVE_EXECUTE": {
+      "class": "COrderNewFrontCommand",
+      "slot": "execute"
+    },
+    "ORDER_FN_PARADROP_SOURCE_CTOR": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "ctor"
+    },
+    "ORDER_FN_PARADROP_TARGET_CTOR": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "ctor"
+    },
+    "ORDER_FN_PLAN_CANEXE": {
+      "class": "COrderAddNewCompletePlanCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_MV_CTOR": {
+      "class": "CMoveCommand",
+      "slot": "ctor"
+    },
+    "ORDER_NR_SIZE": {
+      "class": "COrderNewRootCommand",
+      "slot": "size"
+    },
+    "ORDER_NR_VT": {
+      "class": "COrderNewRootCommand",
+      "slot": "vt"
+    },
+    "ORDER_OE_CTOR": {
+      "class": "COrderExecuteCommand",
+      "slot": "ctor"
+    },
+    "ORDER_OE_SIZE": {
+      "class": "COrderExecuteCommand",
+      "slot": "size"
+    },
+    "ORDER_OE_VT": {
+      "class": "COrderExecuteCommand",
+      "slot": "vt"
+    },
+    "ORDER_SIZE_DELETE": {
+      "class": "COrderDeleteCommand",
+      "slot": "size"
+    },
+    "ORDER_SIZE_PARADROP_SOURCE": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "size"
+    },
+    "ORDER_SIZE_PARADROP_TARGET": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "size"
+    },
+    "ORDER_VT_ASSIGN": {
+      "class": "COrderAssignCommand",
+      "slot": "vt"
+    },
+    "ORDER_VT_COMPLETE_PLAN": {
+      "class": "COrderAddNewCompletePlanCommand",
+      "slot": "vt"
+    },
+    "ORDER_VT_DELETE": {
+      "class": "COrderDeleteCommand",
+      "slot": "vt"
+    },
+    "ORDER_VT_OFFENSIVE": {
+      "class": "COrderNewFrontCommand",
+      "slot": "vt"
+    },
+    "ORDER_VT_PARADROP_SOURCE": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "vt"
+    },
+    "ORDER_VT_PARADROP_TARGET": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "vt"
+    },
+    "PEACE_DONE_CTOR": {
+      "class": "CDonePeaceConferenceCommand",
+      "slot": "ctor"
+    },
+    "PEACE_PASS_CTOR": {
+      "class": "CPassPeaceConferenceCommand",
+      "slot": "ctor"
+    },
+    "PROJECT_CANEXEC_ATTACH_SCI": {
+      "class": "CAttachScientistCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_CANEXEC_RECRUIT_SCI": {
+      "class": "CRecruitScientistCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_CANEXEC_REWARD_OPT": {
+      "class": "CPrototypeRewardOptionCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_CANEXEC_START": {
+      "class": "CStartProjectCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_CANEXEC_STOP": {
+      "class": "CStopProjectCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_CANEXEC_UNATTACH_SCI": {
+      "class": "CUnattachScientistCommand",
+      "slot": "can_execute"
+    },
+    "PROJECT_EXEC_ATTACH_SCI": {
+      "class": "CAttachScientistCommand",
+      "slot": "execute"
+    },
+    "PROJECT_EXEC_RECRUIT_SCI": {
+      "class": "CRecruitScientistCommand",
+      "slot": "execute"
+    },
+    "PROJECT_EXEC_REWARD_OPT": {
+      "class": "CPrototypeRewardOptionCommand",
+      "slot": "execute"
+    },
+    "PROJECT_EXEC_START": {
+      "class": "CStartProjectCommand",
+      "slot": "execute"
+    },
+    "PROJECT_EXEC_STOP": {
+      "class": "CStopProjectCommand",
+      "slot": "execute"
+    },
+    "PROJECT_EXEC_UNATTACH_SCI": {
+      "class": "CUnattachScientistCommand",
+      "slot": "execute"
+    },
+    "PROJECT_SIZE_ATTACH_SCI": {
+      "class": "CAttachScientistCommand",
+      "slot": "size"
+    },
+    "PROJECT_SIZE_RECRUIT_SCI": {
+      "class": "CRecruitScientistCommand",
+      "slot": "size"
+    },
+    "PROJECT_SIZE_REWARD_OPT": {
+      "class": "CPrototypeRewardOptionCommand",
+      "slot": "size"
+    },
+    "PROJECT_SIZE_START": {
+      "class": "CStartProjectCommand",
+      "slot": "size"
+    },
+    "PROJECT_SIZE_STOP": {
+      "class": "CStopProjectCommand",
+      "slot": "size"
+    },
+    "PROJECT_SIZE_UNATTACH_SCI": {
+      "class": "CUnattachScientistCommand",
+      "slot": "size"
+    },
+    "PROJECT_VT_ATTACH_SCI": {
+      "class": "CAttachScientistCommand",
+      "slot": "vt"
+    },
+    "PROJECT_VT_RECRUIT_SCI": {
+      "class": "CRecruitScientistCommand",
+      "slot": "vt"
+    },
+    "PROJECT_VT_REWARD_OPT": {
+      "class": "CPrototypeRewardOptionCommand",
+      "slot": "vt"
+    },
+    "PROJECT_VT_START": {
+      "class": "CStartProjectCommand",
+      "slot": "vt"
+    },
+    "PROJECT_VT_STOP": {
+      "class": "CStopProjectCommand",
+      "slot": "vt"
+    },
+    "PROJECT_VT_UNATTACH_SCI": {
+      "class": "CUnattachScientistCommand",
+      "slot": "vt"
+    },
+    "TRADE_CANEXEC_CREATE": {
+      "class": "CCreateTradeCommand",
+      "slot": "can_execute"
+    },
+    "TRADE_SIZE_CREATE": {
+      "class": "CCreateTradeCommand",
+      "slot": "size"
+    },
+    "TRADE_VT_CREATE": {
+      "class": "CCreateTradeCommand",
+      "slot": "vt"
+    }
+  },
+  "action_bindings": {
+    "DIPLO_ACT_AIR_BASE_ACCESS_CTOR": {
+      "class": "CAirBaseAccessAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_AIR_BASE_ACCESS_SIZE": {
+      "class": "CAirBaseAccessAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_AIR_BASE_ACCESS_VT": {
+      "class": "CAirBaseAccessAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_BOOST_POPULARITY_CTOR": {
+      "class": "CBoostPartyPopularityAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_BOOST_POPULARITY_SIZE": {
+      "class": "CBoostPartyPopularityAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_BOOST_POPULARITY_VT": {
+      "class": "CBoostPartyPopularityAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_CALL_ALLY_CTOR": {
+      "class": "CCallAllyAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_CALL_ALLY_SIZE": {
+      "class": "CCallAllyAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_CALL_ALLY_VT": {
+      "class": "CCallAllyAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_DOCKING_RIGHTS_CTOR": {
+      "class": "CDockingRightsAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_DOCKING_RIGHTS_SIZE": {
+      "class": "CDockingRightsAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_DOCKING_RIGHTS_VT": {
+      "class": "CDockingRightsAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_EMBARGO_CTOR": {
+      "class": "CEmbargoAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_EMBARGO_SIZE": {
+      "class": "CEmbargoAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_EMBARGO_VT": {
+      "class": "CEmbargoAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_GUARANTEE_CTOR": {
+      "class": "CGuaranteeAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_GUARANTEE_SIZE": {
+      "class": "CGuaranteeAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_GUARANTEE_VT": {
+      "class": "CGuaranteeAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_IMPROVE_RELATION_CTOR": {
+      "class": "CImproveRelationAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_IMPROVE_RELATION_SIZE": {
+      "class": "CImproveRelationAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_IMPROVE_RELATION_VT": {
+      "class": "CImproveRelationAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_INCREASE_AUTONOMY_CTOR": {
+      "class": "CIncreaseAutonomyAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_INCREASE_AUTONOMY_SIZE": {
+      "class": "CIncreaseAutonomyAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_INCREASE_AUTONOMY_VT": {
+      "class": "CIncreaseAutonomyAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_JOIN_ALLY_CTOR": {
+      "class": "CJoinAllyAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_JOIN_ALLY_SIZE": {
+      "class": "CJoinAllyAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_JOIN_ALLY_VT": {
+      "class": "CJoinAllyAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_MIL_ACCESS_CTOR": {
+      "class": "CMilitaryAccessAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_MIL_ACCESS_SIZE": {
+      "class": "CMilitaryAccessAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_MIL_ACCESS_VT": {
+      "class": "CMilitaryAccessAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_NON_AGGRESSION_CTOR": {
+      "class": "CNonAggressionPactAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_NON_AGGRESSION_SIZE": {
+      "class": "CNonAggressionPactAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_NON_AGGRESSION_VT": {
+      "class": "CNonAggressionPactAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_OFFER_AIR_BASE_ACCESS_CTOR": {
+      "class": "COfferAirBaseAccessAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_OFFER_AIR_BASE_ACCESS_SIZE": {
+      "class": "COfferAirBaseAccessAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_OFFER_AIR_BASE_ACCESS_VT": {
+      "class": "COfferAirBaseAccessAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_OFFER_DOCKING_RIGHTS_CTOR": {
+      "class": "COfferDockingRightsAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_OFFER_DOCKING_RIGHTS_SIZE": {
+      "class": "COfferDockingRightsAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_OFFER_DOCKING_RIGHTS_VT": {
+      "class": "COfferDockingRightsAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_OFFER_MIL_ACCESS_CTOR": {
+      "class": "COfferMilitaryAccessAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_OFFER_MIL_ACCESS_SIZE": {
+      "class": "COfferMilitaryAccessAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_OFFER_MIL_ACCESS_VT": {
+      "class": "COfferMilitaryAccessAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_RECALL_VOLUNTEERS_CTOR": {
+      "class": "CRecallVolunteerAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_RECALL_VOLUNTEERS_SIZE": {
+      "class": "CRecallVolunteerAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_RECALL_VOLUNTEERS_VT": {
+      "class": "CRecallVolunteerAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_REDUCE_AUTONOMY_CTOR": {
+      "class": "CReduceAutonomyAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_REDUCE_AUTONOMY_SIZE": {
+      "class": "CReduceAutonomyAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_REDUCE_AUTONOMY_VT": {
+      "class": "CReduceAutonomyAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_REQUEST_PUPPET_FORCES_CTOR": {
+      "class": "CRequestPuppetForcesAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_REQUEST_PUPPET_FORCES_SIZE": {
+      "class": "CRequestPuppetForcesAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_REQUEST_PUPPET_FORCES_VT": {
+      "class": "CRequestPuppetForcesAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_RETURN_EXPEDITIONARY_CTOR": {
+      "class": "CReturnAllExpeditionaryForcesAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_RETURN_EXPEDITIONARY_SIZE": {
+      "class": "CReturnAllExpeditionaryForcesAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_RETURN_EXPEDITIONARY_VT": {
+      "class": "CReturnAllExpeditionaryForcesAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_SEND_ATTACHE_CTOR": {
+      "class": "CSendAttacheAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_SEND_ATTACHE_SIZE": {
+      "class": "CSendAttacheAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_SEND_ATTACHE_VT": {
+      "class": "CSendAttacheAction",
+      "slot": "vt"
+    }
+  },
+  "fieldmap_bindings": {
+    "CO_BUILDING_STATUS": {
+      "class": "CCountry",
+      "key": "buildings"
+    },
+    "CO_CAPITAL_STATE": {
+      "class": "CCountry",
+      "key": "capital"
+    },
+    "CO_COLLABORATION_STATUS": {
+      "class": "CCountry",
+      "key": "collaboration"
+    },
+    "CO_COMMAND_POWER": {
+      "class": "CCountry",
+      "key": "command_power"
+    },
+    "CO_CONT_FOCUS_PAL": {
+      "class": "CCountry",
+      "key": "continuous_focus_palette"
+    },
+    "CO_DECISION_STATUS": {
+      "class": "CCountry",
+      "key": "decision_status"
+    },
+    "CO_DEPLOYMENT_STATUS": {
+      "class": "CCountry",
+      "key": "deployment"
+    },
+    "CO_DIPLOMACY_STATUS": {
+      "class": "CCountry",
+      "key": "diplomacy"
+    },
+    "CO_FOCUS_PROGRESS": {
+      "class": "CCountry",
+      "key": "focus"
+    },
+    "CO_FOCUS_TREE": {
+      "class": "CCountry",
+      "key": "focus_tree"
+    },
+    "CO_FUEL_STATUS": {
+      "class": "CCountry",
+      "key": "fuel_status"
+    },
+    "CO_INTEL": {
+      "class": "CCountry",
+      "key": "intel"
+    },
+    "CO_INTELLIGENCE_AGENCY": {
+      "class": "CCountry",
+      "key": "intelligence_agency"
+    },
+    "CO_LOGISTICS_STATUS": {
+      "class": "CCountry",
+      "key": "logistics"
+    },
+    "CO_MANPOWER_SUB": {
+      "class": "CCountry",
+      "key": "manpower"
+    },
+    "CO_OPERATIONS_REAL": {
+      "class": "CCountry",
+      "key": "operations"
+    },
+    "CO_ORIGINAL_CAPITAL_STATE": {
+      "class": "CCountry",
+      "key": "original_capital"
+    },
+    "CO_POLITICAL_STATUS": {
+      "class": "CCountry",
+      "key": "politics"
+    },
+    "CO_POLITICS": {
+      "class": "CCountry",
+      "key": "politics"
+    },
+    "CO_PRODUCTION_STATUS": {
+      "class": "CCountry",
+      "key": "production"
+    },
+    "CO_PROGRAM_STATUS": {
+      "class": "CCountry",
+      "key": "program_status"
+    },
+    "CO_STABILITY_BASE": {
+      "class": "CCountry",
+      "key": "stability"
+    },
+    "CO_STABILITY_COASTAL_PROT": {
+      "class": "CCountry",
+      "key": "coastal_protection_ratio"
+    },
+    "CO_STABILITY_PROPAGANDA": {
+      "class": "CCountry",
+      "key": "propaganda_stability_penalty"
+    },
+    "CO_TECHNOLOGY_STATUS": {
+      "class": "CCountry",
+      "key": "technology"
+    },
+    "CO_VARIABLES": {
+      "class": "CCountry",
+      "key": "variables"
+    },
+    "CO_WARSUPPORT_BASE": {
+      "class": "CCountry",
+      "key": "war_support"
+    },
+    "INTEL_AG_CREATED": {
+      "class": "CIntelligenceAgency",
+      "key": "is_created"
+    },
+    "INTEL_AG_CREATING": {
+      "class": "CIntelligenceAgency",
+      "key": "in_creation"
+    },
+    "INTEL_AG_CUR_UPGRADE": {
+      "class": "CIntelligenceAgency",
+      "key": "upgrade"
+    },
+    "INTEL_AG_LOGO": {
+      "class": "CIntelligenceAgency",
+      "key": "icon"
+    },
+    "INTEL_AG_NAME": {
+      "class": "CIntelligenceAgency",
+      "key": "name"
+    },
+    "INTEL_AG_QUEUE": {
+      "class": "CIntelligenceAgency",
+      "key": "captured"
+    },
+    "INTEL_AG_UPGRADES": {
+      "class": "CIntelligenceAgency",
+      "key": "upgrades"
+    },
+    "INTEL_AG_UPGRADE_PROGRESS": {
+      "class": "CIntelligenceAgency",
+      "key": "upgrade_progress"
+    },
+    "RS_PROGRESS": {
+      "class": "CResearchSlot",
+      "key": "points"
+    },
+    "RS_REQUIRED": {
+      "class": "CResearchSlot",
+      "key": "used_saved_points"
+    },
+    "RS_SPEED": {
+      "class": "CResearchSlot",
+      "key": "points_factor"
+    }
+  },
+  "live_ptr_rules": [
+    {
+      "name": "GS_STATES",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CState",
+      "kind": "array",
+      "scan_end": 2048
+    },
+    {
+      "name": "GS_PROVINCES",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CProvince",
+      "kind": "array",
+      "scan_end": 2048
+    },
+    {
+      "name": "GS_COUNTRIES",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CCountry",
+      "kind": "array",
+      "scan_end": 2048
+    },
+    {
+      "name": "GS_ARMIES",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CArmy",
+      "kind": "array",
+      "scan_end": 2048
+    },
+    {
+      "name": "GS_COMBATS",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CLandCombat",
+      "kind": "array",
+      "scan_end": 2048
+    },
+    {
+      "name": "GS_DIV_TEMPLATES",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CReferencedDivisionTemplate",
+      "kind": "array",
+      "scan_end": 2304
+    },
+    {
+      "name": "GS_EQUIPMENT",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CEquipmentVariant",
+      "kind": "array",
+      "scan_end": 2304
+    },
+    {
+      "name": "GS_WORLD_THREAT",
+      "owner_class": "CCurrentGameState",
+      "target_class": "CWorldThreat",
+      "kind": "ptr",
+      "scan_end": 2048
+    },
+    {
+      "name": "CO_MANPOWER_SUB",
+      "owner_class": "CCountry",
+      "target_class": "CCountryManpower",
+      "kind": "inline",
+      "scan_end": 1536
+    },
+    {
+      "name": "CO_TECHNOLOGY_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CTechnologyStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_PRODUCTION_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CProductionStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_DEPLOYMENT_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CDeploymentStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_DIPLOMACY_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CDiplomacyStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_POLITICAL_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CPoliticalStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_DECISION_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CDecisionStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_INTELLIGENCE_AGENCY",
+      "owner_class": "CCountry",
+      "target_class": "CIntelligenceAgency",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_RESOURCES",
+      "owner_class": "CCountry",
+      "target_class": "CCountryResources",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_FOCUS_TREE",
+      "owner_class": "CCountry",
+      "target_class": "CNationalFocusTree",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_FOCUS_PROGRESS",
+      "owner_class": "CCountry",
+      "target_class": "CNationalFocusProgress",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_FUEL_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CCountryFuelStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_EXPERIENCE_STATUS",
+      "owner_class": "CCountry",
+      "target_class": "CCountryExperienceStatus",
+      "kind": "ptr",
+      "scan_end": 5888
+    },
+    {
+      "name": "CO_OPERATIONS_REAL",
+      "owner_class": "CCountry",
+      "target_class": "CCountryOperationManager",
+      "kind": "ptr",
+      "scan_end": 5888
+    }
+  ]
+}

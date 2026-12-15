@@ -40,8 +40,8 @@ def check(name, cond, detail=""):
 
 
 def verify_profile_contents(prof):
-    check("schema_version == 1 & build_id 1.19.5.0",
-          prof["schema_version"] == 1
+    check("schema_version in (1, 2) & build_id 1.19.5.0",
+          prof["schema_version"] in (1, 2)
           and "1.19.5.0" in (prof["pe"].get("build_id") or "")
           and prof["pe"]["size_of_image"] == OW.PE_SIZE_OF_IMAGE,
           prof["pe"].get("build_id"))

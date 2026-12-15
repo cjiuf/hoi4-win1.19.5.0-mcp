@@ -331,7 +331,8 @@ def test_python_integration():
     st = _assets.summary()
     has_cli = os.path.isfile(RECALC_EXE)
     check("assets.summary() 正常返回",
-          st.get("recalc_cli") is has_cli and (not has_cli or st.get("assets_count") == 11),
+          st.get("recalc_cli") is has_cli
+          and (not st.get("manifest_present") or st.get("assets_count") == 11),
           str(st))
 
     # 验证 clear_memory_caches 生效

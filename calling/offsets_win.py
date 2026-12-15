@@ -1122,81 +1122,49 @@ DIPLO_ACT_RETURN_EXPEDITIONARY_CTOR = 0x11826C0
 DIPLO_ACT_RETURN_EXPEDITIONARY_SIZE = 0x78
 
 # ------------------------------------------------- data-driven profile overlay
-# 第二期数据驱动解耦：优先从 `calling/profile.py`（由 native/hoi4_recalc 静态重算生成）
-# 加载与当前 hoi4.exe 指纹匹配的锚点；缺失或离线环境下自动保留上方 1.19.5.0 常量回落。
+# 第二期数据驱动解耦（升级至 engine_abi v2 声明式求解器）：
+# 优先从 `calling/profile.py` + `engine_abi/spec/abi_spec.json` 动态覆盖 360+ 个
+# 跨版本符号（Anchors / 全量 RTTI VTables / 全部 Commands & Actions / Serializer Fieldmaps）；
+# 缺失或离线环境下自动保留上方 1.19.5.0 常量回落。
 try:
+    import os as _os
+    import sys as _sys
     import profile as _prof
-    _p_pe = (_prof.load() or {}).get("pe") or {}
+
+    _root_dir = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    if _root_dir not in _sys.path:
+        _sys.path.insert(0, _root_dir)
+
+    _p_loaded = _prof.load() or {}
+    _p_pe = _p_loaded.get("pe") or {}
     if _p_pe.get("build_id"):
         BUILD_ID = _p_pe["build_id"]
     if _p_pe.get("image_base"):
         PE_IMAGE_BASE = int(_p_pe["image_base"])
     if _p_pe.get("size_of_image"):
         PE_SIZE_OF_IMAGE = int(_p_pe["size_of_image"])
-    G_DEFAULT_ALLOC = _prof.anchor("G_DEFAULT_ALLOC", G_DEFAULT_ALLOC)
+
+    from engine_abi.fieldmap_win import TokenTable as _TokTbl
+    from engine_abi.resolver import ABIContext as _ABICtx
+
+    _tok_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "tokens.json.gz")
+    _abi_ctx = _ABICtx(profile=_p_loaded, tokens=_TokTbl.load_gz(_tok_path))
+    _SINGLE_VT_KEYS = {"VT_MIL_LINE", "VT_NAV_LINE"}
+    _g = globals()
+    for _k, _v in _abi_ctx.resolved.items():
+        if _k not in _g:
+            continue
+        if _k in _SINGLE_VT_KEYS and isinstance(_v, tuple) and _v:
+            _g[_k] = _v[0]
+        else:
+            _g[_k] = _v
     ALLOC_OFF = G_DEFAULT_ALLOC
-    ALLOC_VTABLE = _prof.anchor("ALLOC_VTABLE", ALLOC_VTABLE)
-    G_GAMESTATE = _prof.anchor("G_GAMESTATE", G_GAMESTATE)
-    G_IDLER = _prof.anchor("G_IDLER", G_IDLER)
-    GS_GAME_SPEED = _prof.anchor("GS_GAME_SPEED", GS_GAME_SPEED)
-    G_GAME_SPEED_SECONDS = _prof.anchor("G_GAME_SPEED_SECONDS", G_GAME_SPEED_SECONDS)
-    GS_COUNTRIES = _prof.anchor("GS_COUNTRIES", GS_COUNTRIES)
-    CO_TECHNOLOGY_STATUS = _prof.anchor("CO_TECHNOLOGY_STATUS", CO_TECHNOLOGY_STATUS)
-    CO_PRODUCTION_STATUS = _prof.anchor("CO_PRODUCTION_STATUS", CO_PRODUCTION_STATUS)
-    CO_DEPLOYMENT_STATUS = _prof.anchor("CO_DEPLOYMENT_STATUS", CO_DEPLOYMENT_STATUS)
-    CO_POLITICAL_STATUS = _prof.anchor("CO_POLITICAL_STATUS", CO_POLITICAL_STATUS)
     CO_POLITICS = CO_POLITICAL_STATUS
-    CO_FOCUS_TREE = _prof.anchor("CO_FOCUS_TREE", CO_FOCUS_TREE)
-    IDLER_PAUSE_WRITE_SITE = _prof.anchor("IDLER_PAUSE_WRITE_SITE", IDLER_PAUSE_WRITE_SITE)
-    VT_COUNTRY = _prof.anchor("VT_COUNTRY", VT_COUNTRY)
-    VT_GAMESTATE = _prof.anchor_list("VT_GAMESTATE", VT_GAMESTATE)
-    VT_CURRENT_GAMESTATE = _prof.anchor_list("VT_CURRENT_GAMESTATE", VT_CURRENT_GAMESTATE)
-    VT_STATE = _prof.anchor_list("VT_STATE", VT_STATE)
-    VT_WARGOAL = _prof.anchor("VT_WARGOAL", VT_WARGOAL)
-    VT_MIL_LINE = _prof.anchor("VT_MIL_LINE", VT_MIL_LINE)
-    VT_NAV_LINE = _prof.anchor("VT_NAV_LINE", VT_NAV_LINE)
-    VT_BUILDING_LINE = _prof.anchor("VT_BUILDING_LINE", VT_BUILDING_LINE)
-    # 其余 35 个 profile 锚点同步 overlay 到分组真源
-    SESSION_IDLER_PAUSED = _prof.anchor("IDLER_PAUSED", SESSION_IDLER_PAUSED)
-    CMD_FN_POST = _prof.anchor("FN_POST", CMD_FN_POST)
-    CMD_FN_GET_COUNTRY = _prof.anchor("FN_GET_COUNTRY", CMD_FN_GET_COUNTRY)
-    CMD_FN_RESOLVE_HANDLE = _prof.anchor("FN_RESOLVE_HANDLE", CMD_FN_RESOLVE_HANDLE)
-    CMD_FN_SET_GAME_SPEED = _prof.anchor("FN_SET_GAME_SPEED", CMD_FN_SET_GAME_SPEED)
-    CMD_QUEUE_VT_PUSH = _prof.anchor("CMD_QUEUE_VT_PUSH", CMD_QUEUE_VT_PUSH)
-    CMD_SESSION_BUSY_FLAG = _prof.anchor("SESSION_BUSY_FLAG", CMD_SESSION_BUSY_FLAG)
-    CMD_SESSION_QUEUE = _prof.anchor("SESSION_CMD_QUEUE", CMD_SESSION_QUEUE)
-    CMD_OP_NEW = _prof.anchor("OP_NEW", CMD_OP_NEW)
-    CMD_OP_DELETE_SIZED = _prof.anchor("OP_DELETE_SIZED", CMD_OP_DELETE_SIZED)
-    CMD_FN_NOOP_DTOR = _prof.anchor("FN_NOOP_DTOR", CMD_FN_NOOP_DTOR)
-    CMD_VT_BUILDING_REF = _prof.anchor("VT_BUILDING_REF", CMD_VT_BUILDING_REF)
-    CMD_VT_DECLARE_WAR = _prof.anchor("VT_DECLARE_WAR", CMD_VT_DECLARE_WAR)
-    CMD_VT_DIPLO_CMD = _prof.anchor("VT_DIPLO_CMD", CMD_VT_DIPLO_CMD)
-    CMD_FN_DIPLO_VALIDATE = _prof.anchor("FN_DIPLO_VALIDATE", CMD_FN_DIPLO_VALIDATE)
-    CMD_VT_GENERATE_WARGOAL = _prof.anchor("VT_GENERATE_WARGOAL", CMD_VT_GENERATE_WARGOAL)
-    EVENT_EVT_VTS = _prof.anchor_list("VT_EVENT", EVENT_EVT_VTS)
-    EVENT_WND_VTS = _prof.anchor_list("VT_EVENT_WINDOW", EVENT_WND_VTS)
-    EVENT_SCOPE_VT = _prof.anchor("VT_EVENT_SCOPE", EVENT_SCOPE_VT)
-    PEACE_CANEXEC_DONE = _prof.anchor("PEACE_CANEXEC_DONE", PEACE_CANEXEC_DONE)
-    PEACE_CANEXEC_PASS = _prof.anchor("PEACE_CANEXEC_PASS", PEACE_CANEXEC_PASS)
-    PEACE_DONE_VT = _prof.anchor("PEACE_DONE_VT", PEACE_DONE_VT)
-    PEACE_ENDTURN_VT = _prof.anchor("PEACE_ENDTURN_VT", PEACE_ENDTURN_VT)
-    PEACE_PASS_VT = _prof.anchor("PEACE_PASS_VT", PEACE_PASS_VT)
-    PEACE_EXEC_DONE = _prof.anchor("PEACE_EXEC_DONE", PEACE_EXEC_DONE)
-    PEACE_EXEC_ENDTURN = _prof.anchor("PEACE_EXEC_ENDTURN", PEACE_EXEC_ENDTURN)
-    PEACE_EXEC_PASS = _prof.anchor("PEACE_EXEC_PASS", PEACE_EXEC_PASS)
-    PEACE_FN_INSTALL_TURN = _prof.anchor("PEACE_FN_INSTALL_TURN", PEACE_FN_INSTALL_TURN)
-    PEACE_GET_CONF = _prof.anchor("PEACE_GET_CONF", PEACE_GET_CONF)
-    PEACE_VT_CONFERENCE = _prof.anchor("VT_PEACE_CONFERENCE", PEACE_VT_CONFERENCE)
-    PEACE_VT_TURN = _prof.anchor("VT_PEACE_TURN", PEACE_VT_TURN)
-    AIR_VT_WING = _prof.anchor_list("VT_AIRWING", AIR_VT_WING)
-    if len(AIR_VT_WING) >= 2:
+    if isinstance(AIR_VT_WING, tuple) and len(AIR_VT_WING) >= 2:
         AIR_VT_WING_MAIN, AIR_VT_WING_SECONDARY = AIR_VT_WING[0], AIR_VT_WING[1]
-    AIR_VT_WINGPOOL = _prof.anchor("VT_AIRWINGPOOL", AIR_VT_WINGPOOL)
-    NAVAL_FLEET_VTS = _prof.anchor_list("VT_FLEET", NAVAL_FLEET_VTS)
-    if NAVAL_FLEET_VTS:
+    if isinstance(NAVAL_FLEET_VTS, tuple) and NAVAL_FLEET_VTS:
         NAVAL_FLEET_VT = NAVAL_FLEET_VTS[0]
-    NAVAL_TASKFORCE_VTS = _prof.anchor_list("VT_TASKFORCE", NAVAL_TASKFORCE_VTS)
-    if NAVAL_TASKFORCE_VTS:
+    if isinstance(NAVAL_TASKFORCE_VTS, tuple) and NAVAL_TASKFORCE_VTS:
         NAVAL_TASKFORCE_VT = NAVAL_TASKFORCE_VTS[0]
 except Exception:
     pass
