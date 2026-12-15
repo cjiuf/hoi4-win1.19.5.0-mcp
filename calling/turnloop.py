@@ -23,14 +23,15 @@ import os
 import time
 
 import combat
+import offsets_win as _OW
 
-CO_PRODUCTION  = 0xF40        # CProductionStatus
-CO_DEPLOYMENT  = 0xF48        # CDeploymentStatus
-PROD_MIL_LINES = 0x58         # CPdxArray<CMilitaryProductionLine*>
-PROD_BLD_LINES = 0x70         # CPdxArray<CBuildingProductionLine*>, construction queue
-DEP_QUEUE      = 0x80         # CPdxArray<CMilitaryDeployment*>
-DEP_PROGRESS   = 0x60         # training progress (fixed point)
-DEP_TARGET     = 0x68         # target (fixed point, usually 1.0)
+CO_PRODUCTION  = _OW.CO_PRODUCTION_STATUS     # CProductionStatus*
+CO_DEPLOYMENT  = _OW.CO_DEPLOYMENT_STATUS     # CDeploymentStatus*
+PROD_MIL_LINES = _OW.PS_MIL_LINES             # CPdxArray<CMilitaryProductionLine*>
+PROD_BLD_LINES = _OW.PS_CONSTRUCTION          # CPdxArray<CBuildingProductionLine*>
+DEP_QUEUE      = _OW.CO_DEPLOYMENT_QUEUE      # CPdxArray<CMilitaryDeployment*>
+DEP_PROGRESS   = 0x60                         # 训练进度（1e5 定点数）
+DEP_TARGET     = 0x68                         # 训练目标（1e5 定点数，通常为 1.0）
 
 # 统一单次等待实时刹车上限（可通过 HOI4_WAIT_MAX_S 环境变量覆盖，范围 5..120s；
 # 默认 26s 以安全避开常见 30s MCP 客户端超时 -32001，60s+ 客户端可设 HOI4_WAIT_MAX_S=38..90）
