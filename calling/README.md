@@ -39,15 +39,17 @@ orders inside a single attach.
 | `offsets.py`, `offsets_win.py` | the offset tables, one file per build; `offsets.py` picks one for the platform |
 | `mem.py`, `call.py` | portable wrappers over the backend: typed reads, string decoding, scanning |
 | `api.py` | the `HOI4` handle: countries, dates, modifiers, console, the verified-call guard |
-| `game.py` | the macro model: focus, research, production, construction, politics, armies |
+| `game.py`, `domains/` | the macro model as mixins: focus, research, production, construction, politics, armies |
+| `*_sub/` packages | split implementations behind thin facades (`housekeep`, `events_win`, `diplomacy`, `peacewin`, `front_topology`, `macros`, `variant_win`, `airops_win`, `paradrop_sm`, `combat`, `designmeta`, `mapdata`, `cmdwin`, `armyops_win`); `_facade.py` hooks keep monkey-patches on the facade working |
+| `pdx_parser.py` | shared Paradox script parser and game-dir lookup |
 | `commands.py` | building and posting player commands, all 358 of them |
 | `pecmd.py`, `cmdwin.py` | Windows command layer: recover every `C*Command` constructor from the PE, then build and post through it |
 | `objindex.py`, `rtti.py`, `rtti_win.py`, `fieldmap.py` | class discovery: RTTI walk (Itanium and MSVC), plus field names pulled from the game's serializers |
 | `mapdata.py` | province graph, terrain, river crossings, state to province map |
 | `combat.py` | battles read from the game's own damage output |
 | `doctrine.py` | tactical constants and the encirclement search |
-| `ragemicro.py` | the per-division micro engine |
-| `turnloop.py` | sleep until something needs a decision |
+| `micro/`, `frontd.py`, `spearhead` | per-division micro (right-click moves, front tick, armor spearheads) |
+| `../autopilot/` | red-dot gates, turnloop (sleep until something needs a decision), Standing Orders |
 | `armyops.py`, `unitorders.py`, `diplomacy.py`, `legality.py` | orders, movement, diplomacy, player legality rules |
 | `savereader.py` | `HOI4bin` save parsing, for comparing countries across a campaign |
 

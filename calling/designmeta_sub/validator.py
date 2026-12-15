@@ -355,17 +355,13 @@ def validate_design(
 
 
 __all__ = [
-    "_DERIVED_PLANE_CHASSIS_RE",
-    "_DERIVED_TANK_CHASSIS_RE",
-    "_FALLBACK_DERIVED_ARCHETYPES",
-    "_FALLBACK_PLANE_ARCH_DEFAULTS",
-    "_FALLBACK_CATEGORY_EQ_TYPES",
-    "is_module_unlocked",
-    "max_allowed_upgrade_level",
-    "unlocked_modules_for_chassis",
-    "_module_slot_xp_cost",
-    "resolve_base_chassis_key",
-    "resolve_effective_chassis_key",
-    "estimate_design_stats",
+    "is_module_unlocked", "max_allowed_upgrade_level", "unlocked_modules_for_chassis",
+    "resolve_base_chassis_key", "resolve_effective_chassis_key", "estimate_design_stats",
     "validate_design",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _DERIVED_PLANE_CHASSIS_RE, _DERIVED_TANK_CHASSIS_RE, _FALLBACK_CATEGORY_EQ_TYPES,
+    _FALLBACK_DERIVED_ARCHETYPES, _FALLBACK_PLANE_ARCH_DEFAULTS,
+)

@@ -96,33 +96,24 @@ from peacewin_sub.demands import (
 )
 
 __all__ = [
-    "_OW",
-    "DONE_VT", "DONE_CTOR", "DONE_SIZE",
-    "ENDTURN_VT", "ENDTURN_SIZE",
-    "PASS_VT", "PASS_CTOR", "PASS_SIZE",
-    "CANEXEC_DONE", "CANEXEC_PASS",
-    "CONF_TURN_MAP", "CONF_BID_MAP", "CONF_SUBMIT_MAP",
-    "VT_TURN", "TURN_SIZE", "FN_INSTALL_TURN", "FN_PUSH_BACK",
-    "BUILD_CHANGE_GOV", "BUILD_LIBERATE", "BUILD_PUPPET",
-    "BUILD_NAVY", "BUILD_STATES", "BUILD_ALL",
-    "BUILDERS", "VALID_DEMAND_KINDS", "_KIND_SUGGESTIONS",
-    "ACTION_SIZE", "ACTION_SIZE_CTOR", "PUPPET_CTOR", "NAVY_CTOR",
-    "SAFE_OPTION_KINDS", "VT_PEACE_CONFERENCE", "GET_CONF", "GS_PEACE_CONF",
-    "ACT_COST", "ACT_TYPE_TAKE_STATE", "EXEC",
-    "_LAST_CONFERENCE", "_SUBMITTED_DEMANDS",
-    "validate_kinds", "_apply_profile",
-    "conference", "_tag_by_idx", "_action_key", "_action_cost",
-    "_read_existing_turn_actions", "_winner_score_info", "_owned_state_ids",
-    "_is_finalized_conference", "live_conference_readonly", "live_conference",
-    "summary", "maps", "map_size", "_map_find",
-    "execute", "_post", "done", "passed", "end_turn",
-    "_allocator", "new_turn", "install_turn", "install_turns",
-    "build_actions", "make_action", "describe",
-    "make_puppet_demands", "make_navy_demand",
-    "finish",
-    "_clear_options_cache", "options", "submit_demands",
-    "show_submitted", "add_demands",
+    "DONE_VT", "DONE_CTOR", "DONE_SIZE", "ENDTURN_VT", "ENDTURN_SIZE", "PASS_VT", "PASS_CTOR",
+    "PASS_SIZE", "CANEXEC_DONE", "CANEXEC_PASS", "CONF_TURN_MAP", "CONF_BID_MAP", "CONF_SUBMIT_MAP",
+    "VT_TURN", "TURN_SIZE", "FN_INSTALL_TURN", "FN_PUSH_BACK", "BUILD_CHANGE_GOV", "BUILD_LIBERATE",
+    "BUILD_PUPPET", "BUILD_NAVY", "BUILD_STATES", "BUILD_ALL", "BUILDERS", "VALID_DEMAND_KINDS",
+    "ACTION_SIZE", "ACTION_SIZE_CTOR", "PUPPET_CTOR", "NAVY_CTOR", "SAFE_OPTION_KINDS",
+    "VT_PEACE_CONFERENCE", "GET_CONF", "GS_PEACE_CONF", "ACT_COST", "ACT_TYPE_TAKE_STATE", "EXEC",
+    "validate_kinds", "conference", "live_conference_readonly", "live_conference", "summary",
+    "maps", "map_size", "execute", "done", "passed", "end_turn", "new_turn", "install_turn",
+    "install_turns", "build_actions", "make_action", "describe", "make_puppet_demands",
+    "make_navy_demand", "finish", "options", "submit_demands", "show_submitted", "add_demands",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _KIND_SUGGESTIONS, _LAST_CONFERENCE, _OW, _SUBMITTED_DEMANDS, _action_cost, _action_key,
+    _allocator, _apply_profile, _clear_options_cache, _is_finalized_conference, _map_find,
+    _owned_state_ids, _post, _read_existing_turn_actions, _tag_by_idx, _winner_score_info,
+)
 
 
 if __name__ == "__main__":

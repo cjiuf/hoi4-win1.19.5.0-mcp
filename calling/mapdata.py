@@ -63,54 +63,18 @@ from mapdata_sub.static_files import (
 )
 
 __all__ = [
-    # 常量、路径与进程内缓存容器
-    "_NP",
-    "GAME",
-    "HERE",
-    "CACHE",
-    "_MEM",
-    "TERRAIN_CACHE",
-    "RIVER_CACHE",
-    "STATE_CACHE",
-    "CENTROID_CACHE",
-    "AIRBASE_PROV_CACHE",
-    "MAP_SCALE_PIXEL_TO_KM",
-    "PROV_ID",
-    "PROV_STATE",
-    "STATE_ID",
-    "CO_STATES",
-    "PROV_VT_OFF",
-    "PROV_PTR_CACHE",
-    "PROV_MAX_ID",
-    "_CAP_PROV_CACHE",
-    # 静态文件解析、邻接图、河流、质心、机场与距离
-    "_np",
-    "_once",
-    "_load_definitions_raw",
-    "_load_terrain_raw",
-    "_read_bmp_indexed",
-    "_read_bmp_rgb",
-    "_build_rivers_raw",
-    "_load_state_provinces_raw",
-    "river_between",
-    "_build_adjacency_raw",
-    "_build_province_centroids_raw",
-    "_load_air_base_provinces_raw",
-    "load_definitions",
-    "load_terrain",
-    "build_adjacency",
-    "build_rivers",
-    "load_state_provinces",
-    "province_centroids",
-    "load_air_base_provinces",
-    "province_distance_km",
-    # 实时所有权、CProvince 对象与首都省
-    "province_owner_map",
-    "province_objects",
-    "capital_provinces",
-    # 实时逐省控制图、边境与统一入口
-    "_win_controller_map",
-    "province_controller_map",
-    "border_provinces",
-    "live_province_map",
+    "GAME", "HERE", "CACHE", "TERRAIN_CACHE", "RIVER_CACHE", "STATE_CACHE", "CENTROID_CACHE",
+    "AIRBASE_PROV_CACHE", "MAP_SCALE_PIXEL_TO_KM", "PROV_ID", "PROV_STATE", "STATE_ID", "CO_STATES",
+    "PROV_VT_OFF", "PROV_PTR_CACHE", "PROV_MAX_ID", "river_between", "load_definitions",
+    "load_terrain", "build_adjacency", "build_rivers", "load_state_provinces", "province_centroids",
+    "load_air_base_provinces", "province_distance_km", "province_owner_map", "province_objects",
+    "capital_provinces", "province_controller_map", "border_provinces", "live_province_map",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _CAP_PROV_CACHE, _MEM, _NP, _build_adjacency_raw, _build_province_centroids_raw,
+    _build_rivers_raw, _load_air_base_provinces_raw, _load_definitions_raw,
+    _load_state_provinces_raw, _load_terrain_raw, _np, _once, _read_bmp_indexed, _read_bmp_rgb,
+    _win_controller_map,
+)

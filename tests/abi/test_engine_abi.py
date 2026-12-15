@@ -59,6 +59,8 @@ class TestEngineABI(unittest.TestCase):
         import offsets_win as OW
 
         prof_path = os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json")
+        if not os.path.isfile(prof_path):
+            self.skipTest("profile_1.19.5.0.json 为本地 hoi4_recalc 构建产物（不入库），先运行 recalc scan 生成")
         with open(prof_path, encoding="utf-8") as fh:
             prof = json.load(fh)
         toks = TokenTable.load_gz(os.path.join(CALLING, "tokens.json.gz"))

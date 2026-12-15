@@ -31,7 +31,10 @@ from .registry import (
 )
 from .strategy_norm import _check_param, _normalize_strategy
 
-__all__ = ["_check_param", "_normalize_strategy", "_compile_stage_profile"]
+__all__ = []
+
+# 私有重导出（不列入 __all__）
+_PRIVATE_EXPORTS = (_check_param,)
 
 
 def _as_section_dict(st_raw, key, stage_path, allowed, errors, skip=()):

@@ -46,9 +46,10 @@ class HousekeepMixin(
 
 __all__ = [
     "HousekeepMixin",
-    "_LEADER_FAULTED",
-    "_REJECTED_STATE_CACHE",
-    "_REJECTED_STATE_TTL_S",
-    "_MAX_QUEUED_SYNTH_REFINERY",
-    "_MAX_OWNED_SYNTH_REFINERY_WAR",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _LEADER_FAULTED, _MAX_OWNED_SYNTH_REFINERY_WAR, _MAX_QUEUED_SYNTH_REFINERY,
+    _REJECTED_STATE_CACHE, _REJECTED_STATE_TTL_S,
+)

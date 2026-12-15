@@ -35,24 +35,13 @@ class PoliticsMixin(
 
 
 __all__ = [
-    "PoliticsMixin",
-    "PoliticsDecisionsMixin",
-    "PoliticsIdeasReadMixin",
-    "PoliticsIdeaCatalogMixin",
-    "PoliticsIdeasWriteMixin",
-    "CO_DECISIONS",
-    "CO_POLITICS",
-    "DECISION_NAME",
-    "DS_ACTIVE",
-    "DS_ALL",
-    "DS_RUNNING",
-    "DS_VISIBLE",
-    "IDEA_NAME",
-    "PL_ACTIVE_IDEAS",
-    "PL_ALL_IDEAS",
-    "PL_PARTIES",
-    "_arr",
-    "_count",
-    "item_name",
-    "read_scoped",
+    "PoliticsMixin", "PoliticsDecisionsMixin", "PoliticsIdeasReadMixin", "PoliticsIdeaCatalogMixin",
+    "PoliticsIdeasWriteMixin", "CO_DECISIONS", "CO_POLITICS", "DECISION_NAME", "DS_ACTIVE",
+    "DS_ALL", "DS_RUNNING", "DS_VISIBLE", "IDEA_NAME", "PL_ACTIVE_IDEAS", "PL_ALL_IDEAS",
+    "PL_PARTIES", "item_name", "read_scoped",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _arr, _count,
+)

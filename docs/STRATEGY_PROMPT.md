@@ -9,7 +9,7 @@
 1. **待处理事件优先**：事件 13 天未答会自动按选项 1 结算。有事件时优先根据 `applicable` 与国家利益发出 `select_event`（严禁选 `applicable=false`）。
 2. **用工具真解决红点，严禁把 `ack_red_dot` 当验证码**：
    - 单日 `ack_red_dot` 限额 4 条、同项连续签收上限 2 次，且一键可清项（空建造/空闲军工/未编师/无将领/过时产线）拒绝普通签收；
-   - 新会话若首次调用宏工具提示 `unknown tool`，先执行客户端重载（如 `mcp_load("hoi4")`）对齐工具目录；推荐以 `--profile=compact` 运行。
+   - 新会话若首次调用宏工具提示 `unknown tool`，先执行客户端重载（如 `mcp_load("hoi4")`）对齐工具目录；推荐以 `serve --compact` 运行。
    - 国策空 → `set_focus`；科研空槽（认 `slot_busy`）→ `fill_research`；内政杂活 → `housekeep`。
 3. **优先用“质量 + 产线联动”取代瞎爆弱编人海**：
    - 一旦《战略体检看板》报 `WEAK_INFANTRY_TEMPLATE` 且陆军 XP ≥ 45，**立刻调 `upgrade_template_preset(preset="inf_9_3", auto_rebalance=true, dry_run=false)`** 一步升为 9步3炮+工兵+炮支，并自动从超储步枪厂抽军工补火炮；
@@ -38,7 +38,7 @@
 
 ### 字段规则
 - **`inspect`（逃生舱，可选，最多 3 条，每回合最多 1 次）**：
-  - 允许的 `topic`（17 个）：`country`、`events`、`selectable_focuses`、`research_available`、`advisors`、`decisions`、`armies`、`war_readiness`、`combat`、`stockpile`、`resources`、`state`、`peace`、`air`、`navy`、`staff`、`health`。
+  - 允许的 `topic`（28 个）：`advisors`、`air`、`armies`、`autopilot`、`combat`、`country`、`decisions`、`diplomatic_actions`、`equipment_designer`、`events`、`front_topology`、`garrison`、`health`、`idea_catalog`、`intelligence`、`navy`、`paradrop_targets`、`peace`、`research_available`、`resources`、`selectable_focuses`、`special_projects`、`staff`、`state`、`stockpile`、`strategy_catalog`、`templates`、`war_readiness`。
 - **`actions`（有序高层动作，最多 15 条）**：
   - 政治/事件：`select_event(index?, event_id?)`、`set_focus(key)`、`select_decision(key)`、`add_idea(key)`、`hire_advisor(key, slot?)`
   - 科研/工业：`fill_research(technologies?)`、`start_research(technology, slot?)`、`add_construction(state, building, level?)`、`remove_construction(index)`、`set_production(line, amount)`、`upgrade_production(line, equipment)`、**`rebalance_production(dry_run?)`**、`housekeep(target_construction?, technologies?)`

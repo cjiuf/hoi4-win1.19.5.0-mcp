@@ -63,17 +63,17 @@ from ._fs_ops import (
 from ._fs_scan import _front_state
 
 __all__ = [
-    "CA_AVOID_STATES", "CA_PRIORITY_STATES", "HALT_ORG", "HALT_STR_PCT",
-    "MIN_ATTACK_ORG", "MIN_ATTACK_ORG_PCT", "MIN_ATTACK_STR_PCT",
-    "MOVE_ORG_PCT", "MOVE_STR_PCT", "SPEARHEAD_KEYS", "WIDTH_BASE",
-    "_CAPITAL_CACHE", "_PEAK_ORG", "_PEAK_STR", "_TEMPLATE_CACHE",
-    "_VP_CACHE", "_VP_RING_CACHE",
-    "_attack_candidates", "_attack_keep", "_capital_province", "_classify_roles",
-    "_division_width", "_enemy_state", "_free_pool", "_front_state",
-    "_halt_dying_attacks", "_is_front_src", "_launch_provs", "_lock_valid",
-    "_needed", "_own_or_held", "_pick_gap_divisions", "_required_garrison",
-    "_scan_country_locked", "_score_target", "_state_of_province",
-    "_template_meta", "_terrain_name", "_terrain_width", "_vp_provinces",
-    "_vp_ring_bonus",
-    "attack_country", "plug_border_gaps", "wartime_status", "wartime_step",
+    "CA_AVOID_STATES", "CA_PRIORITY_STATES", "HALT_ORG", "HALT_STR_PCT", "MIN_ATTACK_ORG",
+    "MIN_ATTACK_ORG_PCT", "MIN_ATTACK_STR_PCT", "MOVE_ORG_PCT", "MOVE_STR_PCT", "SPEARHEAD_KEYS",
+    "WIDTH_BASE", "attack_country", "plug_border_gaps", "wartime_status", "wartime_step",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _CAPITAL_CACHE, _PEAK_ORG, _PEAK_STR, _TEMPLATE_CACHE, _VP_CACHE, _VP_RING_CACHE,
+    _attack_candidates, _attack_keep, _capital_province, _classify_roles, _division_width,
+    _enemy_state, _free_pool, _front_state, _halt_dying_attacks, _is_front_src, _launch_provs,
+    _lock_valid, _needed, _own_or_held, _pick_gap_divisions, _required_garrison,
+    _scan_country_locked, _score_target, _state_of_province, _template_meta, _terrain_name,
+    _terrain_width, _vp_provinces, _vp_ring_bonus,
+)

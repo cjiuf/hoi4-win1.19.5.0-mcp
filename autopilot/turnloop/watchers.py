@@ -13,19 +13,15 @@ from .payload import (
 )
 
 __all__ = [
-    "WaitState",
-    "apply_fast_forward",
-    "build_wake_payload",
-    "check_stuck_paused",
-    "poll_assault_machines",
-    "run_pre_wait_gates",
-    "step_autopilot",
-    "step_housekeep_and_wartime",
+    "WaitState", "apply_fast_forward", "build_wake_payload", "check_stuck_paused",
+    "poll_assault_machines", "run_pre_wait_gates", "step_autopilot", "step_housekeep_and_wartime",
     "step_red_dots_and_obsolete",
-    "_safe_date_text",
-    "_safe_game_speed",
-    "_safe_is_paused",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _safe_game_speed,
+)
 
 _ROUTINE_PREFIXES = (
     "focus finished/changed:",

@@ -31,15 +31,22 @@ setx HOI4_PATH "D:\SteamLibrary\steamapps\common\Hearts of Iron IV"
 
 ```
 calling/          核心调用层 + 命令表/符号表
-mcp/server.py     MCP 服务端（Full 179 合规工具 / --compact 5 工具模式）
+mcp/server.py     MCP 服务端（Full 160 合规工具 + 15 debug 隐藏 / --compact 5 工具模式）
+mcp/tools/        Full 模式工具按域实现
+engine_abi/       L0 声明式 ABI 与能力域熔断（ABIContext/fieldmap/版本门禁已用于生产；CommandRunner 与能力熔断尚未接入）
+game_model/       L1 @operation 注册表（基础层，尚未接入生产工具路由）
+autopilot/        L2 红点门禁 / turnloop / Standing Orders
+mcp_server/       L3 Compact 5 工具实现
 clausewitz.py     入口：python clausewitz.py serve [--compact]
 native/           可选 Rust 扫描扩展与偏移校验源码
-research/         PE 逆向工具链 + WINDOWS_1.19.5.md 反汇编笔记 + rtti_win.pkl + 回归测试
+research/         PE 逆向工具链 + WINDOWS_1.19.5.md 反汇编笔记 + 回归测试
 docs/             策略提示词与技术说明
 ```
 
-> `calling/objindex.pkl`（50 MB）、`loc.pkl`、`evdb_win.pkl` 这些**故意没带**，
+> `calling/objindex.*`（约 50 MB）、`loc.json.gz`、`evdb_win.*` 这些运行期缓存**故意没带**，
 > 首次用到时会自动重建（几秒到几十秒）。
+> `research/windows/profile_1.19.5.0.json`（约 1.2 MB）是 `hoi4_recalc scan` 生成的本地构建产物，不入库；
+> 缺失时自动回退到 `engine_abi/spec/defaults_1.19.5.0.json` 静态基线。
 
 ---
 
@@ -104,7 +111,7 @@ the played country`）。
 | 步骤 | 调用 | 期望 |
 |---|---|---|
 | 1 | `hoi4_status` | 有 `pid` / `image_base` / `version: 1.19.5.0` / `player: GER` |
-| 2 | `hoi4_division_selftest` | `ok: true`，`identity_count == tag2index_count` |
+| 2 | `hoi4_division_selftest`（`debug` 分组，需 `HOI4_MCP_ALLOW_DEBUG=1`） | `ok: true`，`identity_count == tag2index_count` |
 | 3 | `hoi4_research_available` | 返回科技列表（第一次可能要等 10~60 秒建库） |
 | 4 | `hoi4_overview` | 有 alerts、工厂数、师数、生产/建设队列 |
 | 5 | `hoi4_date` | `source` 应为 `clock`；不是就先看第 6 节 |
@@ -143,4 +150,4 @@ the played country`）。
 ## 7. 卸载
 
 不写注册表、不改游戏文件。删掉目录、移除客户端配置里的 `hoi4` 条目即可。
-运行期只会在 `calling/` 下留几个 json/pkl 缓存（已 gitignore）。
+运行期只会在 `calling/` 下留几个 json/json.gz 缓存（不要提交）。

@@ -40,31 +40,14 @@ from ._path_move import _run_move, move_divisions
 from ._path_spread import _plan_spread_targets
 
 __all__ = [
-    "A_OOS",
-    "A_ORG",
-    "A_STR",
-    "A_TMPL",
-    "DEFAULT_GARRISON",
-    "FLAG_SETS",
-    "_MOBILE_ARMOR_KEYS",
-    "_alloc_errbuf",
-    "_allowed_tags",
-    "_border_distances",
-    "_border_provinces",
-    "_fx",
-    "_has_unsafe_shortcut",
-    "_is_mobile_or_armor_division",
-    "_land_path",
-    "_live_province_map",
-    "_nearest_border_path",
-    "_other_neighbor_borders",
-    "_pick_safe_relay",
-    "_plan_spread_targets",
-    "_reset_errbuf",
-    "_resolve",
-    "_resolve_orders_group_ptr",
-    "_run_move",
-    "deploy_to_border",
-    "mapdata_owner",
-    "move_divisions",
+    "A_OOS", "A_ORG", "A_STR", "A_TMPL", "DEFAULT_GARRISON", "FLAG_SETS", "deploy_to_border",
+    "mapdata_owner", "move_divisions",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _MOBILE_ARMOR_KEYS, _alloc_errbuf, _allowed_tags, _border_distances, _border_provinces, _fx,
+    _has_unsafe_shortcut, _is_mobile_or_armor_division, _land_path, _live_province_map,
+    _nearest_border_path, _other_neighbor_borders, _pick_safe_relay, _plan_spread_targets,
+    _reset_errbuf, _resolve, _resolve_orders_group_ptr, _run_move,
+)

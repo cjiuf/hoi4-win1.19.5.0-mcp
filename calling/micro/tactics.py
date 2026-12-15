@@ -69,17 +69,17 @@ from .spearhead import spearhead_tactical_step
 from .state_io import _date_raw
 
 __all__ = [
-    "CA_AVOID_STATES", "CA_PRIORITY_STATES", "FLAG_SETS",
-    "MIN_ATTACK_ORG_PCT", "MIN_ATTACK_STR_PCT",
-    "_DMG_HISTORY", "_ENEMY_DMG_HISTORY",
-    "_abort_losing_attacks", "_alloc_errbuf", "_allowed_tags", "_attack_keep",
-    "_border_distances", "_date_raw", "_enemy_state",
-    "_fill_reserve_hubs", "_forward_rear_divisions", "_free_pool",
-    "_garrison_captured", "_is_front_src", "_land_path", "_launch_provs",
-    "_lock_valid", "_nearest_border_path", "_needed", "_org_cycle",
-    "_own_or_held", "_pinning_attack", "_plug_state", "_required_garrison",
-    "_reset_errbuf", "_run_move", "_score_target_v5", "_stage_reserves",
-    "_state_of_province", "_tac_hook", "_terrain_name", "_terrain_width",
-    "_update_captured_tracker", "_vp_ring_bonus", "_width_attack", "_width_plan",
-    "spearhead_tactical_step",
+    "CA_AVOID_STATES", "CA_PRIORITY_STATES", "FLAG_SETS", "MIN_ATTACK_ORG_PCT",
+    "MIN_ATTACK_STR_PCT", "spearhead_tactical_step",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _DMG_HISTORY, _ENEMY_DMG_HISTORY, _abort_losing_attacks, _alloc_errbuf, _allowed_tags,
+    _attack_keep, _border_distances, _date_raw, _enemy_state, _fill_reserve_hubs,
+    _forward_rear_divisions, _free_pool, _garrison_captured, _is_front_src, _land_path,
+    _launch_provs, _lock_valid, _nearest_border_path, _needed, _org_cycle, _own_or_held,
+    _pinning_attack, _plug_state, _required_garrison, _reset_errbuf, _run_move, _score_target_v5,
+    _stage_reserves, _state_of_province, _tac_hook, _terrain_name, _terrain_width,
+    _update_captured_tracker, _vp_ring_bonus, _width_attack, _width_plan,
+)

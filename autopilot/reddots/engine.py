@@ -401,12 +401,14 @@ def summary(g: Any) -> Dict[str, Any]:
 
 
 __all__ = [
-    "AUTO_SOLVABLE_CODES", "CONFIG", "DEFAULT_CONFIG", "DETECTORS", "HERE",
-    "NON_IGNORABLE_CODES", "STATE_PATH", "STRICT_CODES", "STREAK_LIMITED_CODES",
-    "_LAST_FOCUS_CANDS", "_LOCK", "_LOW_EFFORT_REASONS", "_PERSIST_STATE", "_STATES",
-    "RedDotContext", "RedDotGuard", "_check_territory_loss", "_read_controlled_land_count",
-    "_clear_reddots_caches", "_get_state", "_is_passive_unsolvable_mission", "_make_item",
-    "_oi_ready", "_scan_raw", "_scan_raw_body", "_tier_for",
+    "AUTO_SOLVABLE_CODES", "CONFIG", "DEFAULT_CONFIG", "DETECTORS", "HERE", "NON_IGNORABLE_CODES",
+    "STATE_PATH", "STRICT_CODES", "STREAK_LIMITED_CODES", "RedDotContext", "RedDotGuard",
     "evaluate", "ack", "ack_many", "check_unpause_gate", "configure", "format_briefing_section",
     "guard_status", "reset_state", "start_guard", "stop_guard", "summary",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _LAST_FOCUS_CANDS, _LOW_EFFORT_REASONS, _check_territory_loss, _clear_reddots_caches,
+    _is_passive_unsolvable_mission, _make_item, _oi_ready, _read_controlled_land_count, _tier_for,
+)

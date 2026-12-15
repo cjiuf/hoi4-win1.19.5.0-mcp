@@ -27,16 +27,6 @@ class ResearchMixin(
 
 
 __all__ = [
-    "ResearchMixin",
-    "ResearchDbMixin",
-    "ResearchSlotsMixin",
-    "ResearchStartMixin",
-    "ResearchDoctrinesMixin",
-    "TECH_IDS_CACHE",
-    "_LEGACY_TECH_IDS_CACHE",
-    "DLC_MUTEX_FOLDERS",
-    "_LAR_DISABLED_TECHS",
-    "DOCTRINE_LOC",
-    "_DOCTRINE_LOC_TO_KEY",
-    "_DOCTRINE_SLOT_SERVICES",
+    "ResearchMixin", "ResearchDbMixin", "ResearchSlotsMixin", "ResearchStartMixin",
+    "ResearchDoctrinesMixin", "TECH_IDS_CACHE", "DLC_MUTEX_FOLDERS", "DOCTRINE_LOC",
 ]

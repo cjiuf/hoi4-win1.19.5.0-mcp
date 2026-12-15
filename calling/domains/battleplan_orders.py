@@ -26,11 +26,11 @@ class BattleplanOrdersMixin(
 
 
 __all__ = [
-    "BattleplanAssaultsMixin",
-    "BattleplanFrontsMixin",
-    "BattleplanOrderOpsMixin",
-    "BattleplanOrdersMixin",
-    "BattleplanReadinessMixin",
-    "FRONT_SNAPSHOT_PATH",
-    "_wargoal_gate",
+    "BattleplanAssaultsMixin", "BattleplanFrontsMixin", "BattleplanOrderOpsMixin",
+    "BattleplanOrdersMixin", "BattleplanReadinessMixin", "FRONT_SNAPSHOT_PATH",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _wargoal_gate,
+)

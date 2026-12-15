@@ -254,8 +254,12 @@ class TurnLoop:
 
 
 __all__ = [
-    "ALL_SIGNALS", "CO_DEPLOYMENT", "CO_PRODUCTION", "DEFAULT_WAIT_MAX_S",
-    "DEP_PROGRESS", "DEP_QUEUE", "DEP_TARGET", "PROD_BLD_LINES", "PROD_MIL_LINES",
-    "TurnLoop", "_fx", "_public", "deployment_status", "factory_status",
-    "resolve_wait_timeout", "snapshot", "wait_max_seconds", "wake_reasons",
+    "ALL_SIGNALS", "CO_DEPLOYMENT", "CO_PRODUCTION", "DEFAULT_WAIT_MAX_S", "DEP_PROGRESS",
+    "DEP_QUEUE", "DEP_TARGET", "PROD_BLD_LINES", "PROD_MIL_LINES", "TurnLoop", "deployment_status",
+    "factory_status", "resolve_wait_timeout", "snapshot", "wait_max_seconds", "wake_reasons",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _fx,
+)

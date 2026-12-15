@@ -44,28 +44,15 @@ from macros_sub.templates import (
 )
 
 __all__ = [
-    # 预设库与装备/库存分类基础函数
-    "TEMPLATE_PRESETS",
-    "_safe_tag",
-    "_prod_family",
-    "_sum_stockpile_by_family",
-    "_normalize_extra_demand",
-    "_classify_equipment_transition",
-    # 产线平滑换装与全盘配平宏
-    "upgrade_production_line",
-    "rebalance_production",
-    # 师编制识别、XP 估算与一键预设升级
-    "_read_template_comp",
-    "_pick_template_for_role",
-    "_estimate_template_xp_cost",
-    "upgrade_template_preset",
-    # 战略多线兵力划分与补给防抽空部署
-    "plan_front_allocation",
-    # 敌方装甲威胁扫描与战略体检看板
-    "_BATTALION_ARMOR_BASE",
-    "_estimate_template_armor",
-    "_estimate_infantry_piercing",
-    "_scan_enemy_armor_threat",
-    "strategic_health_board",
+    "TEMPLATE_PRESETS", "upgrade_production_line", "rebalance_production",
+    "upgrade_template_preset", "plan_front_allocation", "strategic_health_board",
     "format_health_board_markdown",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _BATTALION_ARMOR_BASE, _classify_equipment_transition, _estimate_infantry_piercing,
+    _estimate_template_armor, _estimate_template_xp_cost, _normalize_extra_demand,
+    _pick_template_for_role, _prod_family, _read_template_comp, _safe_tag,
+    _scan_enemy_armor_threat, _sum_stockpile_by_family,
+)

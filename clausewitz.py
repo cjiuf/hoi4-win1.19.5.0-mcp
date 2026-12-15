@@ -111,11 +111,19 @@ def cmd_status(args):
     g.read_only = True
     info = session.info(g)
     c = g.player()
+    s = c.summary() if callable(getattr(c, "summary", None)) else None
+    if not isinstance(s, dict):
+        s = {}
+    civ = s.get("civilian_factories", c.civilian_factories)
+    mil = s.get("military_factories", c.military_factories)
+    dock = s.get("naval_dockyards", c.naval_dockyards)
+    pp = s.get("political_power", c.political_power)
+    stab = s.get("stability", c.stability_base)
+    ws = s.get("war_support", c.war_support_base)
     print("%s  --  %s (%s)" % (info["date"], info["my_country"], info["my_tag"]))
-    print("  factories : %d civilian  %d military  %d dockyards"
-          % (c.civilian_factories, c.military_factories, c.naval_dockyards))
+    print("  factories : %d civilian  %d military  %d dockyards" % (civ, mil, dock))
     print("  political power: %d   stability: %.0f%%   war support: %.0f%%"
-          % (c.political_power, c.stability_base * 100, c.war_support_base * 100))
+          % (pp, float(stab) * 100, float(ws) * 100))
     pc = info.get("player_count")
     pc_txt = "%d" % int(pc) if isinstance(pc, int) else "?"
     print("  multiplayer: %s (%s players)" % (info.get("is_multiplayer"), pc_txt))

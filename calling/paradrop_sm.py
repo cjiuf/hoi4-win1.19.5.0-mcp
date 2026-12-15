@@ -53,40 +53,18 @@ from paradrop_sub.state_io import (
 )
 
 __all__ = [
-    # 共享常量、类型别名与进程锁
-    "PARADROP_SM_PATH",
-    "COASTAL_SM_PATH",
-    "DEFAULT_MIN_AIR_SUPERIORITY",
-    "DEFAULT_MIN_TRANSPORT_PLANES",
-    "DEFAULT_MIN_NAVAL_SUPREMACY",
-    "_FIGHTER_KEYS",
-    "Tuple_Or_None",
-    "_STATE_LOCK",
-    # 路径解析与状态持久化
-    "_path",
-    "_coastal_path",
-    "_tag_of",
-    "_load_state",
-    "_save_state",
-    "has_armed_task",
-    "has_armed_coastal_task",
-    # P2.2 空降突袭只读探测与状态机
-    "_infer_region_for_province",
-    "_pick_source_province",
-    "_count_transport_planes_at",
-    "_estimate_air_superiority",
-    "_check_paratroopers_at_source",
-    "evaluate_readiness",
-    "arm_paradrop_assault",
-    "disarm_paradrop_assault",
-    "paradrop_assault_status",
-    "poll_paradrop_assault",
-    # P3.1 海狮联合突击只读探测与状态机
-    "_estimate_naval_supremacy",
-    "_check_troops_at_port",
-    "evaluate_coastal_readiness",
-    "arm_coastal_assault",
-    "disarm_coastal_assault",
-    "coastal_assault_status",
-    "poll_coastal_assault",
+    "PARADROP_SM_PATH", "COASTAL_SM_PATH", "DEFAULT_MIN_AIR_SUPERIORITY",
+    "DEFAULT_MIN_TRANSPORT_PLANES", "DEFAULT_MIN_NAVAL_SUPREMACY", "Tuple_Or_None",
+    "has_armed_task", "has_armed_coastal_task", "evaluate_readiness", "arm_paradrop_assault",
+    "disarm_paradrop_assault", "paradrop_assault_status", "poll_paradrop_assault",
+    "evaluate_coastal_readiness", "arm_coastal_assault", "disarm_coastal_assault",
+    "coastal_assault_status", "poll_coastal_assault",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _FIGHTER_KEYS, _STATE_LOCK, _check_paratroopers_at_source, _check_troops_at_port,
+    _coastal_path, _count_transport_planes_at, _estimate_air_superiority,
+    _estimate_naval_supremacy, _infer_region_for_province, _load_state, _path,
+    _pick_source_province, _save_state, _tag_of,
+)

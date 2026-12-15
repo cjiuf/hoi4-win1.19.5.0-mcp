@@ -19,14 +19,16 @@ from .validators import (
 )
 
 __all__ = [
-    "_format_no_valid_divisions", "_valid_division_ptrs", "can_division_paradrop",
-    "validate_division_ptrs", "validate_orders_group_ptr",
-    "_heap", "_ptrs", "_prov_ids", "_mkhandlearray", "_mkptrarray", "_mkintarray",
-    "_tagbuf", "theatre", "theatres", "create_army", "armies", "_children_of",
-    "army_info", "create_army_group", "country_divisions", "divisions_of",
-    "owned_provinces", "paratrooper_divisions", "orders_groups", "og_info",
+    "can_division_paradrop", "validate_division_ptrs", "validate_orders_group_ptr", "theatre",
+    "theatres", "create_army", "armies", "army_info", "create_army_group", "country_divisions",
+    "divisions_of", "owned_provinces", "paratrooper_divisions", "orders_groups", "og_info",
     "leader_skills", "group_divisions",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _valid_division_ptrs,
+)
 
 
 def _heap(x):

@@ -487,9 +487,12 @@ class HOI4(ClockMixin):
 __all__ = [
     "DATE_ADDR_CACHE", "DATE_AHEAD_FRESH_DAYS", "DATE_AHEAD_REJECT_DAYS",
     "DATE_MIDNIGHT_AHEAD_DAYS", "VERIFIED_CALLS", "MP_SAFE_CALLS", "SCOPE_CALL_ALLOW",
-    "ConsoleResult", "Country", "HOI4", "Proc", "Injector", "CallError",
-    "_read_chunk", "_malloc_trim", "_s64", "_sdiv",
-    "date_to_parts", "parts_to_date", "pick_live_date", "date_bookmark_shape", "date_plausible",
-    "multiplayer_detected", "_load_stat_calls", "allow_call",
-    "_clone_cached", "read_scoped", "enter_read_scope",
+    "ConsoleResult", "Country", "HOI4", "Proc", "Injector", "CallError", "date_to_parts",
+    "parts_to_date", "pick_live_date", "date_bookmark_shape", "date_plausible",
+    "multiplayer_detected", "allow_call", "read_scoped", "enter_read_scope",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _malloc_trim, _read_chunk, _sdiv,
+)

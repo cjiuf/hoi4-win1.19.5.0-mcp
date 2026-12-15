@@ -44,8 +44,6 @@ RAW_RVA_EXEMPT_FILES = {
     "calling/offsets_win.py",
     "calling/offsets.py",
     "calling/process/winject.py",
-    "engine_abi/profile.py",
-    "engine_abi/winject.py",
 }
 
 _BRANCH_NODES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.ExceptHandler, ast.With, ast.AsyncWith)

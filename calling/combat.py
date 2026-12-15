@@ -51,28 +51,21 @@ from combat_sub.activity import (
 )
 
 __all__ = [
-    # 偏移代理、状态注册模块与平台开关
-    "O", "_SS", "_WIN", "_VALID_ARMY_HANDLE_TYPES", "_offset_or_die", "_fx",
-    # 偏移常量（全部源自 offsets / offsets_win）
-    "G_GAMESTATE", "GS_COMBATS",
-    "LC_SIDE_A", "LC_SIDE_B", "LC_PROVINCE", "LC_TERRAIN",
+    "O", "G_GAMESTATE", "GS_COMBATS", "LC_SIDE_A", "LC_SIDE_B", "LC_PROVINCE", "LC_TERRAIN",
     "TERRAIN_NAME", "CB_ALL", "CB_FRONT", "CB_RESERVES", "CB_RETREAT", "DAMAGE_RATES",
-    "CB_GROUND_STR", "CB_GROUND_ORG", "CB_AIR_STR", "CB_AIR_ORG",
-    "A_HANDLE", "A_STR", "A_ORG", "A_XP", "A_OOS", "A_TAG", "A_MANPOWER", "A_KILLED",
-    "A_TMPL", "A_STR_DAMAGE", "A_ORG_DAMAGE", "ATTACK_PROV", "PROV_ID",
-    "CO_ARMIES_IN_COMBAT", "CO_DIPLOMACY_STATUS", "DS_WAR_RELATIONS",
-    "WR_FIRST", "WR_SECOND", "WR_INSTIGATOR", "WR_THREAT",
-    "WR_WIN_VTABLE", "WR_WIN_A", "WR_WIN_B", "WR_WIN_A2", "WR_WIN_B2",
-    # 阈值常量与会话级缓存容器
-    "MIN_RATE", "TREND_MAX_SAMPLES", "TREND_MAX_GAP_HOURS",
-    "TREND_EPS_ORG_PER_DAY", "TREND_GREEN_EDGE", "TREND_RED_EDGE",
-    "_HIST", "_LAST_PREV", "_COMBAT_TREND_HIST", "_COUNTRY_ID_MAP_CACHE", "_WR_CACHE",
-    # 活跃陆战、胜负研判与跨帧趋势评估
-    "_divs", "_side", "combats", "verdict", "_current_date_raw",
+    "CB_GROUND_STR", "CB_GROUND_ORG", "CB_AIR_STR", "CB_AIR_ORG", "A_HANDLE", "A_STR", "A_ORG",
+    "A_XP", "A_OOS", "A_TAG", "A_MANPOWER", "A_KILLED", "A_TMPL", "A_STR_DAMAGE", "A_ORG_DAMAGE",
+    "ATTACK_PROV", "PROV_ID", "CO_ARMIES_IN_COMBAT", "CO_DIPLOMACY_STATUS", "DS_WAR_RELATIONS",
+    "WR_FIRST", "WR_SECOND", "WR_INSTIGATOR", "WR_THREAT", "WR_WIN_VTABLE", "WR_WIN_A", "WR_WIN_B",
+    "WR_WIN_A2", "WR_WIN_B2", "MIN_RATE", "TREND_MAX_SAMPLES", "TREND_MAX_GAP_HOURS",
+    "TREND_EPS_ORG_PER_DAY", "TREND_GREEN_EDGE", "TREND_RED_EDGE", "combats", "verdict",
     "evaluate_combat_trend", "record_combat_trend", "report", "we_attack", "neighbours_of",
-    # 师级实时战斗活动采样
-    "_scan", "activity", "active_division_combats",
-    # 国家 ID 映射与纯只读战态检测
-    "_country_id_map", "_war_relation_ptrs", "_war_relations_win",
-    "war_relations", "_enemies_from_armies", "at_war", "enemy_tags",
+    "activity", "active_division_combats", "war_relations", "at_war", "enemy_tags",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _COMBAT_TREND_HIST, _COUNTRY_ID_MAP_CACHE, _HIST, _LAST_PREV, _SS, _VALID_ARMY_HANDLE_TYPES,
+    _WIN, _WR_CACHE, _country_id_map, _current_date_raw, _divs, _enemies_from_armies, _fx,
+    _offset_or_die, _scan, _side, _war_relation_ptrs, _war_relations_win,
+)

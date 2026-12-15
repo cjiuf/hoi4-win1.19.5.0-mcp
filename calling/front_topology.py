@@ -54,42 +54,17 @@ from front_topology_sub.theatres import (
 )
 
 __all__ = [
-    # 常量与进程内缓存容器
-    "_STATIC_CACHE",
-    "_CTRL_SNAPSHOT_RING",
-    "MAX_SNAPSHOT_DAYS",
-    "BRIEF_FRONT_MAX_TOKENS",
-    "_TERRAIN_PENALTY_RANK",
-    "_FIGHTER_KEYS",
-    "_CAS_KEYS",
-    "_TRANSPORT_KEYS",
-    "_game_dir",
-    "_iter_named_blocks",
-    "_strip_comments",
-    # 静态解析、通用辅助与 14 天快照
-    "_estimate_tokens",
-    "_state_name",
-    "load_strategic_regions",
-    "load_static_ports",
-    "record_control_snapshot",
-    "compute_progress_7d",
-    # 战区切分与本土锚点
-    "_read_faction_allies",
-    "_read_major_tags",
-    "_capital_homeland_anchors",
-    "build_theatres",
-    # 补给负载与瓶颈诊断
-    "_fast_our_supply_load",
-    "diagnose_supply_bottlenecks",
-    # 空军战区摘要
-    "_classify_plane_role",
-    "summarize_air_theatres",
-    # 战机雷达：包围切口与空防港口
-    "find_undefended_ports",
-    "_worst_terrain",
-    "find_encirclement_opportunities",
-    # 对外详查入口与战时简报渲染
-    "inspect_front_topology",
-    "build_brief_front_summary",
+    "MAX_SNAPSHOT_DAYS", "BRIEF_FRONT_MAX_TOKENS", "load_strategic_regions", "load_static_ports",
+    "record_control_snapshot", "compute_progress_7d", "build_theatres",
+    "diagnose_supply_bottlenecks", "summarize_air_theatres", "find_undefended_ports",
+    "find_encirclement_opportunities", "inspect_front_topology", "build_brief_front_summary",
     "format_brief_section",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _CAS_KEYS, _CTRL_SNAPSHOT_RING, _FIGHTER_KEYS, _STATIC_CACHE, _TERRAIN_PENALTY_RANK,
+    _TRANSPORT_KEYS, _capital_homeland_anchors, _classify_plane_role, _estimate_tokens,
+    _fast_our_supply_load, _game_dir, _iter_named_blocks, _read_faction_allies, _read_major_tags,
+    _state_name, _strip_comments, _worst_terrain,
+)

@@ -20,13 +20,13 @@
 
 <p align="center">
   <b>面向 Windows x64 <code>Hearts of Iron IV 1.19.5.0</code> 的原生内存观测与合规指令自动化平台</b><br>
-  <sub>Win32 纯只读实时采集 · 引擎原生 <code>CCommandQueue</code> 合规发令 · 双模式 MCP（Full 179 合规工具 / Compact 5 工具）</sub>
+  <sub>Win32 纯只读实时采集 · 引擎原生 <code>CCommandQueue</code> 合规发令 · 双模式 MCP（Full 160 合规工具 + 15 debug 隐藏 / Compact 5 工具）</sub>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/HOI4-1.19.5.0%20(Operation%20Postern)-2b3440?style=for-the-badge">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20PE-3d6b4a?style=for-the-badge">
-  <img src="https://img.shields.io/badge/MCP-Full%20179%20%7C%20Compact%205-c8a04a?style=for-the-badge">
+  <img src="https://img.shields.io/badge/MCP-Full%20160%20%7C%20Compact%205-c8a04a?style=for-the-badge">
   <img src="https://img.shields.io/badge/Acceleration-Rust%20PyO3%20%2B%20Rayon-a85520?style=for-the-badge">
   <img src="https://img.shields.io/badge/License-MIT-3d6b4a?style=for-the-badge">
 </p>
@@ -40,7 +40,7 @@
 本项目通过 **Win32 `ReadProcessMemory` 零停表纯只读采集** 与 **游戏原生 `CCommandQueue` 玩家命令队列发令**，让大模型像真实玩家一样读取战局并发出合规指令：
 
 - **非作弊路径**：所有操作均构造游戏原生 `CCommand` 并通过引擎自身的 `CanExecute` 校验，禁用控制台与键鼠画面点击注入。
-- **双模式 MCP 服务端**：支持 **Full 模式（179 个细粒度合规工具，`hoi4_debug_*` 默认关闭）** 与 **Compact 5 工具极简模式（Schema < 1k tokens，含 72 项 Plan DSL 动作与 28 项按需深查主题）**，零第三方 MCP SDK 依赖。
+- **双模式 MCP 服务端**：支持 **Full 模式（160 个细粒度合规工具；另有 15 个调试/自检工具归入 `debug` 隐藏分组，默认关闭）** 与 **Compact 5 工具极简模式（Schema < 1k tokens，含 72 项 Plan DSL 动作与 28 项按需深查主题）**，零第三方 MCP SDK 依赖。
 - **可选 Rust 原生加速**：内置 `native/hoi4_fastmem`（PyO3 + Rayon 多核 Win32 内存扫描与批量读取），缺失时自动无缝回落纯 Python/numpy 路径。
 
 ---
@@ -55,7 +55,7 @@
 
 ### 已实现上游未实现的主要功能
 
-上游 Roadmap 的三项未勾选项均已完成：**Windows 移植**（PE 后端 + 偏移表重新实测）、**Air and navy micro**（上游注明命令已提取但从未实机发射）、**Peace conference automation**（和会诉求程序化提交与收尾）。上游标注为“已提取参数布局但未在游戏内测试”的四块命令区——师编制、空军任务、海军、情报——本仓库同样完成了实机验证与封装。此外新增了上游完全没有的战区态势、变体设计器、跨海状态机、MOD 解析与 Compact 极简模式。工具数由上游的 107 增至 **179**（`tools/list` 实际暴露数）。
+上游 Roadmap 的三项未勾选项均已完成：**Windows 移植**（PE 后端 + 偏移表重新实测）、**Air and navy micro**（上游注明命令已提取但从未实机发射）、**Peace conference automation**（和会诉求程序化提交与收尾）。上游标注为“已提取参数布局但未在游戏内测试”的四块命令区——师编制、空军任务、海军、情报——本仓库同样完成了实机验证与封装。此外新增了上游完全没有的战区态势、变体设计器、跨海状态机、MOD 解析与 Compact 极简模式。工具数由上游的 107 增至 **175**（默认 `tools/list` 暴露 160，另 15 个调试/自检工具归入 `debug` 隐藏分组）。
 
 ### 仍待细化的边缘项
 - **跨海海运增援高层封装**（`CTransportUnitCommand` 偏移已定位，待补高层调用封装；当前夺港后可由前线订单自动海运）
@@ -73,20 +73,20 @@
                                   │ JSON-RPC 2.0 over stdio
 ┌─────────────────────────────────▼────────────────────────────────────┐
 │  clausewitz.py / mcp/server.py                                       │
-│    • Full 模式：179 个细粒度合规 hoi4_* 工具                          │
-│    • Compact 模式：5 工具 + turnengine（72 动作 / 28 深查 / 门禁）    │
+│    • Full 模式：160 合规工具（+15 debug 隐藏，mcp/tools/ 按域拆分）   │
+│    • Compact 模式：5 工具 + mcp_server/compact（72 动作 / 28 深查）  │
 └──────────────────┬───────────────────────────────┬───────────────────┘
                    │ 纯只读观测                     │ 原生命令队列发令
 ┌──────────────────▼────────────────┐ ┌────────────▼───────────────────┐
-│  calling/ (核心调用层)             │ │  calling/cmdwin.py & winject   │
+│  calling/ (核心调用层)             │ │  cmdwin(+cmdwin_sub) & winject │
 │    • mem.py / fastmem.py (Rust)   │ │    • W^X 双页隔离 + 精确版本闸  │
-│    • game.py / offsets_win.py     │ │    • 原生 ctor + CanExecute    │
+│    • game.py + domains/ Mixin     │ │    • 原生 ctor + CanExecute    │
 │    • front_topology / doctrine    │ │    • fake_vtable 防跨堆释放     │
 │    • designmeta / variant_win     │ │    • post_drained 回读核验      │
 │    • armyops_win / airops_win     │ │                                │
 │    • intel_win / projects_win     │ │                                │
 │    • paradrop_sm / divreserve     │ │                                │
-│    • macros / autopilot / reddots │ │                                │
+│    • macros / micro / frontd      │ │                                │
 └──────────────────┬────────────────┘ └────────────┬───────────────────┘
                    │ ReadProcessMemory              │ CCommandQueue::Post
 ┌──────────────────▼───────────────────────────────▼───────────────────┐
@@ -131,7 +131,7 @@ python clausewitz.py status
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve --compact
   ```
-- **Full 179 工具全量模式**（全部 `hoi4_debug_*` 调试/作弊工具默认禁用且隐藏；仅限本地逆向调试时可设 `HOI4_MCP_ALLOW_DEBUG=1`，而 `hoi4_debug_eval` 需同时显式设置 `HOI4_MCP_ALLOW_EVAL=1`）：
+- **Full 160 工具全量模式**（全部 `hoi4_debug_*` 调试/作弊工具及 10 个自检/逆向工具（`debug` 分组）默认禁用且隐藏；仅限本地逆向调试时可设 `HOI4_MCP_ALLOW_DEBUG=1`，而 `hoi4_debug_eval` 需同时显式设置 `HOI4_MCP_ALLOW_EVAL=1`）：
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve
   ```
@@ -159,12 +159,19 @@ powershell -File native/hoi4_fastmem/build_win.ps1
 | 路径 | 说明 |
 |---|---|
 | `clausewitz.py` | 统一入口：`serve`（`--compact`）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
-| `calling/` | 核心内存读写、游戏对象模型、PE `1.19.5.0` 偏移表 `offsets_win.py`、命令表与运营兜底模块 |
-| `mcp/` | 零依赖 stdio MCP 服务端 `server.py` 与 Windows 客户端配置模板 |
-| `native/` | `hoi4_fastmem`（Rust Win32 扫描扩展）与 `hoi4_recalc`（PE 偏移校验工具） |
+| `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`、`defaults_1.19.5.0.json`、能力域 Fail-Closed 熔断与 `CommandRunner`（`ABIContext`/`fieldmap_win`/版本门禁与 `BASE_INIT` 已用于生产路径；`CommandRunner` 与能力域熔断尚未接入） |
+| `game_model/` | L1 统一 `@operation` 注册表（基础层：目前仅单测覆盖，生产工具仍走 `mcp/tools/` + `mcp_server/compact` 内置表） |
+| `calling/` | 核心内存读写与游戏对象模型（`game.py` + `domains/` Mixin；大模块均拆为 `*_sub/` 子包 + 薄门面）、命令表 |
+| `autopilot/` | L2 自动驾驶：`reddots/` 红点门禁、`turnloop/`、`orders/` Standing Orders |
+| `mcp_server/compact/` | L3 Compact 5 工具（Plan DSL 动作/深查主题数据化规格） |
+| `mcp/` | 零依赖 stdio MCP 服务端 `server.py`（协议内核）+ `tools/` 按域拆分的工具实现与客户端配置模板 |
+| `native/` | `hoi4_fastmem`（Rust Win32 扫描扩展）与 `hoi4_recalc` v2（跨版本 PE 偏移重算：`scan` / `diff --old --new` / `assets`） |
 | `research/` | PE `1.19.5.0` 反汇编参考笔记 `WINDOWS_1.19.5.md`、离线反汇编工具链与回归测试 `research/windows/test_*.py` |
 | `docs/` | 策略参考提示词 `STRATEGY_PROMPT.md` 与定点数/动态变量说明 |
 | `tools/` | 独立分发压缩包构建脚本 `build_bundle.py` |
+
+> **说明**：`engine_abi/`（L0）的 `ABIContext`/`fieldmap_win`/版本门禁已在生产路径使用；尚未接线的是 `CommandRunner`/`dispatch_command`、`rtti_probe` 与能力域熔断，以及 `game_model/`（L1）的 `@operation` 注册表（目前无生产调用方，工具路由仍由 `mcp/tools/` 与 `mcp_server/compact` 承担）。
+> `research/windows/profile_1.19.5.0.json` 是 `hoi4_recalc scan` 生成的本地构建产物（约 1.2 MB，随重算变动），已加入 `.gitignore` 不再入库；首次 clone 后自行运行 `hoi4_recalc scan --exe <hoi4.exe> --out research/windows/profile_1.19.5.0.json` 生成，缺失时自动回退到 `engine_abi/spec/defaults_1.19.5.0.json` 的静态基线。
 
 ---
 
@@ -175,6 +182,8 @@ powershell -File native/hoi4_fastmem/build_win.ps1
 ```powershell
 python tests/run_hermetic.py --with-legacy -q
 python research/windows/test_offsets_single_source.py
+python tests/test_architecture_guard.py      # 架构棘轮：≤500 行/文件、≤100 行/函数、0 循环依赖、0 裸 RVA
+python tests/test_mcp_schema_contract.py     # Full/Compact 工具契约
 ```
 
 ---

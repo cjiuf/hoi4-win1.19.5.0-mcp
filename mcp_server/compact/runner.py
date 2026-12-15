@@ -359,17 +359,15 @@ def wait_and_brief(
 
 
 __all__ = [
-    "ACTION_HANDLERS", "ACTION_SPECS", "ALLOWED_ACTIONS", "ALLOWED_INSPECT_TOPICS",
-    "HERE", "MAX_ACTIONS_PER_TURN", "MAX_INSPECT_QUERIES", "MAX_MEMO_CHARS",
-    "STATE_PATH", "TOPIC_HANDLERS",
-    "_NO_FOREGROUND_NEEDED", "_build_turn_brief_body", "_check_arg_type",
-    "_compact_staff_report", "_dispatch_action", "_empty_turn_state",
-    "_estimate_tokens", "_filter_visible_decisions", "_fmt_num",
-    "_has_empty_orders", "_normalize_action_args", "_proc_start_ticks",
-    "_process_alive", "_quiesce_after_pause", "_render_brief_markdown",
-    "_run_inspect_one", "_safe_call", "_state_belongs_to_session",
-    "_summarize_action_result", "_version_guard", "_window_guard",
-    "build_turn_brief", "execute_plan", "inspect_topics",
-    "load_turn_state", "reset_turn_state", "save_turn_state",
-    "validate_plan", "wait_and_brief",
+    "ACTION_HANDLERS", "ACTION_SPECS", "ALLOWED_ACTIONS", "ALLOWED_INSPECT_TOPICS", "HERE",
+    "MAX_ACTIONS_PER_TURN", "MAX_INSPECT_QUERIES", "MAX_MEMO_CHARS", "STATE_PATH", "TOPIC_HANDLERS",
+    "build_turn_brief", "execute_plan", "inspect_topics", "load_turn_state", "reset_turn_state",
+    "save_turn_state", "validate_plan", "wait_and_brief",
 ]
+
+# 私有重导出（不列入 __all__；保留 `from x import _name` 兼容，同时让静态检查识别为已使用）
+_PRIVATE_EXPORTS = (
+    _build_turn_brief_body, _check_arg_type, _compact_staff_report, _empty_turn_state,
+    _estimate_tokens, _filter_visible_decisions, _fmt_num, _has_empty_orders,
+    _render_brief_markdown, _run_inspect_one, _state_belongs_to_session,
+)
