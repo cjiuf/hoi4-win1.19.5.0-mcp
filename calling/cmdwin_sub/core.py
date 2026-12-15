@@ -138,7 +138,7 @@ def command_queue(game):
 
 def enqueue(game, cmd, tick=None, seq=None):
     """写入会话 tick/seq 后直接压入 CCommandQueue。"""
-    _ensure_live_version(game, only_if_live=True)
+    cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     p = game.p
     s = cw_hook("session", session)(game)
     if tick is None:
@@ -203,7 +203,7 @@ def _call_done_fn(done_fn):
 def post_drained(game, cmd, seconds=2.0, done_fn=None):
     """暂停态先安全入队再短暂解暂停消费命令，随后严格恢复原暂停状态。"""
     import session as S
-    _ensure_live_version(game, only_if_live=True)
+    cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     p = game.p
     idl = p.u64(p.base + S.G_IDLER)
     if not idl:

@@ -132,7 +132,7 @@ def _collect_metrics() -> Dict[str, object]:
                 if imp in calling_mods and imp != src_mod:
                     call_graph[src_mod].add(imp)
 
-        # 3. 裸 PE RVA 字面量检查（排除 2 的幂与常见常量掩码）
+        # 3. 裸 PE RVA 十六进制字面量检查（排除 2 的幂、常见掩码及普通十进制业务常数）
         if rel not in RAW_RVA_EXEMPT_FILES:
             rva_cnt = 0
             for node in ast.walk(tree):
@@ -141,9 +141,11 @@ def _collect_metrics() -> Dict[str, object]:
                     if (
                         0x100000 <= v <= 0x38A3000
                         and (v & (v - 1)) != 0
-                        and v not in (1000000, 10000000, 0xFFFFF, 0xFFFFFF, 0x1000000, 0x1F0FFF, 0x7FFFFF)
+                        and v not in (0xFFFFF, 0xFFFFFF, 0x1000000, 0x1F0FFF, 0x7FFFFF)
                     ):
-                        rva_cnt += 1
+                        seg = (ast.get_source_segment(src, node) or "").lstrip()
+                        if seg.startswith(("0x", "0X")):
+                            rva_cnt += 1
             if rva_cnt > 0:
                 inline_rvas[rel] = rva_cnt
 

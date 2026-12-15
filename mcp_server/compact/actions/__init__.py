@@ -51,14 +51,25 @@ def dispatch_action(g, op, args, tag):
     # 预留扩展槽：若未在内置表中，则尝试走 L1 game_model 统一注册表
     try:
         from game_model import REGISTRY
-        if REGISTRY.get_action(op) is not None:
-            return REGISTRY.dispatch_action(op, g, norm, t)
-    except Exception:
-        pass
+    except ImportError:
+        REGISTRY = None
+    if REGISTRY is not None and REGISTRY.action_spec(op) is not None:
+        return REGISTRY.dispatch_action(g, op, norm)
     raise ValueError("unsupported op: %s" % op)
 
 
 # 导入各领域子模块触发装饰器注册
 from . import diplomacy, economy, military, politics, system
 
-__all__ = ["register_action", "get_action", "list_actions", "dispatch_action", "diplomacy", "economy", "military", "politics", "system"]
+__all__ = [
+    "ACTION_HANDLERS",
+    "register_action",
+    "resolve_og_ptr",
+    "parse_ptr_list",
+    "dispatch_action",
+    "diplomacy",
+    "economy",
+    "military",
+    "politics",
+    "system",
+]

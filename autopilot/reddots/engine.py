@@ -351,10 +351,13 @@ def format_briefing_section(ev: Any) -> List[str]:
 
 
 class RedDotGuard(_BaseRedDotGuard):
-    """绑定当前引擎模块钩子的后台急刹守护（保持测试对 `_force_pause_safe` 猴补丁兼容）。"""
+    """绑定当前引擎模块钩子的后台急刹守护（保持测试对 `evaluate` / `_get_state` / `_force_pause_safe` 猴补丁兼容）。"""
 
     def __init__(self) -> None:
-        super().__init__(evaluate, _get_state)
+        super().__init__(
+            lambda *a, **kw: evaluate(*a, **kw),
+            lambda *a, **kw: _get_state(*a, **kw),
+        )
 
     def poll_once(self, g: Any) -> Optional[Dict[str, Any]]:
         return super().poll_once(g, pause_fn=_force_pause_safe, is_paused_fn=_is_paused_fast)
@@ -398,10 +401,12 @@ def summary(g: Any) -> Dict[str, Any]:
 
 
 __all__ = [
-    "AUTO_SOLVABLE_CODES", "CONFIG", "DEFAULT_CONFIG", "NON_IGNORABLE_CODES",
-    "STRICT_CODES", "STREAK_LIMITED_CODES", "_LAST_FOCUS_CANDS", "_LOCK",
-    "_LOW_EFFORT_REASONS", "_PERSIST_STATE", "_STATES", "RedDotContext",
-    "_check_territory_loss", "_read_controlled_land_count", "_clear_reddots_caches",
-    "_is_passive_unsolvable_mission", "_make_item", "_oi_ready", "_tier_for",
-    "evaluate", "ack", "check_unpause_gate", "configure", "summary",
+    "AUTO_SOLVABLE_CODES", "CONFIG", "DEFAULT_CONFIG", "DETECTORS", "HERE",
+    "NON_IGNORABLE_CODES", "STATE_PATH", "STRICT_CODES", "STREAK_LIMITED_CODES",
+    "_LAST_FOCUS_CANDS", "_LOCK", "_LOW_EFFORT_REASONS", "_PERSIST_STATE", "_STATES",
+    "RedDotContext", "RedDotGuard", "_check_territory_loss", "_read_controlled_land_count",
+    "_clear_reddots_caches", "_get_state", "_is_passive_unsolvable_mission", "_make_item",
+    "_oi_ready", "_scan_raw", "_scan_raw_body", "_tier_for",
+    "evaluate", "ack", "ack_many", "check_unpause_gate", "configure", "format_briefing_section",
+    "guard_status", "reset_state", "start_guard", "stop_guard", "summary",
 ]

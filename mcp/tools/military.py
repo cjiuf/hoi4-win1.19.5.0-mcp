@@ -1,73 +1,42 @@
-"""陆军师/编制/训练/模板编辑、将领管理、空降、战报与 RageMicro 工具。"""
+"""陆军师/编制/训练/模板编辑、将领管理、空降与战报工具。"""
 from __future__ import annotations
 
-from .common import OG, TAG, TAG_DEFAULT, _BOOL, _INT, _STR, game, tool
-from game import Game
-from .common import _ptr, verified
-
-_rage = None
-
-@tool("hoi4_province_ptr",
-      "DEBUG: CProvince* for a province id (calls the engine's GetProvince).",
-      {"province": _INT}, ["province"])
-def _prov_ptr(a):
-    g = game()
-    ptr = g.province_ptr(int(a["province"]))
-    return {"province": a["province"], "ptr": hex(ptr) if ptr else None}
+from .common import OG, TAG, TAG_DEFAULT, _BOOL, _INT, _STR, _ptr, game, register_tools, tool, verified
 
 
-@tool("hoi4_division_objects",
-      "Raw division (CArmy) object list. Use hoi4_armies for army structure.", TAG)
-def _divobjs(a):
-    return game().armies(a.get("tag"))
+def _desc(t: str, d: str) -> dict:
+    return {"type": t, "description": d}
 
 
-@tool("hoi4_division_templates", "Division templates (Infanterie-Division and so on).", TAG)
-def _dtempl(a):
-    return game().division_templates(a.get("tag"))
-
-
-@tool("hoi4_subunit_types",
-      "Battalion types, used when creating or editing a division template.",
-      dict(TAG, filter=_STR))
-def _subunits(a):
-    out = game().subunit_types(a.get("tag"), a.get("filter", ""))
-    return {"count": len(out), "subunits": out}
-
-
-@tool("hoi4_theatres", "Theatre objects.", TAG)
-def _theatres(a):
-    # 2026-11-21 (P3-5): used to return a bare [{ptr, class}] list with no hint
-    # that nothing else is decoded.  Say so, and give the count.
-    rows = game().theatres(a.get("tag"))
-    return {"count": len(rows), "theatres": rows,
-            "note": ("only the object pointer and RTTI class are decoded on the "
-                     "PE build: no name / owner / division list. Use hoi4_armies "
-                     "and hoi4_divisions for the order of battle.")}
-
-
-@tool("hoi4_divisions", "The country's divisions (template + location).", dict(TAG, limit=_INT))
-def _divs(a):
-    return game().divisions(a.get("tag"), a.get("limit", 200))
-
-
-@tool("hoi4_characters",
-      "The country's characters: generals, admirals, advisors, political leaders.",
-      dict(TAG, limit=_INT))
-def _chars(a):
-    return game().characters(a.get("tag"), a.get("limit", 5000))
-
-
-@tool("hoi4_army_status",
-      "Verified answer to 'how many divisions do I have'. Reads CCountry+0x290 "
-      "through an identity-checked country pointer, falls back to an RTTI scan "
-      "when that array is empty, and reports `countable:false` instead of a calm "
-      "0 when the enumeration cannot be trusted (the 2026-11-16 failure).",
-      {"tag": dict(_STR, description="Country tag (empty = the player)"),
-       "deep": dict(_BOOL, description="Also run the RTTI fallback scan (~40 s the "
-                                       "first time per game process)")})
-def _army_status(a):
-    return game().army_status(a.get("tag"), a.get("deep", False))
+register_tools([
+    ("hoi4_province_ptr", "DEBUG: CProvince* for a province id (calls the engine's GetProvince).",
+     {"province": _INT}, ["province"],
+     lambda a: {"province": a["province"], "ptr": hex(p) if (p := game().province_ptr(int(a["province"]))) else None}),
+    ("hoi4_division_templates", "Division templates (Infanterie-Division and so on).",
+     TAG, None, lambda a: game().division_templates(a.get("tag"))),
+    ("hoi4_subunit_types", "Battalion types, used when creating or editing a division template.",
+     dict(TAG, filter=_STR), None,
+     lambda a: (lambda out: {"count": len(out), "subunits": out})(game().subunit_types(a.get("tag"), a.get("filter", "")))),
+    ("hoi4_theatres", "Theatre objects.", TAG, None,
+     lambda a: (lambda rows: {
+         "count": len(rows), "theatres": rows,
+         "note": ("only the object pointer and RTTI class are decoded on the "
+                  "PE build: no name / owner / division list. Use hoi4_armies "
+                  "and hoi4_divisions for the order of battle."),
+     })(game().theatres(a.get("tag")))),
+    ("hoi4_divisions", "The country's divisions (template + location).",
+     dict(TAG, limit=_INT), None, lambda a: game().divisions(a.get("tag"), a.get("limit", 200))),
+    ("hoi4_characters", "The country's characters: generals, admirals, advisors, political leaders.",
+     dict(TAG, limit=_INT), None, lambda a: game().characters(a.get("tag"), a.get("limit", 5000))),
+    ("hoi4_army_status",
+     "Verified answer to 'how many divisions do I have'. Reads CCountry+0x290 "
+     "through an identity-checked country pointer, falls back to an RTTI scan "
+     "when that array is empty, and reports `countable:false` instead of a calm "
+     "0 when the enumeration cannot be trusted (the 2026-11-16 failure).",
+     {"tag": _desc("string", "Country tag (empty = the player)"),
+      "deep": _desc("boolean", "Also run the RTTI fallback scan (~40 s the first time per game process)")},
+     None, lambda a: game().army_status(a.get("tag"), a.get("deep", False))),
+])
 
 
 @tool("hoi4_division_selftest",
@@ -114,19 +83,6 @@ def _deploy_ready(a):
     return game().deploy_ready_conveyors(a.get("tag"), mp)
 
 
-@tool("hoi4_conveyor_progress", "Training progress of every conveyor line (0..1).", TAG)
-def _cprog(a):
-    g = game()
-    out = []
-    for conv in g.conveyors(a.get("tag")):
-        try:
-            _, prog = g._conveyor_progress(conv)
-        except Exception as e:
-            prog = None
-        out.append({"ptr": conv["ptr"], "lines": conv.get("lines"), "progress": prog})
-    return out
-
-
 @tool("hoi4_conveyors",
       "Division-training conveyors: pointer, handle, deployment state and its lines.",
       TAG)
@@ -140,108 +96,70 @@ def _conveyors(a):
             "deploy_province": g.deployment_province(st, tag=tag)}
 
 
-@tool("hoi4_promote_general", "Promote a corps commander to field marshal. Refuses with a reason if the rank is "
-      "wrong, and reports whether the promotion actually took.",
-      dict(TAG, character=_STR), ["character"])
-def _promo(a):
-    return game().promote_general(a["character"], a.get("tag"))
+register_tools([
+    ("hoi4_promote_general",
+     "Promote a corps commander to field marshal. Refuses with a reason if the rank is "
+     "wrong, and reports whether the promotion actually took.",
+     dict(TAG, character=_STR), ["character"],
+     lambda a: game().promote_general(a["character"], a.get("tag"))),
+    ("hoi4_recruit_unit_leader",
+     "Recruit a new military leader (costs COMMAND POWER, verified via engine CanExecute "
+     "and character/CP read-back). type: 0 or 'general'/'corps_commander' (army general, default), "
+     "1 or 'field_marshal', 2 or 'admiral'.",
+     dict(TAG, type={"description": "0/'general' (default), 1/'field_marshal', or 2/'admiral'"}, dry_run=_BOOL),
+     None, lambda a: game().recruit_unit_leader(a.get("type", 0), a.get("tag"), dry_run=bool(a.get("dry_run", False)))),
+    ("hoi4_armies",
+     "The country's ARMIES and ARMY GROUPS: name, commander, division count, parent group, "
+     "active order count. Get pointers here before creating armies or issuing orders.",
+     TAG_DEFAULT, None, lambda a: game().order_groups(a.get("tag"))),
+    ("hoi4_unassigned_divisions", "Divisions not attached to any army (count and pointers).",
+     TAG_DEFAULT, None, lambda a: (lambda d: {"count": len(d), "divisions": [hex(x) for x in d]})(game().unassigned_divisions(a.get("tag")))),
+    ("hoi4_create_army",
+     "Collect divisions into a new ARMY, exactly like selecting them and pressing the '+' "
+     "button. With count, that many unassigned divisions are taken (e.g. 24 then 6 to split 24/6).",
+     {"count": _desc("integer", "How many divisions to take (default: all)"),
+      "divisions": {"type": "array", "items": _STR, "description": "CArmy isaretcileri (opsiyonel)"}, **TAG_DEFAULT},
+     None, lambda a: game().create_army([_ptr(x) for x in a["divisions"]] if a.get("divisions") else None, a.get("count"), a.get("tag"))),
+    ("hoi4_create_army_group",
+     "Collect armies into an ARMY GROUP (field marshal command). Without armies, every army not already in a group is taken.",
+     {"armies": {"type": "array", "items": _STR, "description": "COrdersGroup isaretcileri (opsiyonel)"}, **TAG_DEFAULT},
+     None, lambda a: game().create_army_group([_ptr(x) for x in a["armies"]] if a.get("armies") else None, a.get("tag"))),
+    ("hoi4_assign_commander",
+     "Assign a commander to an army or army group. general: character key or name (from "
+     "hoi4_generals). Army groups take field marshals, armies take corps commanders; the "
+     "game's own rules are enforced.",
+     {**OG, "general": _desc("string", "Character key or name"),
+      "allow_unverified": _desc("boolean", "Ignore visibility conditions that cannot be evaluated")},
+     ["orders_group", "general"],
+     lambda a: game().assign_commander(_ptr(a["orders_group"]), a["general"], allow_unverified=a.get("allow_unverified", False))),
+    ("hoi4_generals",
+     "The country's generals and field marshals with their EFFECTIVE skills "
+     "(attack/defense/planning/logistics, trait bonuses included).",
+     TAG_DEFAULT, None, lambda a: game().generals(a.get("tag"))),
+    ("hoi4_available_generals",
+     "Commanders the player can actually assign right now (visible under the current "
+     "government), sorted by skill. Filter with rank: field_marshal / corps_commander / navy_leader.",
+     {"rank": _STR, **TAG_DEFAULT}, None, lambda a: game().available_generals(a.get("tag"), a.get("rank"))),
+])
 
 
-@tool("hoi4_recruit_unit_leader",
-      "Recruit a new military leader (costs COMMAND POWER, verified via engine CanExecute "
-      "and character/CP read-back). type: 0 or 'general'/'corps_commander' (army general, default), "
-      "1 or 'field_marshal', 2 or 'admiral'.",
-      dict(TAG, type={"description": "0/'general' (default), 1/'field_marshal', or 2/'admiral'"},
-           dry_run=_BOOL))
-def _recr(a):
-    return game().recruit_unit_leader(a.get("type", 0), a.get("tag"),
-                                      dry_run=bool(a.get("dry_run", False)))
-
-
-@tool("hoi4_armies",
-      "The country's ARMIES and ARMY GROUPS: name, commander, division count, parent group, "
-      "active order count. Get pointers here before creating armies or issuing orders.", TAG_DEFAULT)
-def _armies(a):
-    return game().order_groups(a.get("tag"))
-
-
-@tool("hoi4_unassigned_divisions",
-      "Divisions not attached to any army (count and pointers).", TAG_DEFAULT)
-def _unassigned(a):
-    d = game().unassigned_divisions(a.get("tag"))
-    return {"count": len(d), "divisions": [hex(x) for x in d]}
-
-
-@tool("hoi4_create_army",
-      "Collect divisions into a new ARMY, exactly like selecting them and pressing the '+' "
-      "button. With count, that many unassigned divisions are taken (e.g. 24 then 6 to split "
-      "24/6).",
-      {"count": {"type": "integer", "description": "How many divisions to take (default: all)"},
-       "divisions": {"type": "array", "items": {"type": "string"},
-                     "description": "CArmy isaretcileri (opsiyonel)"},
-       **TAG_DEFAULT})
-def _create_army(a):
-    divs = [_ptr(x) for x in a["divisions"]] if a.get("divisions") else None
-    return game().create_army(divs, a.get("count"), a.get("tag"))
-
-
-@tool("hoi4_create_army_group",
-      "Collect armies into an ARMY GROUP (field marshal command). Without armies, every army "
-      "not already in a group is taken.",
-      {"armies": {"type": "array", "items": {"type": "string"},
-                  "description": "COrdersGroup isaretcileri (opsiyonel)"}, **TAG_DEFAULT})
-def _create_army_group(a):
-    arm = [_ptr(x) for x in a["armies"]] if a.get("armies") else None
-    return game().create_army_group(arm, a.get("tag"))
-
-
-@tool("hoi4_assign_commander",
-      "Assign a commander to an army or army group. general: character key or name (from "
-      "hoi4_generals). Army groups take field marshals, armies take corps commanders; the "
-      "game's own rules are enforced.",
-      {**OG, "general": {"type": "string", "description": "Character key or name"},
-       "allow_unverified": {"type": "boolean",
-                            "description": "Ignore visibility conditions that cannot be evaluated"}},
-      ["orders_group", "general"])
-def _assign_commander(a):
-    return game().assign_commander(_ptr(a["orders_group"]), a["general"],
-                                   allow_unverified=a.get("allow_unverified", False))
-
-
-@tool("hoi4_generals", "The country's generals and field marshals with their EFFECTIVE skills "
-      "(attack/defense/planning/logistics, trait bonuses included).", TAG_DEFAULT)
-def _generals(a):
-    return game().generals(a.get("tag"))
-
-
-@tool("hoi4_available_generals",
-      "Commanders the player can actually assign right now (visible under the current "
-      "government), sorted by skill. Filter with rank: field_marshal / corps_commander / "
-      "navy_leader.",
-      {"rank": {"type": "string"}, **TAG_DEFAULT})
-def _availgen(a):
-    return game().available_generals(a.get("tag"), a.get("rank"))
-
-
-@tool("hoi4_duplicate_division_template",
-      "Duplicate an existing division template into a brand-new one. Army XP cost is "
-      "computed dynamically by the engine from the source template's CURRENT battalions "
-      "and support companies (e.g. a small cavalry/mountain template costs ~30 XP, "
-      "a stock 9-inf template ~65-80 XP, and an upgraded 9inf+3art+support template "
-      "costs ~100+ XP). Pass dry_run=true first to quote the exact xp_cost without "
-      "spending XP. To also estimate follow-up edit cost before duplicating, call "
-      "hoi4_template_edit(template=source_name, ..., dry_run=true) first.",
-      {"source_name": {"type": "string", "description": "Name of the template to copy"},
-       "new_name": {"type": "string", "description": "Name for the new template (default '<source> Copy')"},
-       "dry_run": _BOOL,
-       **TAG_DEFAULT})
+@tool(
+    "hoi4_duplicate_division_template",
+    "Duplicate an existing division template into a brand-new one. Army XP cost is "
+    "computed dynamically by the engine from the source template's CURRENT battalions "
+    "and support companies (e.g. a small cavalry/mountain template costs ~30 XP, "
+    "a stock 9-inf template ~65-80 XP, and an upgraded 9inf+3art+support template "
+    "costs ~100+ XP). Pass dry_run=true first to quote the exact xp_cost without "
+    "spending XP. To also estimate follow-up edit cost before duplicating, call "
+    "hoi4_template_edit(template=source_name, ..., dry_run=true) first.",
+    {"source_name": _desc("string", "Name of the template to copy"),
+     "new_name": _desc("string", "Name for the new template (default '<source> Copy')"),
+     "dry_run": _BOOL, **TAG_DEFAULT},
+)
 def _dup_template(a):
-    g = game()
-    # B1: duplicate_division_template() detaches and sleeps 0.25 s so the game can
-    # consume the queue; an outer `with g:` guarantees it always fails.
-    return g.duplicate_division_template(a["source_name"], a.get("tag"),
-                                         a.get("new_name"),
-                                         dry_run=bool(a.get("dry_run", False)))
+    return game().duplicate_division_template(
+        a["source_name"], a.get("tag"), a.get("new_name"), dry_run=bool(a.get("dry_run", False))
+    )
 
 
 @tool("hoi4_template_edit",
@@ -269,23 +187,24 @@ def _tmpl_edit(a):
                                    a.get("dry_run", True), a.get("support"))
 
 
-@tool("hoi4_template_composition",
-      "Division template makeup: how many battalions of each type (infantry, artillery, "
-      "light_armor, motorized...) plus support companies. Pass name/index to filter.",
-      {"name": {"type": "string", "description": "Template name or index (optional)"},
-       **TAG_DEFAULT})
-def _tmpl_comp(a):
-    return game().template_composition(a.get("tag"), a.get("name"))
-
-
-@tool("hoi4_division_detail",
-      "Divisions ONE BY ONE, using the game's own field names: organisation, strength (HP), "
-      "experience, entrenchment, fuel, supply ratio, days out of supply, damage taken, parent "
-      "army, template. With order_group, only that army's divisions.",
-      {"order_group": {"type": "string", "description": "COrdersGroup ptr (opsiyonel)"},
-       "limit": {"type": "integer"}, **TAG_DEFAULT})
-def _divdetail(a):
-    return game().division_detail(a.get("tag"), a.get("limit", 200), _ptr(a.get("order_group")))
+register_tools([
+    (
+        "hoi4_template_composition",
+        "Division template makeup: how many battalions of each type (infantry, artillery, "
+        "light_armor, motorized...) plus support companies. Pass name/index to filter.",
+        {"name": {"type": "string", "description": "Template name or index (optional)"}, **TAG_DEFAULT}, None,
+        lambda a: game().template_composition(a.get("tag"), a.get("name")),
+    ),
+    (
+        "hoi4_division_detail",
+        "Divisions ONE BY ONE, using the game's own field names: organisation, strength (HP), "
+        "experience, entrenchment, fuel, supply ratio, days out of supply, damage taken, parent "
+        "army, template. With order_group, only that army's divisions.",
+        {"order_group": {"type": "string", "description": "COrdersGroup ptr (opsiyonel)"},
+         "limit": {"type": "integer"}, **TAG_DEFAULT}, None,
+        lambda a: game().division_detail(a.get("tag"), a.get("limit", 200), _ptr(a.get("order_group"))),
+    ),
+])
 
 
 @tool("hoi4_add_to_army",
@@ -473,74 +392,3 @@ def _combat_report(a):
                        "`activity[].killed_delta` is the live fighting signal. The "
                        "micro engine refuses to act on a battle it cannot score.")
     return out
-
-
-@tool("hoi4_rage_micro",
-      "COMBAT MICRO ENGINE, written in code, so it costs no model tokens. Runs once per in- "
-      "game day (a full tick is ~50 ms). Reads the game's own damage rates, smooths them with "
-      "an EMA, and divides each side's organisation pool by them to work out who breaks "
-      "first. Terrain, river, fort, entrenchment and stacking penalties all use the "
-      "coefficients from the game's own files. Searches the province graph for ENCIRCLEMENTS "
-      "(which 1-3 tiles, if taken, cut the enemy line) and reduces starving pockets "
-      "(out_of_supply_days>=3). Cancels attacks that are being lost, scores adjacent enemy "
-      "provinces and masses every ready division on a target when the odds justify it, pins "
-      "enemy stacks that would otherwise reinforce, walks idle divisions to the nearest "
-      "front, and halts broken or unsupplied ones. It will not re-target a division that is "
-      "already marching. Orders are not battle-plan lines: each division gets its own right- "
-      "click order (CMoveCommand). With too few samples, or when neither side is close to "
-      "breaking, it does nothing. Everything goes through the player command channel, so it "
-      "is valid in multiplayer and visible to other players. action: start | stop | status | "
-      "tick | config.",
-      {"action": _STR,
-       "interval": {"type": "number", "description": "Tick interval in seconds (used when daily=false)"},
-       "org_withdraw": {"type": "number", "description": "Withdraw below this fraction of peak organisation (0.35)"},
-       "org_resume": {"type": "number", "description": "Resume attacking above this fraction (0.70)"},
-       "supply_days_limit": _INT,
-       "cancel_edge": {"type": "number", "description": "Break off the attack when org_edge falls below this (0.80)"},
-       "attack_ratio": {"type": "number", "description": "Strength ratio required to attack (1.15)"},
-       "attack_org": {"type": "number", "description": "Divisions below this organisation fill do not attack (0.55)"},
-       "pin": {"type": "boolean", "description": "Pin adjacent enemy stacks that would REINFORCE an ongoing battle (true)"},
-       "pin_ratio": {"type": "number", "description": "Minimum ratio to pin (0.80), the aim is to tie them down, not to win"},
-       "advance": {"type": "boolean", "description": "Walk idle divisions with no adjacent enemy to the nearest front (true)"},
-       "advance_depth": {"type": "integer", "description": "How many provinces deep the front search may go (25)"},
-       "cut_ratio": {"type": "number", "description": "Threshold for an attack that CLOSES a pocket (0.90), worth some risk"},
-       "reduce_ratio": {"type": "number", "description": "Threshold for reducing a starving pocket (1.05)"},
-       "daily": {"type": "boolean", "description": "Run once per IN-GAME DAY (true); false uses a fixed second interval"},
-       "poll": {"type": "number", "description": "How often to poll for a day change, in seconds (0.25)"},
-       "ema_alpha": {"type": "number", "description": "EMA smoothing factor for damage rates (0.30)"},
-       "min_samples": {"type": "integer", "description": "Minimum samples before deciding (3)"},
-       "decisive_within": {"type": "integer", "description": "Do nothing if neither side breaks within this many ticks (72)"},
-       "max_actions_per_tick": _INT,
-       "dry_run": {"type": "boolean", "description": "true: report the decisions only, send no orders"}},
-      ["action"])
-def _rage_micro(a):
-    global _rage
-    import ragemicro
-    act = a["action"]
-    if _rage is None or act == "config":
-        kw = {k: a[k] for k in ("interval", "org_withdraw", "org_resume",
-                                "supply_days_limit", "dry_run", "cancel_edge",
-                                "attack_ratio", "attack_org", "pin", "pin_ratio",
-                                "advance", "advance_depth", "cut_ratio",
-                                "reduce_ratio", "daily", "poll", "ema_alpha",
-                                "min_samples", "decisive_within",
-                                "max_actions_per_tick") if k in a}
-        if _rage is not None and _rage.running():
-            _rage.stop()
-        # Give RageMicro its own Game() handle (like frontd._worker_game) so its
-        # background thread never shares _depth/_inj with the main MCP thread.
-        _rage = ragemicro.RageMicro(Game(), **kw)
-        if act == "config":
-            return {"ok": True, "config": _rage.status()}
-    if act == "start":
-        started = _rage.start()
-        return {"ok": True, "started": started, "status": _rage.status()}
-    if act == "stop":
-        _rage.stop()
-        return {"ok": True, "status": _rage.status()}
-    if act == "tick":
-        done = _rage.tick()
-        return {"ok": True, "actions": done, "status": _rage.status()}
-    if act == "status":
-        return _rage.status()
-    return {"ok": False, "error": "action: start|stop|status|tick|config"}

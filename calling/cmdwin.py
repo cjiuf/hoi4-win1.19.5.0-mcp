@@ -2,6 +2,13 @@
 """Windows 命令构造与安全投递门面模块（实际实现已拆分至 calling/cmdwin_sub/）。"""
 from __future__ import annotations
 
+import os as _os
+import sys as _sys
+
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+if _HERE not in _sys.path:
+    _sys.path.insert(0, _HERE)
+
 import offsets as O
 import offsets_win as _OW
 from engine_abi.command import BASE_INIT

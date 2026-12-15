@@ -7,23 +7,22 @@
 """
 from __future__ import annotations
 
-import contextlib
-import copy
-import functools
-import struct
-import sys
-import time
+import contextlib, copy, functools, os, struct, sys, time
 from typing import Iterable, Optional
 
-from api_clock import ClockMixin
-from api_clock_scan import (
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+from api_clock import ClockMixin  # noqa: E402
+from api_clock_scan import (  # noqa: E402
     DATE_ADDR_CACHE, DATE_AHEAD_FRESH_DAYS, DATE_AHEAD_REJECT_DAYS, DATE_MIDNIGHT_AHEAD_DAYS,
     _malloc_trim, _read_chunk, date_bookmark_shape, date_plausible, date_to_parts, parts_to_date, pick_live_date,
 )
-from api_country import Country, _sdiv
-from call import CallError, Injector
-from mem import Proc
-import offsets as O
+from api_country import Country, _sdiv  # noqa: E402
+from call import CallError, Injector  # noqa: E402
+from mem import Proc  # noqa: E402
+import offsets as O  # noqa: E402
 
 
 def _s64(u: int) -> int:

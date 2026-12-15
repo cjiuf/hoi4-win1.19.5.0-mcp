@@ -55,27 +55,26 @@ def _focus_list(a):
                         for x in out[:lim]]}
 
 
-@tool("hoi4_set_focus", "Start a national focus (same as clicking it in the focus tree).",
-      dict(TAG, key=_STR), ["key"])
+@tool("hoi4_set_focus",
+      "Start a national focus by key (or by LIVE ptr from hoi4_selectable_focuses).",
+      dict(TAG, key=_STR, ptr=_STR))
 def _set_focus(a):
-    # 2026-11-21 (续测 P2-2): an unknown key raised KeyError straight out of the
-    # focus dictionary, so the caller got a raw Python traceback and a Turkish
-    # "HATA:'focus not found: ...'" instead of a usable answer.  Answer like an
-    # API: ok:false plus the key that was not found.
+    if a.get("ptr"):
+        try:
+            ptr_val = _ptr(a["ptr"])
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "blocked_by": "invalid_parameter",
+                    "error": f"invalid ptr: {e}"}
+        return game().set_focus_ptr(ptr_val, a.get("tag"))
+    if not a.get("key"):
+        return {"ok": False, "blocked_by": "missing_parameter",
+                "error": "missing required parameter: key or ptr"}
     try:
         return game().set_focus(a["key"], a.get("tag"))
     except KeyError as e:
         return {"ok": False, "key": a["key"],
                 "error": "找不到该国家焦点: %s (先跑 hoi4_focus_list 或 "
                          "hoi4_selectable_focuses 拿准确的 key)" % (e,)}
-
-
-@tool("hoi4_set_focus_ptr",
-      "Start a national focus by its LIVE pointer (the ptr from hoi4_selectable_focuses). "
-      "Use this when hoi4_set_focus returns ok:false for a focus the game lists as selectable.",
-      dict(TAG, ptr=_STR), ["ptr"])
-def _set_focus_ptr(a):
-    return game().set_focus_ptr(_ptr(a["ptr"]), a.get("tag"))
 
 
 @tool("hoi4_drop_focus", "Cancel the focus in progress.", TAG)
@@ -203,22 +202,6 @@ def _folders(a):
     return game().tech_folders()
 
 
-@tool("hoi4_available_ideas",
-      "Law candidates pre-filtered IN PYTHON (zero game calls, zero ptrace). "
-      "each law is gated by the war_support value in common/ideas (low 0.15, "
-      "partial 0.25, war 0.50, extensive_conscription 0.20); the late-war tiers "
-      "also require a war. 'legal' is a pre-filter "
-      "verdict -- the authoritative CanExecute runs once when hoi4_add_idea posts.",
-      dict(TAG, filter=_STR))
-def _available_ideas(a):
-    out = game().recommended_ideas(a.get("tag"))
-    f = (a.get("filter") or "").lower()
-    if f:
-        out["ideas"] = [i for i in out["ideas"] if f in i["id"].lower()]
-    out["count"] = len(out["ideas"])
-    return out
-
-
 @tool("hoi4_decisions",
       "Decisions with what a player actually needs: localised title, category, "
       "political-power cost, run time, one-shot flag and a readable slice of the "
@@ -274,12 +257,23 @@ def _advisors(a):
     return _adv.advisor_table(a.get("tag") or "GER", a.get("slot"))
 
 
-@tool("hoi4_ideas_available", "Ideas, laws and advisors defined for the country (narrow with filter).",
-      dict(TAG, filter=_STR, limit=_INT))
+@tool("hoi4_ideas_available",
+      "Ideas, laws and advisors defined for the country (narrow with filter). "
+      "Pass legal_only=true for Python pre-filtered law candidate dicts.",
+      dict(TAG, filter=_STR, limit=_INT, legal_only=_BOOL))
 def _ideas(a):
     g = game()
-    out = g.available_ideas(a.get("tag"), a.get("filter", ""))
     lim = a.get("limit") or 150
+    if a.get("legal_only"):
+        out = g.recommended_ideas(a.get("tag"))
+        items = list(out.get("ideas") or ())
+        f = (a.get("filter") or "").lower()
+        if f:
+            items = [i for i in items if f in str(i.get("id", "")).lower()]
+        out["count"] = len(items)
+        out["ideas"] = items[:lim]
+        return out
+    out = g.available_ideas(a.get("tag"), a.get("filter", ""))
     return {"count": len(out), "ideas": [x["key"] for x in out[:lim]]}
 
 

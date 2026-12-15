@@ -1,7 +1,6 @@
 """前线战区指令 JSON 持久化、单次战区 Tick 与 frontd 对接。"""
 from __future__ import annotations
 
-import os as _os
 import time
 
 import session_state as _SS

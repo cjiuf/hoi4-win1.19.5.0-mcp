@@ -58,11 +58,15 @@ def _write_fields(proc: Any, cmd_ptr: int, writes: Sequence[Tuple[int, str, Any]
         proc.write(cmd_ptr + int(off), blob)
 
 
-def _run_can_execute(game: Any, cmd_ptr: int, can_exec_rva: Optional[int], session_ptr: int) -> Tuple[bool, Optional[int]]:
+def _run_can_execute(game: Any, cmd_ptr: int, can_exec_rva: Optional[int], backend: Any = None) -> Tuple[bool, Optional[int]]:
+    """调用原生 `CCommand::CanExecute(this, NULL)` 预检（第二参数为可选 CString* 错误缓冲，必须传 0）。"""
     if not can_exec_rva:
         return True, None
     try:
-        rc = int(game.call(game.p.base + can_exec_rva, (cmd_ptr, session_ptr), absolute=True, force=True) or 0)
+        if backend is not None and callable(getattr(backend, "can_exec", None)):
+            allowed = bool(backend.can_exec(game, cmd_ptr, can_exec_rva))
+            return allowed, int(allowed)
+        rc = int(game.call(game.p.base + can_exec_rva, (cmd_ptr, 0), absolute=True, force=True) or 0)
         return (rc & 0xFF) != 0, rc
     except Exception:
         return False, None
@@ -108,10 +112,9 @@ def dispatch_command(
     p.write(cmd_ptr, struct.pack("<Q", p.base + spec.vt))
     _write_fields(p, cmd_ptr, field_writes)
 
-    # 引擎原生 CanExecute 合法性前置校验（防作弊 + 零崩溃拦截）
+    # 引擎原生 CanExecute(cmd, NULL) 合法性前置校验（防作弊 + 零崩溃拦截）
     if check_can_execute and spec.can_execute:
-        sess = backend.session(game) if hasattr(backend, "session") else 0
-        allowed, raw_rc = _run_can_execute(game, cmd_ptr, spec.can_execute, sess)
+        allowed, raw_rc = _run_can_execute(game, cmd_ptr, spec.can_execute, backend)
         if not allowed:
             if hasattr(backend, "free"):
                 backend.free(game, cmd_ptr)
@@ -126,7 +129,7 @@ def dispatch_command(
     # 挂载免跨堆释放虚表并投递至引擎 CCommandQueue
     backend.attach_fake_vtable(game, cmd_ptr, spec.vt)
     posted = backend.post_drained(game, cmd_ptr) if hasattr(backend, "post_drained") else backend.post(game, cmd_ptr)
-    ok = bool(posted.get("ok")) if isinstance(posted, dict) else bool(posted)
+    ok = bool(posted.get("ok", posted.get("posted"))) if isinstance(posted, dict) else bool(posted)
     res: Dict[str, Any] = {
         "ok": ok,
         "command": spec.cls,

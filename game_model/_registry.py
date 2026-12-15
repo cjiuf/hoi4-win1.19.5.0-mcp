@@ -181,6 +181,8 @@ def operation(
     """统一操作注册装饰器：一次声明同时接入 Compact 与 Full 双模式。"""
 
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+        doc_clean = (fn.__doc__ or "").strip()
+        desc = description or (doc_clean.splitlines()[0] if doc_clean else "")
         registry.register(
             OperationSpec(
                 handler=fn,
@@ -190,7 +192,7 @@ def operation(
                 capability=capability,
                 tier=tier,
                 write=write,
-                description=description or (fn.__doc__ or "").strip().splitlines()[0] if fn.__doc__ else description,
+                description=desc,
                 properties=dict(properties or {}),
                 required=tuple(required),
                 aliases=dict(aliases or {}),

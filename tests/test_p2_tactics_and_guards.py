@@ -23,7 +23,6 @@ for _d in (CALLING, MCP_DIR, ROOT):
 import divreserve as DR  # noqa: E402
 import macros as MC  # noqa: E402
 import paradrop_sm as PSM  # noqa: E402
-import ragemicro as RM  # noqa: E402
 import turnengine as TE  # noqa: E402
 import turnloop as TL  # noqa: E402
 from micro import tactics as MT  # noqa: E402
@@ -101,11 +100,8 @@ class TestP2TacticsAndGuards(unittest.TestCase):
         self.assertEqual(reasons[hex(0xA1)], "role:spearhead")
         self.assertEqual(reasons[hex(0xC1)], "role:manual")
 
-    def test_03_ragemicro_independent_thread_is_disabled(self):
-        rm = RM.RageMicro(SimpleNamespace())
-        self.assertFalse(rm.start())
-        self.assertFalse(rm.running())
-        self.assertIn("deprecated", rm.stats.get("last_reason", ""))
+    def test_03_ragemicro_removed_from_codebase(self):
+        self.assertFalse(os.path.exists(os.path.join(CALLING, "ragemicro.py")))
 
     def test_04_spearhead_task_lifecycle_and_tactical_step_uses_doctrine_cut(self):
         g = _FakeArmyGame([

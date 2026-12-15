@@ -193,7 +193,6 @@ ALLOW_LITERAL_HEX = {
     ("unitorders", "ACT_TOKEN"),
     ("unitorders", "ACT_DIV_HANDLE"),
     ("unitorders", "ACT_PATH"),
-    ("game", "FN_DYNAMIC_VAR"),
 }
 
 mod_vals = {}

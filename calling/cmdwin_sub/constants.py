@@ -264,6 +264,14 @@ _CMD_OVERLAY = (
     ("CTOR_SET_PROD_LINE", "CSetProductionLineCommand", "ctor"),
     ("CANEXEC_SET_PROD_LINE", "CSetProductionLineCommand", "can_execute"),
     ("SIZE_SET_PROD_LINE", "CSetProductionLineCommand", "size"),
+    ("VT_REMOVE_CONVEYOR_LINE", "CRemoveConveyorLineCommand", "vt"),
+    ("CTOR_REMOVE_CONVEYOR_LINE", "CRemoveConveyorLineCommand", "ctor"),
+    ("CANEXEC_REMOVE_CONVEYOR_LINE", "CRemoveConveyorLineCommand", "can_execute"),
+    ("SIZE_REMOVE_CONVEYOR_LINE", "CRemoveConveyorLineCommand", "size"),
+    ("VT_REMOVE_CONVEYOR", "CRemoveConveyorCommand", "vt"),
+    ("CTOR_REMOVE_CONVEYOR", "CRemoveConveyorCommand", "ctor"),
+    ("CANEXEC_REMOVE_CONVEYOR", "CRemoveConveyorCommand", "can_execute"),
+    ("SIZE_REMOVE_CONVEYOR", "CRemoveConveyorCommand", "size"),
 )
 
 
@@ -271,7 +279,8 @@ def _apply_profile() -> None:
     """从 calling/profile.py 同步最新 PE 版本的命令地址并回写到 cmdwin 门面。"""
     try:
         import profile as _prof
-        if not _prof.load():
+        loaded = _prof.load()
+        if not loaded:
             return
         g = globals()
         for sym, anc in _ANCHOR_OVERLAY:
@@ -284,12 +293,29 @@ def _apply_profile() -> None:
         SPEC_PATCH["CSetGameSpeedCommand"].update(
             vt=g["VT_SET_GAME_SPEED"], ctor=g["CTOR_SET_GAME_SPEED"], size=g["SIZE_SET_GAME_SPEED"],
         )
-        facade = sys.modules.get("cmdwin")
-        if facade is not None:
-            for sym, _ in _ANCHOR_OVERLAY:
-                setattr(facade, sym, g[sym])
-            for sym, _, _ in _CMD_OVERLAY:
-                setattr(facade, sym, g[sym])
+        SPEC_PATCH["CRemoveConveyorLineCommand"].update(
+            vt=g["VT_REMOVE_CONVEYOR_LINE"], ctor=g["CTOR_REMOVE_CONVEYOR_LINE"], size=g["SIZE_REMOVE_CONVEYOR_LINE"],
+        )
+        SPEC_PATCH["CRemoveConveyorCommand"].update(
+            vt=g["VT_REMOVE_CONVEYOR"], ctor=g["CTOR_REMOVE_CONVEYOR"], size=g["SIZE_REMOVE_CONVEYOR"],
+        )
+        actions = loaded.get("actions") or {}
+        for key, cls_name, _, _ in _DIPLO_ROWS:
+            act = actions.get(cls_name)
+            if isinstance(act, dict) and key in DIPLO_ACTION_SPECS:
+                if act.get("vt"):
+                    DIPLO_ACTION_SPECS[key]["vt"] = int(act["vt"])
+                if act.get("ctor"):
+                    DIPLO_ACTION_SPECS[key]["ctor"] = int(act["ctor"])
+                if act.get("size"):
+                    DIPLO_ACTION_SPECS[key]["size"] = int(act["size"])
+        for mod_key in ("cmdwin", "calling.cmdwin"):
+            facade = sys.modules.get(mod_key)
+            if facade is not None:
+                for sym, _ in _ANCHOR_OVERLAY:
+                    setattr(facade, sym, g[sym])
+                for sym, _, _ in _CMD_OVERLAY:
+                    setattr(facade, sym, g[sym])
     except Exception as _e:
         import diag as _diag
         _diag.warn("cmdwin.apply_profile", _e)

@@ -12,8 +12,7 @@ import re
 import config
 
 
-def _strip(t):
-    return re.sub(r"#[^\n]*", "", t)
+from pdx_parser import iter_top_blocks as _iter_named_blocks, strip_comments as _strip
 
 
 def _blocks(text):
@@ -223,52 +222,6 @@ _BUILTIN_LAW_SLOTS = {
 
 _IDEAS_CATALOG_CACHE = {}
 _LEADER_TRAITS_CACHE = {}
-
-
-def _iter_named_blocks(text):
-    """解析顶层或一级子块中的 `key = { ... }`，返回 (key, body) 列表。"""
-    out = []
-    n = len(text)
-    i = 0
-    while i < n:
-        ch = text[i]
-        if ch.isspace():
-            i += 1
-            continue
-        if ch.isalpha() or ch == "_":
-            j = i
-            while j < n and (text[j].isalnum() or text[j] in "_."):
-                j += 1
-            key = text[i:j]
-            k = j
-            while k < n and text[k] in " \t\r\n":
-                k += 1
-            if k < n and text[k] == "=":
-                k += 1
-                while k < n and text[k] in " \t\r\n":
-                    k += 1
-                if k < n and text[k] == "{":
-                    start = k + 1
-                    d = 1
-                    q = start
-                    while q < n and d:
-                        if text[q] == "{":
-                            d += 1
-                        elif text[q] == "}":
-                            d -= 1
-                        q += 1
-                    out.append((key, text[start:q - 1]))
-                    i = q
-                    continue
-                # 跳过简单值
-                while k < n and text[k] not in " \t\r\n{}":
-                    k += 1
-                i = k
-                continue
-            i = j
-            continue
-        i += 1
-    return out
 
 
 def load_ideas_catalog(game_dir=None):

@@ -73,6 +73,16 @@ def tool(name, description, props=None, required=None):
     return _srv().tool(name, description, props=props, required=required)
 
 
+def register_tools(specs):
+    """声明式批量注册纯透传 MCP 工具。
+
+    每条规格为 `(name, description, props, required, handler)` 五元组，
+    与逐个手写 `@tool(...) def _fn(a): ...` 在注册顺序、Schema 与行为上完全等价。
+    """
+    for name, desc, props, required, fn in specs:
+        tool(name, desc, props, required)(fn)
+
+
 def game():
     return _srv().game()
 

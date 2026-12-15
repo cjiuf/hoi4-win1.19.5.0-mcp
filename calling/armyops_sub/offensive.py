@@ -102,10 +102,10 @@ def offensive_line(g, og, parent_id, provinces, divisions=None, can_execute=True
     if own:
         g.attach()
     try:
-        pa = _mkintarray(g, provinces)
+        pa = aw_hook("_mkintarray", _mkintarray)(g, provinces)
         cmd = cmdwin.alloc(g, 0x70)
         p.write(cmd, b"\0" * 0x70)
-        darr = _mkptrarray(g, divs)
+        darr = aw_hook("_mkptrarray", _mkptrarray)(g, divs)
         g.call(p.base + C.FN_NEW_OFFENSIVE_CMD, (cmd, og, pa, root, darr, 0, 0, 0, (int(front) if front else 0)), absolute=True, force=True)
         if p.u64(cmd) != p.base + C.VT_OFFENSIVE:
             return False, "ctor wrote vptr %#x, expected 0x%X" % (p.u64(cmd), p.base + C.VT_OFFENSIVE), cmd
@@ -172,7 +172,8 @@ def complete_plan(g, og, front, provinces, section=None, frm=0, to=C.FULL, divis
         cmd = g.call(p.base + C.FN_PLAN_FACTORY, (), absolute=True, force=True)
         if not cmd or p.u64(cmd) != p.base + C.VT_COMPLETE_PLAN:
             return False, "factory returned %r (vptr %r), expected vtable %#x" % (cmd, p.u64(cmd) if cmd else None, p.base + C.VT_COMPLETE_PLAN), {}
-        a1, a2 = _mkhandlearray(g, valid_divs), _mkintarray(g, provs)
+        a1 = aw_hook("_mkhandlearray", _mkhandlearray)(g, valid_divs)
+        a2 = aw_hook("_mkintarray", _mkintarray)(g, provs)
         p.write(cmd + C.PLAN_ARMY, p.read(og + C.OG_HANDLE, 8))
         p.write(cmd + C.PLAN_UNITS, p.read(a1, 0x18))
         p.write(cmd + C.PLAN_PROVS, p.read(a2, 0x18))
@@ -250,7 +251,7 @@ def _infer_root_target_provinces(g, root, og, ctx=0, enemy_tag=None, depth=1):
     """为前线根订单推导可被 0xD57D90 接受的敌方目标省列表。"""
     if enemy_tag:
         try:
-            cand = target_provinces(g, str(enemy_tag).upper(), depth=max(1, int(depth or 1)))
+            cand = aw_hook("target_provinces", target_provinces)(g, str(enemy_tag).upper(), depth=max(1, int(depth or 1)))
             kept = filter_front_provinces(g, cand, ctx, og=og) if ctx else cand
             if kept or cand:
                 return (kept or cand)[:64]
@@ -365,12 +366,12 @@ def engine_offensive(g, og, root_id, provinces, divisions=None, write_executing=
     if own:
         g.attach()
     try:
-        pa = _mkintarray(g, provs)
+        pa = aw_hook("_mkintarray", _mkintarray)(g, provs)
         raw_divs = aw_hook("divisions_of", divisions_of)(g, og) if divisions is None else divisions
         divisions, rejected = aw_hook("validate_division_ptrs", validate_division_ptrs)(p, raw_divs)
         if not divisions:
             return False, _format_no_valid_divisions(rejected, "engine_offensive"), {"rejected": rejected[:10]}
-        darr = _mkptrarray(g, divisions)
+        darr = aw_hook("_mkptrarray", _mkptrarray)(g, divisions)
         before = {c["id"] for c in aw_hook("order_children", order_children)(g, og)}
         cmd = cmdwin.alloc(g, 0x70)
         p.write(cmd, b"\0" * 0x70)
@@ -408,7 +409,7 @@ def manual_offensive(g, og, root_id, provinces, executing=True):
         if not o or p.u64(o) != p.base + C.VT_ORDER_INSTANCE:
             return False, "order factory returned %r (vptr %r)" % (o, p.u64(o) if o else None), 0
         g.call(p.base + C.FN_ORDER_SETPARENT, (root, o), absolute=True, force=True)
-        g.call(p.base + C.FN_ORDER_SETPATH, (o, _mkintarray(g, provs), 1), absolute=True, force=True)
+        g.call(p.base + C.FN_ORDER_SETPATH, (o, aw_hook("_mkintarray", _mkintarray)(g, provs), 1), absolute=True, force=True)
         if executing:
             p.write(o + C.OI_EXECUTING, b"\x01")
         return True, "", o

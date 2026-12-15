@@ -1,150 +1,52 @@
-"""
-The player command layer.
+"""玩家命令层（Windows PE 1.19.5.0 统一走 cmdwin/pecmd 通道）。
 
-Everything you click in the game is built as a CCommand object and pushed through
-CCommandQueue::Post, that is how the deterministic multiplayer architecture
-works. This module uses the same path: not a cheat, the player's own action channel.
-
-    queue = CInGameIdler::GetCommandQueue()      (vtable +0x90)
-    cmd   = operator new(size); Ctor(cmd, ...)
-    Post(queue, cmd, 0)                          img+0x2DC1C40
+本模块保留平台无关字段元数据（`COMMANDS`）与 `CommandLayer` 门面；
+所有 Windows PE 实机 vtable / 构造地址均收口在 `engine_abi` 与 `calling/cmdwin_sub`。
 """
 from __future__ import annotations
 import os
 
-from engine_abi.command import BASE_INIT  # noqa: F401
+from engine_abi.command import BASE_INIT
 
-# name -> (vtable ELF offset, object size, type id, fields)
-# fields: [(offset, struct format, meaning)]
+__all__ = ["BASE_INIT", "COMMANDS", "CommandLayer"]
+
+# 平台无关命令字段元数据（供 resolver.command_help / send_command 校验字段名与偏移）
 COMMANDS = {
-    # ---- national focus ----
-    # 2026-11-10 (review WO-005): ctor recovered by cmdctors.pkl; CommandLayer
-    # .set_national_focus() does spec["ctor"] and used to raise KeyError.
-    "SetNationalFocus":   dict(vt=0x4416DD8, size=0x30, type=0x33BD, ctor=0x1CF6ED0,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
-    "DropCurrentNationalFocus": dict(vt=0x4416EA0, size=0x28, type=0x37B1,
-        fields=[(0x24, "<i", "tag")]),
-    "BypassNationalFocus": dict(vt=0x4416F68, size=0x30, type=0x37AA,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
-    "SetContinuousFocus": dict(vt=0x4417030, size=0x30, type=0x36E0,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
-    "DropContinuousFocus": dict(vt=0x44170F8, size=0x28, type=0x36E2,
-        fields=[(0x24, "<i", "tag")]),
-    # ---- research ----
-    "SetResearch":        dict(vt=0x44154D8, size=0x38, type=0x2F70,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "tech_ptr"),
-                (0x30, "<i", "slot"), (0x34, "<B", "flag")]),
-    # ---- decisions ----
-    "SelectDecision":     dict(vt=0x4417288, size=0x30, type=0x3809,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "decision_ptr")]),
-    # ---- ideas, laws, advisors ----
-    "AddIdea":            dict(vt=0x44158C0, size=0x38, type=0x300F,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "idea_ptr"), (0x30, "<B", "flag")]),
-    "RemoveIdea":         dict(vt=0x4415BE0, size=0x38, type=0x3010,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "idea_ptr"), (0x30, "<B", "flag")]),
-    # CReplaceIdeaCommand ctor @0x1CED0E0 (1.19.4.1): (cmd, tag*, old CIdea*, new CIdea*)
-    # vtable +0x50 = CanExecute @0x1CED690, +0x58 = Execute @0x1CED150.
-    # Both pointers must be country idea instances from PL_ACTIVE_IDEAS / PL_ALL_IDEAS,
-    # and both must share the same category object at CIdea+0xA78.
-    "CReplaceIdea":       dict(vt=0x4415D70, size=0x38, type=0x32D9,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "old_ptr"), (0x30, "<Q", "new_ptr")]),
-    # ---- construction ----
-    "AddConstruction":    dict(vt=0x4414AB0, size=0x48, type=0x2F77,
-        # CBuildingReference @+0x28: +0x08 = province (0xFFFFFFFF for a state-level
-        # building), +0x0C = building type id, +0x10 = state id. The ctor copies the
-        # 8 bytes at ref+8 into +0x30 and ref+0x10 into +0x38 (0x1CDEAA0).
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "ref_vptr"), (0x30, "<i", "province"),
-                (0x34, "<i", "building_type"), (0x38, "<i", "state"),
-                (0x40, "<i", "level"), (0x44, "<B", "flag")]),
-    "RemoveConstruction": dict(vt=0x4414B78, size=0x30, type=0x3320,
-        fields=[(0x24, "<i", "tag"), (0x2C, "<i", "index")]),
-    # ---- production ----
-    # 2026-11-10 (review WO-010): 0x4268BE8 was the 1.19.2 vtable; the real class
-    # in cmdfields.pkl is CSetProductionLineAmountToProduceCommand
-    # (vt 0x4415410, size 0x30, ctor 0x1CE41D0).
-    "SetProductionLineAmount": dict(vt=0x4415410, size=0x30, type=0x2FE1, ctor=0x1CE41D0,
-        fields=[(0x24, "<i", "tag"), (0x28, "<i", "line"), (0x2C, "<i", "amount")]),
-    "AddProductionLineFactories": dict(vt=0x4415348, size=0x30, type=0x2F75,
-        fields=[(0x24, "<Q", "line_id"), (0x2C, "<i", "amount")]),
-    "RemoveProductionLine": dict(vt=0x4413EF8, size=0x30, type=0x3B83,
-        fields=[(0x24, "<i", "tag"), (0x2C, "<i", "line")]),
-    # Real ctor takes ONE handle at 0x24 (cmdctors: size 8, kind handle). The
-    # tag+index entry above is a stale 1.19.2 shape and overflows struct.pack.
-    "RemoveProductionLineByHandle": dict(vt=0x4413EF8, size=0x30, type=0x3B83,
-        fields=[(0x24, "<Q", "line_id")]),
-    # CSetProductionLineCommand ctor 0x1BE8DB0: (cmd, line handle, variant handle).
-    # vtable from RTTI N25CSetProductionLineCommandE = 0x4413E30 (the commands.txt
-    # column was a stale 1.19.2 table and pointed into gcc_except_table).
-    "SetProductionLine": dict(vt=0x4413E30, size=0x38, type=0x2F6E,
-        fields=[(0x24, "<Q", "line_id"), (0x2C, "<Q", "variant_id")]),
-    # CAddProductionLineCommand ctor 0x1BE4EF0: (cmd, CCountryTag*, handle, handle)
-    # vtable 0x4413A48. The two handles are still unverified; do not use blindly.
-    "AddProductionLine": dict(vt=0x4413A48, size=0x40, type=0x332D,
-        fields=[(0x24, "<i", "tag"), (0x28, "<Q", "arg0"), (0x30, "<Q", "arg1")]),
-    # NDoctrines::CUnlockGrandDoctrineCommand, vtable 0x4360C28, ctor
-    # 0xB231B0: (cmd, CCountryTag* rsi, CGrandDoctrineTemplate* rdx).
-    # So +0x28 = template ptr, +0x30 = country tag id (NOT an int argument).
-    "UnlockGrandDoctrine": dict(vt=0x4360C28, size=0x38, type=0x0,
-        fields=[(0x28, "<Q", "doctrine_ptr"), (0x30, "<i", "tag")]),
-    # CCreateDivisionTemplateCommand vt 0x4457F40, size 0x290.
-    # Real ctor 0x1FDC190 (disassembled 2026-11-02):
-    #   0x1FDC190(cmd, rsi=src CDivisionTemplate*, rdx=0, rcx=&tag_i32, r8=0)
-    #   - 0x761410 DEEP-COPIES the source CDivisionTemplate into cmd+0x28 (embedded);
-    #     it reads src+0x08/+0x10 = the template's name CString, then arrays, then
-    #     0x763000 keyed appends, and only ever dereferences rsi and rcx.
-    #   - [rcx] (i32 tag) -> cmd+0x270; then +0x274 = globals; +0x280 = rdx; +0x288 = [rcx].
-    #   - A NULL rsi was the previous SIGSEGV cause (rsi is dereferenced immediately).
-    #   - The 3 real UI call sites always pass: rsi = an existing CDivisionTemplate*
-    #     (embedded at CReferencedDivisionTemplate+0x18), rdx = 0, rcx = &int(tag), r8 = 0.
-    # BUILD ONLY via build_division_template_from(); plain make() cannot deep-copy.
-    "CreateDivisionTemplateFrom": dict(vt=0x4457F40, size=0x290, ctor=0x1FDC190,
-        type=0x2FA5),
-    # ---- division recruitment / training conveyors -------------------------
-    # All four are flat 0x30-byte structs: a {type,id} handle at +0x24 and one
-    # int32 at +0x2c (except Deploy, which takes only the handle). Verified by
-    # disassembling each ctor in 1.19.4.1:
-    #   CCreateConveyorCommand        vt=0x4462348 ctor 0x2204c50/+0x2204ca0
-    #   CAddConveyorLineCommand       vt=0x4462988 ctor 0x2207360
-    #   CSetConveyorLocationCommand   vt=0x44625A0 ctor 0x2205ac0
-    #   CSetConveyorPriorityCommand   vt=0x44627F8 ctor 0x2206d90 (default priority 1)
-    #   CDeployConveyorCommand        vt=0x4462A50 ctor 0x22076f0
-    # (addresses re-checked against the 1.19.4.1 ELF: the class list in rtti_index.csv
-    #  gives 27CSetConveyorPriorityCommand -> 0x44627f8; the ctor writes the {type,id}
-    #  handle at +0x24 and arg2 (esi/edx) at +0x2c, exactly like Location.)
-    "CreateConveyor":     dict(vt=0x4462348, size=0x30, type=0x34A7,
-        fields=[(0x24, "<Q", "template_handle"), (0x2C, "<i", "priority")]),
-    # The one the "Train" dialog actually uses: it carries the deployment STATE, so
-    # the conveyor is born with a valid location (no "No location set").
-    #   ctor 0x2205130 (default) / 0x2205180 (this, handle*, edx, ecx, r8d, r9d)
-    #     +0x2c = r9d   +0x30 = r8d   +0x34 = edx   +0x38 = ecx
-    #   Execute 0x2205360: [+0x2c] > 0, [+0x30] > 0 and 0 <= [+0x34] < state_count,
-    #   then CDeploymentStatus::Create(..., edx=[+0x30])  -> +0x34 is the state id.
-    "CreateConveyorExtended": dict(vt=0x4462410, size=0x40, type=0x34B5,
-        fields=[(0x24, "<Q", "template_handle"), (0x2C, "<i", "priority"),
-                (0x30, "<i", "lines"), (0x34, "<i", "state_id"),
-                (0x38, "<i", "flag")]),
-    "AddConveyorLine":    dict(vt=0x4462988, size=0x30, type=0x34AC,
-        fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "count")]),
-    # 2026-11-26 (P1-3): 单条训练线移除命令（Windows PE 1.19.5.0 经反汇编实证：
-    # vt=0x2AC08D0, ctor=0x1C2F020, size=0x30, +0x28 接收单条 line 的 {type=63,id} 句柄）。
-    "RemoveConveyorLine": dict(vt=0x4462C00, size=0x30, type=0x3522,
-        fields=[(0x24, "<Q", "line_handle")]),
-    "SetConveyorLocation": dict(vt=0x44625A0, size=0x30, type=0x34A9,
-        fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "province_id")]),
-    "SetConveyorPriority": dict(vt=0x44627F8, size=0x30, type=0x34AA,
-        fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "priority")]),
-    "SetConveyorSeries":  dict(vt=0x44628C0, size=0x30, type=0x34AB,
-        fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "series")]),
-    "DeployConveyor":     dict(vt=0x4462A50, size=0x30, type=0x3520,
-        fields=[(0x24, "<Q", "conveyor_handle")]),
-    # Deleting a dead conveyor: same flat 0x30 layout, handle at +0x24.
-    # rtti_index.csv: 22CRemoveConveyorCommand -> 0x4462CA8; ctor 0x2208020 writes
-    # only +0x24 (the {type,id} handle).
-    "RemoveConveyor":     dict(vt=0x4462CA8, size=0x30, type=0x3521,
-        fields=[(0x24, "<Q", "conveyor_handle")]),
-    # ---- game speed ----
-    "SetGameSpeed":       dict(vt=0x44756C0, size=0x28, type=0x2F42,
-        fields=[(0x24, "<i", "speed")]),
+    "SetNationalFocus": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
+    "DropCurrentNationalFocus": dict(size=0x28, fields=[(0x24, "<i", "tag")]),
+    "BypassNationalFocus": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
+    "SetContinuousFocus": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "focus_ptr")]),
+    "DropContinuousFocus": dict(size=0x28, fields=[(0x24, "<i", "tag")]),
+    "SetResearch": dict(size=0x38, fields=[
+        (0x24, "<i", "tag"), (0x28, "<Q", "tech_ptr"), (0x30, "<i", "slot"), (0x34, "<B", "flag")]),
+    "SelectDecision": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "decision_ptr")]),
+    "AddIdea": dict(size=0x38, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "idea_ptr"), (0x30, "<B", "flag")]),
+    "RemoveIdea": dict(size=0x38, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "idea_ptr"), (0x30, "<B", "flag")]),
+    "CReplaceIdea": dict(size=0x38, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "old_ptr"), (0x30, "<Q", "new_ptr")]),
+    "AddConstruction": dict(size=0x48, fields=[
+        (0x24, "<i", "tag"), (0x28, "<Q", "ref_vptr"), (0x30, "<i", "province"),
+        (0x34, "<i", "building_type"), (0x38, "<i", "state"), (0x40, "<i", "level"), (0x44, "<B", "flag")]),
+    "RemoveConstruction": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x2C, "<i", "index")]),
+    "SetProductionLineAmount": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x28, "<i", "line"), (0x2C, "<i", "amount")]),
+    "AddProductionLineFactories": dict(size=0x30, fields=[(0x24, "<Q", "line_id"), (0x2C, "<i", "amount")]),
+    "RemoveProductionLine": dict(size=0x30, fields=[(0x24, "<i", "tag"), (0x2C, "<i", "line")]),
+    "RemoveProductionLineByHandle": dict(size=0x30, fields=[(0x24, "<Q", "line_id")]),
+    "SetProductionLine": dict(size=0x38, fields=[(0x24, "<Q", "line_id"), (0x2C, "<Q", "variant_id")]),
+    "AddProductionLine": dict(size=0x40, fields=[(0x24, "<i", "tag"), (0x28, "<Q", "arg0"), (0x30, "<Q", "arg1")]),
+    "UnlockGrandDoctrine": dict(size=0x38, fields=[(0x28, "<Q", "doctrine_ptr"), (0x30, "<i", "tag")]),
+    "CreateDivisionTemplateFrom": dict(size=0x290, fields=[]),
+    "CreateConveyor": dict(size=0x30, fields=[(0x24, "<Q", "template_handle"), (0x2C, "<i", "priority")]),
+    "CreateConveyorExtended": dict(size=0x40, fields=[
+        (0x24, "<Q", "template_handle"), (0x2C, "<i", "priority"),
+        (0x30, "<i", "lines"), (0x34, "<i", "state_id"), (0x38, "<i", "flag")]),
+    "AddConveyorLine": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "count")]),
+    "RemoveConveyorLine": dict(size=0x30, fields=[(0x24, "<Q", "line_handle")]),
+    "SetConveyorLocation": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "province_id")]),
+    "SetConveyorPriority": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "priority")]),
+    "SetConveyorSeries": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle"), (0x2C, "<i", "series")]),
+    "DeployConveyor": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle")]),
+    "RemoveConveyor": dict(size=0x30, fields=[(0x24, "<Q", "conveyor_handle")]),
+    "SetGameSpeed": dict(size=0x28, fields=[(0x24, "<i", "speed")]),
 }
 
 

@@ -297,7 +297,11 @@ def _count_pp_spends(ctx: RedDotContext) -> Tuple[Any, Any, bool]:
         if x.get("kind") == "law" and x.get("active") and law_rank.get(x.get("key")) is not None:
             sl = x.get("slot") or ""
             cur_rank[sl] = max(cur_rank.get(sl, -1), int(law_rank[x["key"]]))
-    mp_now = getattr(ctx.country, "manpower", None)
+    mp_attr = getattr(ctx.country, "manpower", None)
+    try:
+        mp_now = mp_attr() if callable(mp_attr) else mp_attr
+    except Exception:
+        mp_now = None
     if mp_now is None and hasattr(ctx.country, "summary"):
         mp_now = (ctx.country.summary() or {}).get("manpower")
     law_cnt = 0
@@ -333,7 +337,7 @@ def detect_pp_cap(ctx: RedDotContext) -> List[Dict[str, Any]]:
         ]
         if no_spend
         else [
-            "hoi4_available_ideas() 检查是否应切经济法案/征兵法/贸易法",
+            "hoi4_ideas_available() 检查是否应切经济法案/征兵法/贸易法",
             "hoi4_advisors() 雇佣内阁顾问或总参谋部",
             "hoi4_decisions() 查看高价值决议",
         ]

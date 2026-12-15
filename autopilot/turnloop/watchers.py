@@ -12,7 +12,20 @@ from .payload import (
     safe_is_paused as _safe_is_paused,
 )
 
-__all__ = ["build_wake_payload", "_safe_date_text", "_safe_game_speed", "_safe_is_paused"]
+__all__ = [
+    "WaitState",
+    "apply_fast_forward",
+    "build_wake_payload",
+    "check_stuck_paused",
+    "poll_assault_machines",
+    "run_pre_wait_gates",
+    "step_autopilot",
+    "step_housekeep_and_wartime",
+    "step_red_dots_and_obsolete",
+    "_safe_date_text",
+    "_safe_game_speed",
+    "_safe_is_paused",
+]
 
 _ROUTINE_PREFIXES = (
     "focus finished/changed:",

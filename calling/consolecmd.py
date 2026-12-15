@@ -69,9 +69,8 @@ _SS.register_cache("consolecmd._cache", _clear_console_cache)
 
 
 def _text_range(g):
-    if _WIN:
-        return g.base + WIN_TEXT_LO, g.base + WIN_TEXT_SPAN
-    return g.base + 0x5111C0, g.base + 0x367DAC0
+    """返回 Windows PE .text 段范围。"""
+    return g.base + WIN_TEXT_LO, g.base + WIN_TEXT_SPAN
 
 
 def _looks_like_entry(g, addr):
@@ -261,35 +260,6 @@ def commands(g):
         out[nm] = {"func": "img+%#x" % (p.u64(e + 0x68) - g.base),
                    "entry": hex(e), "aliases": aliases}
     return out
-
-
-def _mkargs(g, args):
-    """CPdxArray<std::string> with a valid libstdc++ basic_string layout.
-
-    2026-11-12 (V3-01): the old code malloc'd a 0x20 scratch block per argument and
-    wrote `16 + len(b)` bytes into it.  For any argument longer than 16 bytes the
-    `b"\0" * (0x20 - 0x10 - len(b))` tail became empty and the write ran past the
-    block -- `add_equipment 600 transport_plane_equipment_1` (27 chars) smashed the
-    next malloc chunk header and the game died with SIGABRT.  Build each slot in
-    place: SSO points at its OWN inline buffer, longer strings get a real buffer.
-    """
-    p = g.p
-    n = len(args)
-    data = g.malloc(max(1, n) * 0x20)
-    for i, s in enumerate(args):
-        b = s.encode("utf-8")
-        slot = data + i * 0x20
-        if len(b) <= 15:
-            # SSO: _M_p -> slot+0x10 (inline buffer), length, 16 bytes incl. NUL
-            p.write(slot, struct.pack("<QQ", slot + 0x10, len(b)) + b.ljust(16, b"\0"))
-        else:
-            buf = g.malloc(len(b) + 1)
-            p.write(buf, b + b"\0")
-            # _M_p, length, capacity, then 8 bytes of the union
-            p.write(slot, struct.pack("<QQQ", buf, len(b), len(b)) + b"\0" * 8)
-    hdr = g.malloc(0x18)
-    p.write(hdr, struct.pack("<QiiQ", data, n, n, g.base + ALLOC_OFF))
-    return hdr
 
 
 def _run_win(g, entry, args):

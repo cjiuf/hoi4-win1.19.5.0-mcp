@@ -60,6 +60,69 @@ class TestOperationRegistry(unittest.TestCase):
         self.assertEqual(len(full_tools), 1)
         self.assertEqual(full_tools[0]["name"], "hoi4_mio_unlock")
 
+    def test_blank_docstring_and_compact_extension_slot(self):
+        """纯空白 docstring 不崩溃，且 Compact actions 可通过 game_model.REGISTRY 正确派发扩展动词。"""
+        from game_model import REGISTRY
+        import mcp_server.compact.actions as compact_actions
+        from mcp_server.compact import specs as compact_specs
+
+        # __all__ 中的全部符号必须真实存在
+        for sym in compact_actions.__all__:
+            self.assertTrue(hasattr(compact_actions, sym), f"compact.actions.__all__ 含不存在符号: {sym}")
+
+        op_name = "_test_reg_slot_op"
+        try:
+            @operation(action=op_name, registry=REGISTRY)
+            def _blank_doc_op(g, args):
+                """   """
+                return {"ok": True, "echo": args.get("val"), "tag": g.player_tag()}
+
+            self.assertEqual(REGISTRY.action_spec(op_name).description, "")
+            compact_specs.ACTION_SPECS[op_name] = {"required": (), "optional": ("val",), "types": {"val": "str"}}
+            g = FakeGame(tag="GER")
+            res = compact_actions.dispatch_action(g, op_name, {"val": "ok"}, "GER")
+            self.assertEqual(res, {"ok": True, "echo": "ok", "tag": "GER"})
+        finally:
+            REGISTRY._actions.pop(op_name, None)
+            compact_specs.ACTION_SPECS.pop(op_name, None)
+
+    def test_autopilot_proxy_reddots_guard_and_armyops_compat(self):
+        """验证 autopilot 子包保留无阴影缓存、reddots 守卫透传 evaluate、armyops 形参 armies 兼容。"""
+        import autopilot as AP
+        import autopilot.orders
+        import autopilot.orders.engine as ap_eng
+        import autopilot.reddots.engine as rd_eng
+        import calling.armyops_win as AOW
+
+        # 1) autopilot.orders 不丢，且 STATE_PATH 无阴影缓存
+        self.assertIs(AP.orders, autopilot.orders)
+        orig_path = ap_eng.STATE_PATH
+        try:
+            AP.STATE_PATH = "path_a.json"
+            ap_eng.STATE_PATH = "path_b.json"
+            self.assertEqual(AP.STATE_PATH, "path_b.json")
+        finally:
+            ap_eng.STATE_PATH = orig_path
+
+        # 2) reddots._GUARD 惰性透传 evaluate 与 _is_paused_fast
+        orig_eval = rd_eng.evaluate
+        orig_paused = rd_eng._is_paused_fast
+        hits = []
+        try:
+            rd_eng._is_paused_fast = lambda _g: False
+            rd_eng.evaluate = lambda g, fast=False: (hits.append(True) or {"ok": True, "has_blocking": False, "blocking": []})
+            g = FakeGame(tag="GER")
+            rd_eng._GUARD.poll_once(g)
+            self.assertEqual(hits, [True])
+        finally:
+            rd_eng.evaluate = orig_eval
+            rd_eng._is_paused_fast = orig_paused
+
+        # 3) create_army_group 保持 armies 关键字形参
+        ok, err, _ = AOW.create_army_group(FakeGame(), armies=[])
+        self.assertFalse(ok)
+        self.assertIn("no armies", err)
+
 
 if __name__ == "__main__":
     unittest.main()

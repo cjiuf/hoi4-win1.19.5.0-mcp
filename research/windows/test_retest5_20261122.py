@@ -623,13 +623,15 @@ def test_p3_small_fixes():
           rr["ok"] is False and rr.get("blocked_by") == "already_researched", rr)
 
     # 14. conveyors 读 PDXARRAY_SIZE (+0x0C) 而非 cap (+0x08)
+    import importlib
     import inspect
     src_game = (
         inspect.getsource(game.Game.conveyors)
+        + inspect.getsource(importlib.import_module("domains._ml_conveyors_read"))
         + inspect.getsource(game.Game.selectable_focuses)
     )
     check("conveyors reads PDXARRAY_SIZE (+0x0C) for lines",
-          "_arr_size = p.i32(conv + arr_off + O.PDXARRAY_SIZE)" in src_game)
+          "p.i32(conv + arr_off + O.PDXARRAY_SIZE)" in src_game)
     check("selectable_focuses deduplicates focuses to key list",
           '"focuses": [r["id"] for r in rows[:60]]' in src_game)
 

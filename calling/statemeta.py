@@ -19,7 +19,6 @@ Everything is cached per process; the first call pays ~1 s for 1000+ state
 files, every later call is a dict lookup.
 """
 import os
-import pickle
 import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,14 +65,8 @@ def _try_load_disk_cache():
 def _game_dir():
     if _CACHE["game_dir"]:
         return _CACHE["game_dir"]
-    d = None
-    try:
-        import config
-        d = config.game_dir(required=False)
-    except Exception:
-        d = None
-    if not d:
-        d = os.environ.get("HOI4_PATH")
+    from pdx_parser import find_game_dir
+    d = find_game_dir()
     _CACHE["game_dir"] = d
     return d
 

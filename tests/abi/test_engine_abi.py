@@ -46,7 +46,11 @@ class _FakeCmdBackend:
 
     def post_drained(self, game, cmd_ptr):
         self.posted.append(cmd_ptr)
-        return {"ok": self.post_ok, "cmd": hex(cmd_ptr)}
+        return {
+            "posted": 1 if self.post_ok else 0,
+            "was_paused": True,
+            "drained": bool(self.post_ok),
+        }
 
 
 class TestEngineABI(unittest.TestCase):
@@ -156,16 +160,24 @@ class TestEngineABI(unittest.TestCase):
         self.assertTrue(r_dry["ok"] and r_dry["dry_run"])
         self.assertEqual(g_dry.calls, [])
 
-        # 2) CanExecute 拒绝：必须释放内存且绝不投递
-        g_rej = FakeGame(call_handler=lambda addr, args, **kw: 0)
+        # 2) CanExecute 拒绝：必须传 NULL (0) 作为第二参数、释放内存且绝不投递
+        seen_canexec_args = []
+
+        def _reject_call(addr, args, **kw):
+            seen_canexec_args.append(tuple(args))
+            return 0
+
+        g_rej = FakeGame(call_handler=_reject_call)
         be_rej = _FakeCmdBackend()
         r_rej = dispatch_command(g_rej, spec, field_writes=[(0x28, "<i", 7)], backend=be_rej)
         self.assertFalse(r_rej["ok"])
         self.assertEqual(r_rej["rejected"], "can_execute_false")
+        self.assertEqual(len(seen_canexec_args), 1)
+        self.assertEqual(seen_canexec_args[0][1], 0, "CanExecute 第二参数必须传 NULL(0)，严禁传入 CSession*")
         self.assertEqual(len(be_rej.freed), 1)
         self.assertEqual(be_rej.posted, [])
 
-        # 3) 正常发令：写字段、挂 fake_vtable、post_drained 并执行 verify
+        # 3) 正常发令：写字段、挂 fake_vtable、post_drained(真实 posted 协议) 并执行 verify
         g_ok = FakeGame(call_handler=lambda addr, args, **kw: 1)
         be_ok = _FakeCmdBackend(post_ok=True)
         r_ok = dispatch_command(
@@ -179,6 +191,39 @@ class TestEngineABI(unittest.TestCase):
         self.assertEqual(r_ok["verified"], {"confirmed": True})
         self.assertEqual(len(be_ok.fake_vts), 1)
         self.assertEqual(g_ok.p.i32(be_ok.posted[0] + 0x28), 42)
+
+    def test_offsets_proxy_sync_and_no_annotations_leak(self):
+        """offsets 必须动态透传 offsets_win 更新且严禁泄露 __future__.annotations。"""
+        import offsets as O
+        import offsets_win as OW
+
+        self.assertFalse(hasattr(O, "annotations"))
+        self.assertFalse(hasattr(OW, "annotations"))
+        self.assertNotIn("annotations", O.__all__)
+
+        orig = OW.G_GAMESTATE
+        try:
+            OW.G_GAMESTATE = orig + 0x10
+            self.assertEqual(O.G_GAMESTATE, orig + 0x10)
+        finally:
+            OW.G_GAMESTATE = orig
+        self.assertEqual(O.G_GAMESTATE, orig)
+
+    def test_fieldmap_i64_vs_fixed_decoding(self):
+        """fieldmap.read_fields 仅对显式 fixed 或已知定点字段除 1e5，普通 i64 返回原整数。"""
+        import fieldmap as fm
+
+        g = FakeGame()
+        obj = g.p.alloc(0x40)
+        g.p.put_i64(obj + 0x08, 123456)
+        g.p.put_i64(obj + 0x10, 250000)
+        res = fm.read_fields(
+            g,
+            obj,
+            {0x08: ("division_template_id", "i64"), 0x10: ("organisation", "i64")},
+        )
+        self.assertEqual(res["division_template_id"], 123456)
+        self.assertEqual(res["organisation"], 2.5)
 
 
 if __name__ == "__main__":

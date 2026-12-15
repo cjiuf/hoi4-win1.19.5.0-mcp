@@ -63,6 +63,16 @@ _SURPLUS_PER_DIV = (
 )
 
 
+from pdx_parser import (
+    find_game_dir as _pdx_find_game_dir,
+    iter_container_blocks as _pdx_iter_container_blocks,
+    iter_named_blocks as _iter_named_blocks,
+    skip_braces as _skip_braces,
+    strip_comments as _pdx_strip_comments,
+    to_float as _parse_float,
+)
+
+
 def _game_dir():
     try:
         import mapdata
@@ -70,72 +80,15 @@ def _game_dir():
             return mapdata.GAME
     except Exception:
         pass
-    for cand in (
-        os.environ.get("HOI4_GAME_DIR"),
-        r"D:\SteamLibrary\steamapps\common\Hearts of Iron IV",
-        r"C:\Program Files (x86)\Steam\steamapps\common\Hearts of Iron IV",
-    ):
-        if cand and os.path.isdir(cand):
-            return cand
-    return None
+    return _pdx_find_game_dir()
 
 
 def _strip_comments(text: str) -> str:
-    """逐行剥离 Paradox 脚本的 # 注释，彻底避开被整段注释掉的旧装备定义。"""
-    out = []
-    for line in text.splitlines():
-        idx = line.find("#")
-        if idx >= 0:
-            line = line[:idx]
-        s = line.strip()
-        if s:
-            out.append(s)
-    return "\n".join(out)
+    return _pdx_strip_comments(text, compact=True)
 
 
 def _iter_top_blocks(body: str, container_key: str):
-    """从 container_key = { key1 = { ... } key2 = { ... } } 中切出所有一级子块。"""
-    m = re.search(r"\b%s\s*=\s*\{" % re.escape(container_key), body)
-    if not m:
-        return
-    pos = m.end()
-    n = len(body)
-    depth = 1
-    i = pos
-    while i < n and depth > 0:
-        ch = body[i]
-        if ch == "}":
-            depth -= 1
-            i += 1
-            continue
-        if ch.isspace():
-            i += 1
-            continue
-        if depth == 1:
-            # 跳过 @var = value 宏定义
-            if ch == "@":
-                nl = body.find("\n", i)
-                i = n if nl < 0 else nl + 1
-                continue
-            km = re.match(r"([A-Za-z0-9_.\-]+)\s*=\s*\{", body[i:])
-            if km:
-                key = km.group(1)
-                b_start = i + km.end()
-                b_depth = 1
-                j = b_start
-                while j < n and b_depth > 0:
-                    c2 = body[j]
-                    if c2 == "{":
-                        b_depth += 1
-                    elif c2 == "}":
-                        b_depth -= 1
-                    j += 1
-                yield key, body[b_start:j - 1]
-                i = j
-                continue
-        if ch == "{":
-            depth += 1
-        i += 1
+    return _pdx_iter_container_blocks(body, container_key, first_only=True)
 
 
 def _top_level_kv(block: str):
@@ -155,14 +108,7 @@ def _top_level_kv(block: str):
                 lm = re.search(r"([A-Za-z0-9_.\-]+)\s*=\s*$", prefix)
                 lkey = lm.group(1) if lm else None
                 b_start = i + 1
-                b_depth = 1
-                j = b_start
-                while j < n and b_depth > 0:
-                    if block[j] == "{":
-                        b_depth += 1
-                    elif block[j] == "}":
-                        b_depth -= 1
-                    j += 1
+                j, _ = _skip_braces(block, b_start)
                 inner = block[b_start:j - 1]
                 if lkey and "{" not in inner and "=" not in inner:
                     items = [x for x in inner.split() if x]
@@ -195,13 +141,6 @@ def _top_level_kv(block: str):
     return kv, lists
 
 
-def _parse_float(v):
-    try:
-        return float(v)
-    except Exception:
-        return None
-
-
 def _extract_bare_tokens(block: str):
     """提取 enable_equipments = { ... } 中顶层裸装备名，跳过 limit = { ... } 等子块。"""
     out = []
@@ -212,14 +151,7 @@ def _extract_bare_tokens(block: str):
             i += 1
             continue
         if ch == "{":
-            d, j = 1, i + 1
-            while j < n and d > 0:
-                if block[j] == "{":
-                    d += 1
-                elif block[j] == "}":
-                    d -= 1
-                j += 1
-            i = j
+            i, _ = _skip_braces(block, i + 1)
             continue
         if ch == "}":
             i += 1
@@ -268,27 +200,6 @@ def _extract_bare_tokens(block: str):
             continue
         i += 1
     return out
-
-
-def _iter_named_blocks(body: str, key: str):
-    """返回所有配对大括号的 key = { ... } 内部文本（允许嵌套子块）。"""
-    pat = re.compile(r"\b%s\s*=\s*\{" % re.escape(key))
-    pos = 0
-    n = len(body)
-    while True:
-        m = pat.search(body, pos)
-        if not m:
-            break
-        d, j = 1, m.end()
-        while j < n and d > 0:
-            if body[j] == "{":
-                d += 1
-            elif body[j] == "}":
-                d -= 1
-            j += 1
-        if d == 0:
-            yield body[m.end():j - 1]
-        pos = j
 
 
 def _parse_all(game_dir: str):

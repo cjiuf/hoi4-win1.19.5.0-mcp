@@ -60,9 +60,10 @@ def _extra_steam_libraries():
 
 def find_game_dir():
     """The directory the game is installed in, or None."""
-    env = os.environ.get("HOI4_PATH")
-    if env and os.path.isdir(env):
-        return env
+    for env_key in ("HOI4_PATH", "HOI4_GAME_DIR"):
+        env = os.environ.get(env_key)
+        if env and os.path.isdir(env):
+            return env
     for d in _STEAM_DIRS + _extra_steam_libraries():
         if os.path.isdir(d):
             return d

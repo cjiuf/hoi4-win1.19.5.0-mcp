@@ -208,9 +208,9 @@ def _validate_army_group_inputs(p, g, army_list, theatre_ptr):
     return th, ""
 
 
-def create_army_group(g, army_list, theatre_ptr=None):
+def create_army_group(g, armies, theatre_ptr=None):
     """将多个集团军（COrdersGroup*）合并为一个元帅集团军群，返回 (ok, err, info)。"""
-    army_list = [int(a) for a in (army_list or [])]
+    army_list = [int(a) for a in (armies or [])]
     if not army_list:
         return False, "no armies to group", {}
     if sys.platform != "win32":

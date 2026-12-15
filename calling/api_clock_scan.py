@@ -354,8 +354,10 @@ class ClockScanMixin:
         return None
 
     def _read_disk_date_cache(self, lo, hi, check_plausible=False):
+        api_mod = sys.modules.get("api") or sys.modules.get("calling.api")
+        cache_path = getattr(api_mod, "DATE_ADDR_CACHE", DATE_ADDR_CACHE) if api_mod is not None else DATE_ADDR_CACHE
         try:
-            with open(DATE_ADDR_CACHE) as fh:
+            with open(cache_path) as fh:
                 c = _json.load(fh)
             if int(c.get("pid") or 0) == self.p.pid and c.get("addr"):
                 ad = int(c["addr"], 16) if isinstance(c["addr"], str) else int(c["addr"])

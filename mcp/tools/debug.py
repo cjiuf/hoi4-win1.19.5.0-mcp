@@ -42,20 +42,6 @@ def _list_cmds(a):
     return {"count": len(out), "commands": out}
 
 
-@tool("hoi4_debug_call_function",
-      "CHEAT/DEBUG: call a function inside the game via ptrace. address = ELF offset. "
-      "DANGEROUS: calling a function whose signature is unknown with guessed arguments WILL "
-      "crash the game (this has happened). Only addresses on the verified list are allowed; "
-      "for anything else, recover the signature by disassembly first, then pass force=true.",
-      {"address": _STR, "args": {"type": "array", "items": _INT},
-       "signed": _BOOL, "absolute": _BOOL, "force": _BOOL}, ["address"])
-def _call_fn(a):
-    g = game()
-    r = g.call(int(a["address"], 0), a.get("args", []), signed=a.get("signed", False),
-               absolute=a.get("absolute", False), force=a.get("force", False))
-    return {"result": r, "hex": hex(r & 0xFFFFFFFFFFFFFFFF)}
-
-
 @tool("hoi4_clear_dirty_injector",
       "Clear the winject dirty flag after a timed-out game call has settled (recovers "
       "frontd and tool calls stuck on 'injector is dirty: ... call winject.clear_dirty(PID)'). "

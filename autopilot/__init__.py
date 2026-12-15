@@ -9,16 +9,21 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 import types
 
-from .orders import engine as _so
+_CALLING_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "calling")
+if _CALLING_DIR not in sys.path:
+    sys.path.insert(0, _CALLING_DIR)
+
+from .orders import engine as _so  # noqa: E402
 
 _SUBPKGS = frozenset({"reddots", "orders", "turnloop", "standing_orders", "ticks", "presets", "micro", "housekeep"})
 
 
 class _AutopilotPackage(types.ModuleType):
-    """包级透传代理：既保留子包加载能力（`__path__`），又向后兼容旧单文件模块属性读写。"""
+    """包级透传代理：原地升级包实例，保留全部子包属性且不产生阴影缓存分裂。"""
 
     def __getattr__(self, name: str):
         if hasattr(_so, name):
@@ -30,7 +35,6 @@ class _AutopilotPackage(types.ModuleType):
             super().__setattr__(name, value)
             return
         setattr(_so, name, value)
-        super().__setattr__(name, value)
 
     def __delattr__(self, name: str) -> None:
         if hasattr(_so, name) and name not in _SUBPKGS and not name.startswith("__"):
@@ -43,10 +47,5 @@ class _AutopilotPackage(types.ModuleType):
 
 
 _self = sys.modules[__name__]
-_proxy = _AutopilotPackage(__name__, __doc__)
-_proxy.__file__ = __file__
-_proxy.__path__ = __path__  # type: ignore[name-defined]
-_proxy.__package__ = __package__
-_proxy.__spec__ = __spec__
-_proxy.standing_orders = _so
-sys.modules[__name__] = _proxy
+_self.standing_orders = _so  # type: ignore[attr-defined]
+_self.__class__ = _AutopilotPackage

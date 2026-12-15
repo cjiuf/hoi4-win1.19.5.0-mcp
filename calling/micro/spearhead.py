@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from collections import Counter, deque
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Set
 
 from .front_state import _own_or_held
 from .pathing import (
@@ -19,9 +19,17 @@ from .pathing import (
 
 
 def _tactics_hook(name: str, default: Any) -> Any:
-    """透传测试在 micro.tactics 门面模块上的 monkey-patch。"""
-    mod = sys.modules.get("micro.tactics") or sys.modules.get("calling.micro.tactics")
-    return getattr(mod, name, default) if mod is not None else default
+    """透传测试在 micro.tactics 门面模块上的 monkey-patch（兼容双路径导入）。"""
+    for mod_name in (
+        f"{__package__}.tactics",
+        "micro.tactics",
+        "calling.micro.tactics",
+    ):
+        mod = sys.modules.get(mod_name)
+        val = getattr(mod, name, default) if mod is not None else default
+        if val is not default:
+            return val
+    return default
 
 EMPTY_TILE_MAX_DIVS = 2
 DEFENDED_TILE_MAX_DIVS = 6

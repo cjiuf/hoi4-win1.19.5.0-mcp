@@ -7,18 +7,34 @@
 动态覆盖 370+ 跨版本符号（Anchors / 全量 RTTI VTables / Commands & Actions /
 Serializer Fieldmaps），离线或缺失 profile 时自动回退至 JSON 基线表。
 """
-from __future__ import annotations
-
+import importlib.util as _importlib_util
 import json as _json
 import os as _os
 import sys as _sys
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _ROOT_DIR = _os.path.dirname(_HERE)
+if _HERE not in _sys.path:
+    _sys.path.insert(0, _HERE)
 if _ROOT_DIR not in _sys.path:
     _sys.path.insert(0, _ROOT_DIR)
 
 _DEFAULTS_PATH = _os.path.join(_ROOT_DIR, "engine_abi", "spec", "defaults_1.19.5.0.json")
+
+
+def _load_local_profile():
+    """安全加载项目内置 calling/profile.py，避免命中 Python 标准库 Lib/profile.py。"""
+    existing = _sys.modules.get("profile")
+    if existing is not None and hasattr(existing, "load"):
+        return existing
+    prof_path = _os.path.join(_HERE, "profile.py")
+    spec = _importlib_util.spec_from_file_location("profile", prof_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = _importlib_util.module_from_spec(spec)
+    _sys.modules["profile"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _load_static_defaults(target_globals: dict) -> None:
@@ -38,7 +54,9 @@ def _load_static_defaults(target_globals: dict) -> None:
 
 def _apply_profile_overlay(target_globals: dict) -> None:
     """应用 engine_abi v2 声明式求解器覆盖全部可自动重算符号。"""
-    import profile as _prof
+    _prof = _load_local_profile()
+    if _prof is None:
+        return
     from engine_abi.fieldmap_win import TokenTable as _TokTbl
     from engine_abi.resolver import ABIContext as _ABICtx
 

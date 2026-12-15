@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Clausewitz-MCP server: JSON-RPC 2.0 over stdio 协议引擎与安全/看门狗调度内核。
 
-具体 181 个 `@tool` 工具实现已按领域拆入 `mcp/tools/` 子包；本文件专注于：
+具体 175 个 `@tool` 工具（160 默认合规 + 15 个 debug 隐藏分组）已按领域拆入 `mcp/tools/` 子包；本文件专注于：
   * JSON-RPC 2.0 stdio 传输与请求分发 (`handle` / `main`)
   * 进程连接与单活自愈入口 (`game` / `verified`)
   * 单次调用超时看门狗与零注入紧急停表 (`_run_with_timeout` / `_emergency_pause_game`)
@@ -75,7 +75,8 @@ def tool(name, description, props=None, required=None):
     def deco(fn):
         TOOLS.append({"name": name, "description": description, "inputSchema": schema})
         HANDLERS[name] = fn
-        globals().setdefault(fn.__name__, fn)
+        if fn.__name__.isidentifier():
+            globals().setdefault(fn.__name__, fn)
         return fn
     return deco
 
@@ -281,7 +282,7 @@ def handle(msg):
                 "tool 'hoi4_debug_eval' is disabled by default for security. "
                 "Set both HOI4_MCP_ALLOW_DEBUG=1 and HOI4_MCP_ALLOW_EVAL=1 only for local RE debugging.",
             )
-        if isinstance(tname, str) and tname.startswith("hoi4_debug_") and not _ALLOW_DEBUG:
+        if isinstance(tname, str) and (tname.startswith("hoi4_debug_") or tname in DEBUG_TOOL_NAMES) and not _ALLOW_DEBUG:
             return rpc_error(
                 req_id,
                 -32601,
@@ -335,9 +336,21 @@ COMPACT_TOOL_NAMES = (
     "hoi4_wait_and_brief",
     "hoi4_status",
 )
-# 2026-11-22 (P2-3): 仅在 Linux 实现了原生后端的工具，Windows 下默认从 tools/list 隐藏
-# （若强制 tools/call 仍由底层返回 ok:false + blocked_by:"unsupported_platform"）。
-LINUX_ONLY_TOOL_NAMES = ("hoi4_send_diplomatic_action",)
+# 仅 Linux 后端工具均已移除，保留空元组向后兼容测试读取
+LINUX_ONLY_TOOL_NAMES = ()
+# 默认归入隐藏 debug 分组的调试/自检/逆向工具（开启 HOI4_MCP_ALLOW_DEBUG=1 时可见）
+DEBUG_TOOL_NAMES = frozenset({
+    "hoi4_clear_dirty_injector",
+    "hoi4_province_ptr",
+    "hoi4_browse_object",
+    "hoi4_division_selftest",
+    "hoi4_theatres",
+    "hoi4_command_help",
+    "hoi4_player_commands",
+    "hoi4_handle",
+    "hoi4_country_subsystems",
+    "hoi4_wargoal_repair",
+})
 _MCP_PROFILE = os.environ.get("HOI4_MCP_PROFILE", "full").strip().lower()
 _COMPACT_STRICT = os.environ.get("HOI4_MCP_COMPACT_STRICT", "1").strip().lower() not in (
     "0", "false", "no", "off"
@@ -381,13 +394,13 @@ def _active_tools():
             continue
         if nm == "hoi4_debug_eval" and not (_ALLOW_DEBUG and _ALLOW_EVAL):
             continue
-        if nm.startswith("hoi4_debug_") and not _ALLOW_DEBUG:
+        if (nm.startswith("hoi4_debug_") or nm in DEBUG_TOOL_NAMES) and not _ALLOW_DEBUG:
             continue
         out.append(t)
     return out
 
 
-# 注册全部 10 个领域的 181 个 MCP 工具，并同步暴露少量历史测试直接访问的运行期常量
+# 注册全部 10 个领域的 175 个 MCP 工具（160 默认 + 15 debug），并同步暴露少量历史测试直接访问的运行期常量
 from tools import register_all as _register_all_tools  # noqa: E402
 _register_all_tools()
 from tools.air_navy import (  # noqa: E402

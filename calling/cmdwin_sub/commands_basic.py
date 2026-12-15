@@ -332,7 +332,7 @@ def set_game_speed(game, speed, measure_seconds=None, use_command=False):
         raise ValueError("speed must be between 0 and 5")
     engine_speed = min(requested, C.MAX_TOOL_ENGINE_SPEED)
     p = game.p
-    _ensure_live_version(game, only_if_live=True)
+    cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     gs = p.u64(p.base + O.G_GAMESTATE)
     if not gs:
         return {

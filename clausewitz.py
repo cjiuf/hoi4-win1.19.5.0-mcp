@@ -79,11 +79,15 @@ def cmd_doctor(args):
                 ok = False
 
     print("  caches         :")
-    for name in ("cmdctors.pkl", "cmdfields.pkl", "tokens.pkl", "mapadj.pkl"):
-        p = os.path.join(CALLING, name)
-        print("    [%s] %-16s %s" % ("ok " if os.path.exists(p) else "--", name,
-                                     ("%.1f MB" % (os.path.getsize(p) / 1e6))
-                                     if os.path.exists(p) else ""))
+    for base in ("cmdctors", "cmdfields", "tokens", "mapadj"):
+        hit = next(
+            (os.path.join(CALLING, base + ext) for ext in (".json", ".json.gz", ".pkl")
+             if os.path.exists(os.path.join(CALLING, base + ext))),
+            None,
+        )
+        disp = os.path.basename(hit) if hit else (base + ".json")
+        print("    [%s] %-16s %s" % ("ok " if hit else "--", disp,
+                                     ("%.1f MB" % (os.path.getsize(hit) / 1e6)) if hit else ""))
 
     try:
         from mem import find_pid
@@ -143,7 +147,7 @@ def cmd_shell(args):
         env["g"].read_only = True
     except Exception as e:
         banner = "Could not connect to the game (%s). No `g`; modules are loaded." % e
-    for m in ("combat", "doctrine", "ragemicro", "turnloop", "session", "mapdata"):
+    for m in ("combat", "doctrine", "turnloop", "session", "mapdata"):
         try:
             env[m] = __import__(m)
         except Exception:

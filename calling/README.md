@@ -50,7 +50,6 @@ orders inside a single attach.
 | `turnloop.py` | sleep until something needs a decision |
 | `armyops.py`, `unitorders.py`, `diplomacy.py`, `legality.py` | orders, movement, diplomacy, player legality rules |
 | `savereader.py` | `HOI4bin` save parsing, for comparing countries across a campaign |
-| `plan_ger.py` | a worked example: an opening plan that executes itself |
 
 ## tables/
 

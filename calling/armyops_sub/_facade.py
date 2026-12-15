@@ -8,5 +8,9 @@ from typing import Any
 
 def aw_hook(name: str, default: Any) -> Any:
     """优先从已加载的 armyops_win 门面模块读取符号，未命中则返回默认实现。"""
-    mod = sys.modules.get("armyops_win") or sys.modules.get("calling.armyops_win")
-    return getattr(mod, name, default) if mod is not None else default
+    for mod_name in ("armyops_win", "calling.armyops_win"):
+        mod = sys.modules.get(mod_name)
+        val = getattr(mod, name, default) if mod is not None else default
+        if val is not default:
+            return val
+    return default

@@ -286,7 +286,7 @@ CH_KEY              = O.LEADER_CH_KEY      # 1.19.5 (was 0x40)
 # CRelationStatus
 REL_INDEX           = O.REL_INDEX
 
-FN_DYNAMIC_VAR      = 0x2D8EE60   # void GetVariable(out, const char* NAME, scope, int)
+FN_DYNAMIC_VAR      = None        # Windows PE 改由 _native_var / _pe_var_names 解析
 
 
 _VERIFIED_NAMES = set()
