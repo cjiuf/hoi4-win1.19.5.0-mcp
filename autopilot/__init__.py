@@ -2,8 +2,8 @@
 """L2 独立高层自动化与运营守护顶层包（`autopilot`）。
 
 架构约束（L2）：
-  - 统一收容 Standing Orders 自动驾驶（`standing_orders` / 后续细拆子模块）、
-    红点门禁（`autopilot.reddots`）、微操与运营管家；
+  - 统一收容 Standing Orders 自动驾驶（`autopilot.orders`）、红点门禁（`autopilot.reddots`）、
+    等待循环（`autopilot.turnloop`）与战术运营模块；
   - 可消费 `engine_abi`（L0）与 `game_model`（L1），严禁依赖 `mcp_server`（L3）；
   - 向后兼容全部既有 `import autopilot as AP` 调用及测试属性赋值（如 `AP.STATE_PATH = ...`）。
 """
@@ -12,7 +12,9 @@ from __future__ import annotations
 import sys
 import types
 
-from . import standing_orders as _so
+from .orders import engine as _so
+
+_SUBPKGS = frozenset({"reddots", "orders", "turnloop", "standing_orders", "ticks", "presets", "micro", "housekeep"})
 
 
 class _AutopilotPackage(types.ModuleType):
@@ -24,11 +26,17 @@ class _AutopilotPackage(types.ModuleType):
         raise AttributeError(f"module 'autopilot' has no attribute {name!r}")
 
     def __setattr__(self, name: str, value) -> None:
-        if name.startswith("__") or name in ("reddots", "standing_orders", "ticks", "presets", "micro", "housekeep"):
+        if name.startswith("__") or name in _SUBPKGS:
             super().__setattr__(name, value)
             return
         setattr(_so, name, value)
         super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if hasattr(_so, name) and name not in _SUBPKGS and not name.startswith("__"):
+            delattr(_so, name)
+        if name in self.__dict__:
+            super().__delattr__(name)
 
     def __dir__(self):
         return sorted(set(super().__dir__()) | set(dir(_so)))

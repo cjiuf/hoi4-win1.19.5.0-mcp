@@ -59,4 +59,6 @@ def dispatch_action(g, op, args, tag):
 
 
 # 导入各领域子模块触发装饰器注册
-from . import diplomacy, economy, military, politics, system  # noqa: E402, F401
+from . import diplomacy, economy, military, politics, system
+
+__all__ = ["register_action", "get_action", "list_actions", "dispatch_action", "diplomacy", "economy", "military", "politics", "system"]

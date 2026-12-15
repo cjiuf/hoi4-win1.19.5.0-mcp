@@ -69,7 +69,7 @@ def subunits():
             continue
         try:
             with open(os.path.join(d, fn), encoding="utf-8", errors="replace") as _fh:
-            txt = _fh.read()
+                txt = _fh.read()
         except OSError:
             continue
         # each subunit block: <name> = { ... need = { ... } ... manpower = N ... }

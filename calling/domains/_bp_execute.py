@@ -10,7 +10,7 @@ import offsets_win as _OW
 def _read_pause_idler(p):
     """读取 CInGameIdler 地址与当前暂停标志（零裸 RVA，走 offsets_win）。"""
     idler_rva = getattr(_OW, "G_IDLER", None)
-    paused_off = getattr(_OW, "IDLER_PAUSED", 0x6C1)
+    paused_off = getattr(_OW, "SESSION_IDLER_PAUSED", 0x6C1)
     idler = p.u64(p.base + idler_rva) if idler_rva else 0
     was_paused = bool(idler and p.u8(idler + paused_off))
     return idler, paused_off, was_paused

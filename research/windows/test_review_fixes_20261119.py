@@ -185,7 +185,8 @@ def test_turnloop_pp_none_and_until_date():
     res = turnloop.wake_reasons(prev, cur, pp_threshold=100)
     check("turnloop.diff handles prev['political_power'] is None",
           any("political power reached 150" in x for x in res), f"res={res}")
-    src_w = inspect.getsource(turnloop.TurnLoop.wait)
+    from autopilot.turnloop import loop as _tl_loop
+    src_w = inspect.getsource(turnloop.TurnLoop.wait) + inspect.getsource(_tl_loop._prepare_wait_window)
     check("turnloop.wait preserves target_hours when start_hours is None",
           "target_hours if deadline_hours is None" in src_w)
 

@@ -634,7 +634,8 @@ def test_p3_small_fixes():
           '"focuses": [r["id"] for r in rows[:60]]' in src_game)
 
     # 9. cmdwin.set_game_speed speed_cap_mode & speed_note
-    src_cmd = open(os.path.join(CALLING, "cmdwin.py"), encoding="utf-8").read()
+    import importlib
+    src_cmd = inspect.getsource(importlib.import_module("cmdwin_sub.commands_basic"))
     check("cmdwin.set_game_speed reports speed_cap_mode & speed_note",
           '"speed_cap_mode":' in src_cmd and 'out["speed_note"] =' in src_cmd)
 

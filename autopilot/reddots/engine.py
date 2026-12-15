@@ -395,3 +395,13 @@ def summary(g: Any) -> Dict[str, Any]:
         "acked_codes": [x["code"] for x in (ev.get("acked") or [])],
         "guard_last_pause": _GUARD.last_pause,
     }
+
+
+__all__ = [
+    "AUTO_SOLVABLE_CODES", "CONFIG", "DEFAULT_CONFIG", "NON_IGNORABLE_CODES",
+    "STRICT_CODES", "STREAK_LIMITED_CODES", "_LAST_FOCUS_CANDS", "_LOCK",
+    "_LOW_EFFORT_REASONS", "_PERSIST_STATE", "_STATES", "RedDotContext",
+    "_check_territory_loss", "_read_controlled_land_count", "_clear_reddots_caches",
+    "_is_passive_unsolvable_mission", "_make_item", "_oi_ready", "_tier_for",
+    "evaluate", "ack", "check_unpause_gate", "configure", "summary",
+]

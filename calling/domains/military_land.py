@@ -26,10 +26,10 @@ class MilitaryLandMixin:
 
     _VP_CACHE = {}
 
-    PE_CREATE_CTOR   = 0x1C2B7D0
-    PE_CREATE_VT     = 0x2A26EF8
-    PE_CREATE_CANEXE = 0x1C2DBF0
-    PE_CREATE_SIZE   = 0x290
+    PE_CREATE_CTOR   = O.CMD_CTOR_CREATE_TEMPLATE
+    PE_CREATE_VT     = O.CMD_VT_CREATE_TEMPLATE
+    PE_CREATE_CANEXE = O.CMD_CANEXEC_CREATE_TEMPLATE
+    PE_CREATE_SIZE   = O.CMD_SIZE_CREATE_TEMPLATE
 
     def armies(self, tag=None):
         p = self.p
@@ -881,7 +881,7 @@ class MilitaryLandMixin:
         buf = cmdwin.alloc(self, 0x40)
         try:
             p.write(buf, b"\0" * 0x40)
-            self.call(p.base + 0x1C2BD70, (cmd, buf), absolute=True, force=True)
+            self.call(p.base + O.TPL_FN_CREATE_COST, (cmd, buf), absolute=True, force=True)
             return int(p.u64(buf))
         finally:
             try:

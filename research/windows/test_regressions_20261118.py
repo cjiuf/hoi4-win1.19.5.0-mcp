@@ -95,8 +95,8 @@ def test_research_occupancy():
           'got.get("researching") in (None, tech_name)' in src)
     check("_load_tech_db can block until the scan lands",
           "def _load_tech_db(self, wait_s=0.0)" in src)
-    import turnloop
-    tl = open(os.path.join(CALLING, "turnloop.py"), encoding="utf-8").read()
+    import importlib
+    tl = inspect.getsource(importlib.import_module("autopilot.turnloop.snapshot"))
     check("snapshot counts research slots by slot_busy",
           'if not sl.get("slot_busy")' in tl)
     hk = open(os.path.join(CALLING, "housekeep.py"), encoding="utf-8").read()

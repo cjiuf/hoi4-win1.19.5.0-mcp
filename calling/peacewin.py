@@ -327,11 +327,8 @@ def live_conference_readonly(g, include_finalized=False):
     p = getattr(g, "p", None)
     if p is None:
         return None
-    try:
-        import offsets_win as _ow
-        gs_rva = getattr(_ow, "G_GAMESTATE", 0x33DD6B0)
-    except Exception:
-        gs_rva = 0x33DD6B0
+    import offsets_win as _ow
+    gs_rva = _ow.G_GAMESTATE
     try:
         gs = p.u64(p.base + gs_rva)
         if not (0x10000 < gs < 0x7F0000000000):
@@ -363,7 +360,7 @@ def live_conference(g, include_finalized=False):
     if p is not None:
         try:
             import offsets_win as _ow
-            gs = p.u64(p.base + getattr(_ow, "G_GAMESTATE", 0x33DD6B0))
+            gs = p.u64(p.base + _ow.G_GAMESTATE)
             if 0x10000 < gs < 0x7F0000000000:
                 cnt = p.i32(gs + GS_PEACE_CONF + 0x14)
                 if cnt == 0:

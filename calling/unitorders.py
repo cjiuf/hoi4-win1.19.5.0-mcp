@@ -116,7 +116,7 @@ def build_move(g, division, province, flags=(1, 1, 0, 0, 0, 0, 1), path=None,
         # Attach a no-op deleting destructor vtable (0x2A2CDE0) so queue disposal
         # or rejection does not call CRT operator delete and abort hoi4.exe.
         import cmdwin
-        cmdwin.attach_fake_vtable(g, cmd, 0x2A2CDE0)
+        cmdwin.attach_fake_vtable(g, cmd, _OW.CMD_VT_MOVE_UNIT)
     return cmd, None
 
 

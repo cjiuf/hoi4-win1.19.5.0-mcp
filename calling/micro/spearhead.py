@@ -2,6 +2,7 @@
 """单线程矛头突破与割包调度器（拆解自原 519 行 micro/tactics.py::spearhead_tactical_step）。"""
 from __future__ import annotations
 
+import sys
 from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
@@ -11,10 +12,16 @@ from .pathing import (
     FLAG_SETS,
     _alloc_errbuf,
     _border_distances,
-    _land_path,
+    _land_path as _orig_land_path,
     _reset_errbuf,
-    _run_move,
+    _run_move as _orig_run_move,
 )
+
+
+def _tactics_hook(name: str, default: Any) -> Any:
+    """透传测试在 micro.tactics 门面模块上的 monkey-patch。"""
+    mod = sys.modules.get("micro.tactics") or sys.modules.get("calling.micro.tactics")
+    return getattr(mod, name, default) if mod is not None else default
 
 EMPTY_TILE_MAX_DIVS = 2
 DEFENDED_TILE_MAX_DIVS = 6
@@ -55,13 +62,14 @@ class _SpearCtx:
         return max(0.05, float(r.get("org_pct") or 0.0) * float(r.get("str") or 1.0))
 
     def call_run_move(self, d_ptr: int, dst_p: int, flg: Any):
+        run_move = _tactics_hook("_run_move", _orig_run_move)
         try:
-            return _run_move(
+            return run_move(
                 self.g, d_ptr, dst_p, flg, self.errbuf,
                 owners=self.owners_map, allowed=self.st.get("own_tags"),
             )
         except TypeError:
-            return _run_move(self.g, d_ptr, dst_p, flg, self.errbuf)
+            return run_move(self.g, d_ptr, dst_p, flg, self.errbuf)
 
 
 def _find_isolated_enemy_pockets(st, theirs_by, is_true_enemy, pocket_provs):
@@ -262,7 +270,8 @@ def _stage_towards_tile(ctx: _SpearCtx, tile, ready, rem_cap, moves, summary):
             continue
         best_dst, best_hops = None, 99
         for lp in launch_cands:
-            path = _land_path(ctx.g, r["prov"], lp, ctx.st["owners"], ctx.st["own_tags"])
+            land_path = _tactics_hook("_land_path", _orig_land_path)
+            path = land_path(ctx.g, r["prov"], lp, ctx.st["owners"], ctx.st["own_tags"])
             if path is not None and 0 < len(path) <= 4 and len(path) < best_hops:
                 best_hops, best_dst = len(path), lp
         if best_dst is None:

@@ -19,8 +19,8 @@ from ._shared import (
 class StatsVarsMixin:
     """国家基础统计、世界紧张度与原生/动态脚本变量读取领域 Mixin。"""
 
-    PE_VAR_LABEL = 0x22AEAB0
-    PE_VAR_REGISTRY = 0x33DF1D0
+    PE_VAR_LABEL = O.PE_VAR_LABEL
+    PE_VAR_REGISTRY = O.PE_VAR_REGISTRY
 
     #: Names that must never be pushed through the console `get_var`: evaluating
     #: them outside their subsystem trips an engine assert and exits the process.

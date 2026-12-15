@@ -39,12 +39,13 @@ def src(path):
         return f.read()
 
 
-api = src("calling/api.py")
+import inspect
+import api as _api_mod
+api = inspect.getsource(_api_mod.Country)
 check("1a modifier size offset", "CM_SIZE = 0x1C" in api)
 check("1b modifier id sanity gate", "CM_MAX_ID" in api and "0 <= mid < self.CM_MAX_ID" in api)
 check("1c capacity no longer used as count", "cnt = p.i32(cm + self.CM_COUNT)" not in api)
 
-import inspect
 import game as _game_mod
 import offsets_win as _ow
 _Game = _game_mod.Game

@@ -1,5 +1,6 @@
 """Division-template editing through CUpdateDivisionTemplateCommand (Windows PE 1.19.5.0)."""
 import struct
+import offsets_win as _OW
 
 # --- Windows 1.19.5.0 (PE) -------------------------------------------------
 # Disassembled 2026-11-16 with research/windows/pedis.py, then verified live:
@@ -34,9 +35,9 @@ import struct
 #   army XP (749994 -> 429987). CanExecute returned 1 before the post.
 #   Adding an artillery_brigade costs 2.5 XP and was correctly REFUSED
 #   (country had 0.75 XP): that is a game rule, not a builder failure.
-VT_UPDATE_TEMPLATE = 0x2A26E38
-UPDATE_TEMPLATE_SIZE = 0x2B0
-CANEXEC_UPDATE_TEMPLATE = 0x1C2DD90
+VT_UPDATE_TEMPLATE = _OW.CMD_VT_UPDATE_TEMPLATE
+UPDATE_TEMPLATE_SIZE = max(0x2B0, int(_OW.CMD_SIZE_UPDATE_TEMPLATE))
+CANEXEC_UPDATE_TEMPLATE = _OW.CMD_CANEXEC_UPDATE_TEMPLATE
 PE_DATA_OFF = 0x28          # embedded CDivisionTemplateData inside the command
 # 2026-12-05 (T5 加固): 反汇编 0xBF18E0 实证其赋值读至 [src+0x244]，原 0x230 短了 0x18 字节；
 # 扩至 0x248 刚好紧接 +0x270 (0x28+0x248=0x270) 模板句柄之前，不越界。
@@ -45,7 +46,7 @@ PE_LINE_OBJ = PE_DATA_OFF + 0x48
 PE_SUPP_OBJ = PE_DATA_OFF + 0x68
 PE_LIVE_LINE = 0x68         # live template: {data, cap, size} of the line array
 PE_LIVE_SUPP = 0x88
-PE_NULL_SLOT_VT = 0x29C1178  # TNullObject placeholders in the 5-column grid
+PE_NULL_SLOT_VT = _OW.TPL_NULL_SLOT_VT  # TNullObject placeholders in the 5-column grid
 
 # 第二期数据驱动覆盖：优先从 calling/profile.py 读取编制修改命令 RVA
 try:
@@ -521,7 +522,7 @@ def _pe_cost(g, old_data, new_data, tag):
     tagp = cmdwin.alloc(g, 0x10)
     p.write(outbuf, b"\0" * 0x20)
     p.write(tagp, struct.pack("<i", int(tag)))
-    g.call(p.base + 0x172CB90, (outbuf, old_data, new_data, tagp),
+    g.call(p.base + _OW.TPL_FN_UPDATE_COST, (outbuf, old_data, new_data, tagp),
            absolute=True, force=True)
     return p.u64(outbuf)
 
@@ -534,8 +535,8 @@ def _pe_army_xp(g, tag):
     tagp = cmdwin.alloc(g, 0x10)
     p.write(xpbuf, b"\0" * 0x20)
     p.write(tagp, struct.pack("<i", int(tag)))
-    country = g.call(p.base + 0xC07DA0, (tagp,), absolute=True, force=True)
-    g.call(p.base + 0x2572DB0, (xpbuf, country + 0x10),
+    country = g.call(p.base + _OW.TPL_FN_GET_COUNTRY, (tagp,), absolute=True, force=True)
+    g.call(p.base + _OW.TPL_FN_GET_ARMY_XP, (xpbuf, country + 0x10),
            absolute=True, force=True)
     return p.u64(xpbuf)
 
@@ -576,7 +577,7 @@ def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag
     import cmdwin
     p = g.p
     t = int(template_ptr)
-    if p.u64(t) - p.base != 0x29CC350:
+    if p.u64(t) - p.base != _OW.TPL_REF_VT:
         return {"ok": False, "error":
                 "pointer %#x is not a CReferencedDivisionTemplate (vptr %#x)"
                 % (t, p.u64(t))}

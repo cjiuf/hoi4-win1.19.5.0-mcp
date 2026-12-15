@@ -34,9 +34,9 @@ from ._shared import (
 class EconomyMixin:
     """装备类型、军工/船坞产线、工厂分配、装备库存与战略资源领域 Mixin。"""
 
-    PE_ADD_LINE_VT = 0x2A0FBC8
-    PE_ADD_LINE_CANEXE = 0x11EDB10
-    PE_ADD_LINE_VARIANT_OK = 0x140C2CAD0   # (CEquipmentVariant*, int *tag) -> bool
+    PE_ADD_LINE_VT = O.CMD_VT_ADD_PROD_LINE
+    PE_ADD_LINE_CANEXE = O.CMD_CANEXEC_ADD_PROD_LINE
+    PE_ADD_LINE_VARIANT_OK = O.CMD_FN_VARIANT_CAN_PRODUCE   # (CEquipmentVariant*, int *tag) -> bool
 
     PS_STOCKPILE = 0x220   # CPdxArray<{CEquipmentVariant*; int64 count x1e5}>
 

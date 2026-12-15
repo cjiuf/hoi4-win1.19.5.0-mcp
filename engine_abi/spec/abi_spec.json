@@ -89,6 +89,7 @@
     "PROJECT_VT_PROGRAM_STATUS": "CProgramStatus",
     "PROJECT_VT_SCIENTIST": "CScientist",
     "PROJECT_VT_TEMPLATE": "CProjectTemplate",
+    "TPL_REF_VT": "CReferencedDivisionTemplate",
     "VARIANT_UPGRADES_VT": "CEquipmentUpgradesInstance",
     "VARIANT_VT": "CEquipmentVariant"
   },
@@ -148,6 +149,62 @@
     "CMD_CANEXEC_ADD_ADVISOR": {
       "class": "CAddAdvisorCommand",
       "slot": "can_execute"
+    },
+    "CMD_CANEXEC_ADD_PROD_LINE": {
+      "class": "CAddProductionLineCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_CREATE_TEMPLATE": {
+      "class": "CCreateDivisionTemplateCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_SET_NATIONAL_FOCUS": {
+      "class": "CSetNationalFocusCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_UPDATE_TEMPLATE": {
+      "class": "CUpdateDivisionTemplateCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CTOR_ADD_PROD_LINE": {
+      "class": "CAddProductionLineCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_CREATE_TEMPLATE": {
+      "class": "CCreateDivisionTemplateCommand",
+      "slot": "ctor"
+    },
+    "CMD_CTOR_UPDATE_TEMPLATE": {
+      "class": "CUpdateDivisionTemplateCommand",
+      "slot": "ctor"
+    },
+    "CMD_SIZE_ADD_PROD_LINE": {
+      "class": "CAddProductionLineCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_CREATE_TEMPLATE": {
+      "class": "CCreateDivisionTemplateCommand",
+      "slot": "size"
+    },
+    "CMD_SIZE_UPDATE_TEMPLATE": {
+      "class": "CUpdateDivisionTemplateCommand",
+      "slot": "size"
+    },
+    "CMD_VT_ADD_PROD_LINE": {
+      "class": "CAddProductionLineCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_CREATE_TEMPLATE": {
+      "class": "CCreateDivisionTemplateCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_MOVE_UNIT": {
+      "class": "CMoveCommand",
+      "slot": "vt"
+    },
+    "CMD_VT_UPDATE_TEMPLATE": {
+      "class": "CUpdateDivisionTemplateCommand",
+      "slot": "vt"
     },
     "CMD_CANEXEC_SET_GAME_SPEED": {
       "class": "CSetGameSpeedCommand",

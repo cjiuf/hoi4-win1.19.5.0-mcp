@@ -235,7 +235,7 @@ class Game(
             pass
         world = None
         try:
-            world = self.p.u64(self.va(getattr(O, "G_GAMESTATE", 0x33DD6B0)))
+            world = self.p.u64(self.va(O.G_GAMESTATE))
         except Exception:
             world = None
         _SS.sync(pid=pid, world_ptr=world)
