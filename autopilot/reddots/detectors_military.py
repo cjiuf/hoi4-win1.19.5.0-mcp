@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import sys
-from typing import Any, Dict, List, Optional
+from collections import defaultdict
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .rules import CONFIG, RedDotContext, _make_item, _oi_ready
 
@@ -323,4 +324,144 @@ def detect_front_collapse(ctx: RedDotContext) -> List[Dict[str, Any]]:
         ],
         severity="strict", tier=max(1, (max(loss_7d, step_loss) // 5) + 1),
         signature="FRONT_COLLAPSE:%d:%d:%d" % (int(fc["current_provs"]), loss_7d, step_loss),
+    )]
+
+
+def _default_landing_maps(g: Any) -> Tuple[Dict[int, str], Dict[int, str], Dict[int, List[int]]]:
+    import mapdata
+    from mapdata_sub import live_controllers as lc
+
+    ow_raw = lc.province_owner_map(g)
+    owner_map = ow_raw[0] if isinstance(ow_raw, tuple) else (ow_raw or {})
+    ct_raw = lc.province_controller_map(g)
+    ctrl_map = ct_raw[0] if isinstance(ct_raw, tuple) else (ct_raw or {})
+    st_raw = mapdata.load_state_provinces()
+    s2p = st_raw[0] if isinstance(st_raw, tuple) else (st_raw or {})
+    return owner_map, ctrl_map, s2p
+
+
+def _collect_allies_and_enemies(g: Any, my_tag: str) -> Tuple[Set[str], Set[str]]:
+    allies: Set[str] = {my_tag}
+    enemies: Set[str] = set()
+    try:
+        if hasattr(g, "faction"):
+            fac = g.faction(my_tag) or {}
+            allies.update(str(t).upper() for t in (fac.get("members") or []))
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        allies.add(my_tag)
+    try:
+        if hasattr(g, "wars"):
+            w = g.wars(my_tag) or {}
+            enemies.update(str(t).upper() for t in (w.get("enemies") or []))
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return allies, enemies
+    return allies, enemies
+
+
+def _scan_state_breaches(
+    sid: Any,
+    provs: List[Any],
+    tag_u: str,
+    allies: Set[str],
+    enemies: Set[str],
+    owner_map: Dict[int, str],
+    ctrl_map: Dict[int, str],
+) -> Optional[Dict[str, Any]]:
+    if not provs:
+        return None
+    owner_counts: Dict[str, int] = defaultdict(int)
+    enemy_provs: List[int] = []
+    enemy_tags: Set[str] = set()
+    for raw_pv in provs:
+        pv = int(raw_pv)
+        ow = str(owner_map.get(pv) or "").upper()
+        ct = str(ctrl_map.get(pv) or "").upper()
+        if ow:
+            owner_counts[ow] += 1
+        if ow in allies and ct in enemies:
+            enemy_provs.append(pv)
+            enemy_tags.add(ct)
+    if not enemy_provs:
+        return None
+    # 以该州归属最多的盟友标签作为州名义拥有者
+    main_owner = max(
+        (t for t in owner_counts if t in allies),
+        key=lambda t: owner_counts[t],
+        default=tag_u,
+    )
+    return {
+        "state_id": int(sid),
+        "owner": main_owner,
+        "is_mine": main_owner == tag_u,
+        "enemy_tags": sorted(enemy_tags),
+        "enemy_prov_count": len(enemy_provs),
+        "total_prov_count": len(provs),
+        "sample_provinces": sorted(enemy_provs)[:6],
+    }
+
+
+def find_hostile_landings(
+    g: Any,
+    my_tag: str,
+    *,
+    allies: Optional[Set[str]] = None,
+    enemies: Optional[Set[str]] = None,
+    owner_map: Optional[Dict[int, str]] = None,
+    ctrl_map: Optional[Dict[int, str]] = None,
+    state_to_provs: Optional[Dict[int, List[int]]] = None,
+) -> List[Dict[str, Any]]:
+    """对比法理 owner 与实时 controller，找出我方或盟友州中已被交战敌军占领的省份。"""
+    tag_u = str(my_tag or "").upper()
+    if allies is None or enemies is None:
+        a2, e2 = _collect_allies_and_enemies(g, tag_u)
+        allies = a2 if allies is None else allies
+        enemies = e2 if enemies is None else enemies
+    if not enemies:
+        return []
+    if owner_map is None or ctrl_map is None or state_to_provs is None:
+        o2, c2, s2 = _default_landing_maps(g)
+        owner_map = o2 if owner_map is None else owner_map
+        ctrl_map = c2 if ctrl_map is None else ctrl_map
+        state_to_provs = s2 if state_to_provs is None else state_to_provs
+
+    hits = []
+    for sid, provs in (state_to_provs or {}).items():
+        row = _scan_state_breaches(sid, provs, tag_u, allies, enemies, owner_map, ctrl_map)
+        if row is not None:
+            hits.append(row)
+    hits.sort(key=lambda r: (0 if r["is_mine"] else 1, -r["enemy_prov_count"], r["state_id"]))
+    return hits
+
+
+def detect_hostile_landing(ctx: RedDotContext) -> List[Dict[str, Any]]:
+    """红点检测：战时我方或盟友法理州出现敌方实时控制省时触发 HOSTILE_LANDING 停表。"""
+    if not ctx.at_war:
+        return []
+    try:
+        hits = find_hostile_landings(ctx.g, ctx.tag)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        return []
+    if not hits:
+        return []
+    mine_hits = [h for h in hits if h["is_mine"]]
+    total_provs = sum(h["enemy_prov_count"] for h in hits)
+    scope_label = "本土 %d 州" % len(mine_hits) if mine_hits else "盟友 %d 州" % len(hits)
+    top = hits[:5]
+    summary = ", ".join("%d(%s:%d省)" % (h["state_id"], "/".join(h["enemy_tags"]), h["enemy_prov_count"]) for h in top)
+    sig = "HOSTILE_LANDING:%d:%d:%s" % (
+        len(mine_hits),
+        total_provs,
+        ",".join("%d=%d" % (h["state_id"], h["enemy_prov_count"]) for h in top),
+    )
+    return [_make_item(
+        "HOSTILE_LANDING",
+        "敌军登陆/失守告警：%s出现敌方实时控制省（共 %d 省：%s）" % (scope_label, total_provs, summary),
+        {"mine_states_count": len(mine_hits), "states_count": len(hits), "total_enemy_provs": total_provs, "states": hits[:12]},
+        [
+            "核查该州邻近我方驻军（避免登陆师锁死港口干看）",
+            "撤销失效登陆单并派兵反推或挂载区域防卫订单",
+        ],
+        severity="strict",
+        tier=len(mine_hits) * 10 + len(hits),
+        signature=sig,
     )]

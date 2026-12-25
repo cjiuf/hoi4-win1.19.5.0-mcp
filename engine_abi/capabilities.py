@@ -93,9 +93,16 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         name="battleplan",
         tier=0,
-        description="前线订单、进攻线与执行控制",
+        description="前线订单、进攻线、防御线、区域防卫与执行控制",
         required_rtti=("COrderGroupCommand",),
-        required_commands=("COrderNewFrontCommand", "COrderDeleteCommand"),
+        required_commands=(
+            "COrderNewFrontCommand",
+            "COrderDeleteCommand",
+            "COrderNewFallbackCommand",
+            "CCreateAreaDefenseCommand",
+            "CEditAreaDefenseStateCommand",
+            "CSetAreaDefenseSettingCommand",
+        ),
     ),
     CapabilitySpec(
         name="diplomacy_core",

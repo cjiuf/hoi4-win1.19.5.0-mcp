@@ -22,6 +22,7 @@ from .detectors_military import (
     detect_air_navy_and_fuel,
     detect_front_collapse,
     detect_headless_armies,
+    detect_hostile_landing,
     detect_unassigned_divs,
     detect_wargoals,
 )
@@ -85,11 +86,12 @@ DETECTORS: Tuple[Callable[[RedDotContext], List[Dict[str, Any]]], ...] = (
     detect_wargoals,
     detect_obsolete_lines,
     detect_front_collapse,
+    detect_hostile_landing,
 )
 
 _SIGNATURE_SENSITIVE_CODES = frozenset({
     "PENDING_EVENT", "NEW_DECISION", "ACTIVE_MISSION", "ARMY_NO_GENERAL",
-    "OBSOLETE_LINE", "CB_AVAILABLE", "JUSTIFY_LOST", "FRONT_COLLAPSE",
+    "OBSOLETE_LINE", "CB_AVAILABLE", "JUSTIFY_LOST", "FRONT_COLLAPSE", "HOSTILE_LANDING",
 })
 
 

@@ -20,6 +20,7 @@ STRICT_CODES = frozenset({
     "CB_AVAILABLE",
     "JUSTIFY_LOST",
     "FRONT_COLLAPSE",
+    "HOSTILE_LANDING",
 })
 
 NON_IGNORABLE_CODES = STRICT_CODES | frozenset({

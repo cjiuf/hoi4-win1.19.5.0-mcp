@@ -554,8 +554,8 @@ class ResolverMixin:
     def order_new_front(self, tag=None, **kw):
         return self._sc("COrderNewFrontCommand", tag, **kw)
 
-    def order_new_fallback(self, tag=None, **kw):
-        return self._sc("COrderNewFallbackCommand", tag, **kw)
+    def order_new_fallback(self, tag=None, orders_group=None, province_ids=None, **kw):
+        import _defense_orders, cmdwin; return _defense_orders.create_fallback_line(self, orders_group, province_ids or [], tag=tag, cmdwin_mod=cmdwin, **kw)
 
     def order_execute(self, tag=None, **kw):
         return self._sc("COrderExecuteCommand", tag, **kw)

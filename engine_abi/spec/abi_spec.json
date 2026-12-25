@@ -1283,6 +1283,70 @@
     "ARMY_EXEC_SET_LEADER": {
       "class": "CSetArmyLeaderCommand",
       "slot": "execute"
+    },
+    "ORDER_VT_NEW_FALLBACK": {
+      "class": "COrderNewFallbackCommand",
+      "slot": "vt"
+    },
+    "ORDER_SIZE_NEW_FALLBACK": {
+      "class": "COrderNewFallbackCommand",
+      "slot": "size"
+    },
+    "ORDER_CANEXEC_NEW_FALLBACK": {
+      "class": "COrderNewFallbackCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_EXEC_NEW_FALLBACK": {
+      "class": "COrderNewFallbackCommand",
+      "slot": "execute"
+    },
+    "ORDER_VT_CREATE_AREA_DEF": {
+      "class": "CCreateAreaDefenseCommand",
+      "slot": "vt"
+    },
+    "ORDER_SIZE_CREATE_AREA_DEF": {
+      "class": "CCreateAreaDefenseCommand",
+      "slot": "size"
+    },
+    "ORDER_CANEXEC_CREATE_AREA_DEF": {
+      "class": "CCreateAreaDefenseCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_EXEC_CREATE_AREA_DEF": {
+      "class": "CCreateAreaDefenseCommand",
+      "slot": "execute"
+    },
+    "ORDER_VT_EDIT_AREA_DEF": {
+      "class": "CEditAreaDefenseStateCommand",
+      "slot": "vt"
+    },
+    "ORDER_SIZE_EDIT_AREA_DEF": {
+      "class": "CEditAreaDefenseStateCommand",
+      "slot": "size"
+    },
+    "ORDER_CANEXEC_EDIT_AREA_DEF": {
+      "class": "CEditAreaDefenseStateCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_EXEC_EDIT_AREA_DEF": {
+      "class": "CEditAreaDefenseStateCommand",
+      "slot": "execute"
+    },
+    "ORDER_VT_SET_AREA_DEF_FLAG": {
+      "class": "CSetAreaDefenseSettingCommand",
+      "slot": "vt"
+    },
+    "ORDER_SIZE_SET_AREA_DEF_FLAG": {
+      "class": "CSetAreaDefenseSettingCommand",
+      "slot": "size"
+    },
+    "ORDER_CANEXEC_SET_AREA_DEF_FLAG": {
+      "class": "CSetAreaDefenseSettingCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_EXEC_SET_AREA_DEF_FLAG": {
+      "class": "CSetAreaDefenseSettingCommand",
+      "slot": "execute"
     }
   },
   "action_bindings": {

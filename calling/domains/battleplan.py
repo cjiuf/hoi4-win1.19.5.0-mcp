@@ -237,3 +237,37 @@ class BattleplanMixin:
         """清除矛头集团军任务（可选将角色恢复为 line_holder）。"""
         import divreserve as _dr
         return _dr.clear_spearhead_task(self, orders_group=orders_group, reset_role=reset_role, tag=tag)
+
+    def create_area_defense(self, orders_group, state_ids, flags=0x1F, tag=None, dry_run=False, seconds=2.0):
+        """为指定集团军创建区域防卫订单（CCreateAreaDefenseCommand）。"""
+        import _defense_orders
+        import cmdwin
+
+        return _defense_orders.create_area_defense(
+            self, orders_group, state_ids, flags=flags, tag=tag,
+            dry_run=dry_run, seconds=seconds, cmdwin_mod=cmdwin,
+        )
+
+    def edit_area_defense_states(
+        self, orders_group, order_id, state_ids, replace=True, mode=None, tag=None, dry_run=False, seconds=2.0
+    ):
+        """整表替换或逐州反选（toggle）区域防卫订单的州列表（CEditAreaDefenseStateCommand）。"""
+        import _defense_orders
+        import cmdwin
+
+        return _defense_orders.edit_area_defense_states(
+            self, orders_group, order_id, state_ids, replace=replace, mode=mode,
+            tag=tag, dry_run=dry_run, seconds=seconds, cmdwin_mod=cmdwin,
+        )
+
+    def set_area_defense_setting(
+        self, orders_group, order_id, flag_mask, enabled, tag=None, dry_run=False, seconds=2.0
+    ):
+        """切换区域防卫订单单项设置开关位（CSetAreaDefenseSettingCommand）。"""
+        import _defense_orders
+        import cmdwin
+
+        return _defense_orders.set_area_defense_setting(
+            self, orders_group, order_id, flag_mask, enabled,
+            tag=tag, dry_run=dry_run, seconds=seconds, cmdwin_mod=cmdwin,
+        )
