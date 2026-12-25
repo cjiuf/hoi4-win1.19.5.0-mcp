@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""架构守卫单测（4 重棘轮防反弹门禁）。
+"""架构守卫单测（7 重棘轮防反弹门禁）。
 
 采用“棘轮白名单（Ratchet）”机制：
   - 对新代码零容忍（函数 <= 100 行 / <= 18 分支、文件 <= 500 行、0 新增循环依赖、
-    严格 L0->L1->L2->L3 单向分层、0 新增内联裸 PE RVA）；
+    严格 L0->L4 单向分层、0 新增内联裸 PE RVA、0 新增 sys.path.insert/append、
+    0 新增静默吞异常的宽泛 except: pass）；
   - 对历史存量债务记录在 `tests/arch_baseline.json` 中，允许减少、严禁恶化或新增。
 
 重构完成一批旧债后，可执行：
@@ -18,7 +19,7 @@ import json
 import os
 import sys
 import unittest
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "arch_baseline.json")
@@ -31,13 +32,18 @@ MAX_NEW_FILE_LOC = 500
 # 扫描的源码顶层包（随着重构逐步把 calling/ 迁入四个清晰层级）
 SCAN_DIRS = ("engine_abi", "game_model", "autopilot", "mcp_server", "calling", "mcp")
 
-# 严格四层单向依赖次序（数值越小越底层，严禁低层 import 高层）
+# 分层次序（数值越小越底层，严禁低层 import 高层）
 LAYER_ORDER = {
     "engine_abi": 0,
+    "calling": 1,
     "game_model": 1,
     "autopilot": 2,
     "mcp_server": 3,
+    "mcp": 4,
 }
+
+# mcp/ 属历史协议入口壳：允许向 L3 mcp_server/ 薄壳转发，禁止直连 L2 autopilot/ 内部实现
+MCP_FORBIDDEN_TARGETS = frozenset({"autopilot"})
 
 # 允许直接持有 PE RVA / 偏移字面量的底层白名单文件
 RAW_RVA_EXEMPT_FILES = {
@@ -47,6 +53,135 @@ RAW_RVA_EXEMPT_FILES = {
 }
 
 _BRANCH_NODES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.ExceptHandler, ast.With, ast.AsyncWith)
+_BROAD_EXCEPTIONS = frozenset({"Exception", "BaseException"})
+
+
+def _module_name(rel: str) -> str:
+    """仓库相对路径 -> 规范模块名（`pkg/__init__.py` 记为 `pkg`）。"""
+    name = rel[:-3].replace("/", ".")
+    return name[: -len(".__init__")] if name.endswith(".__init__") else name
+
+
+def _resolve_import(name: str, known: Set[str]) -> Optional[str]:
+    """把绝对导入名解析到扫描包内的规范模块名（calling/、mcp/ 同时是 sys.path 根）。"""
+    for candidate in (name, "calling." + name, "mcp." + name):
+        if candidate in known:
+            return candidate
+    return None
+
+
+def _tarjan_scc(graph: Dict[str, Set[str]]) -> List[List[str]]:
+    """迭代版 Tarjan 强连通分量（只返回节点数 >= 2 的环，按字典序稳定输出）。"""
+    nodes = sorted(set(graph) | {dst for dsts in graph.values() for dst in dsts})
+    indices: Dict[str, int] = {}
+    lowlinks: Dict[str, int] = {}
+    stack: List[str] = []
+    on_stack: Set[str] = set()
+    comps: List[List[str]] = []
+    next_index = 0
+    for root in nodes:
+        if root in indices:
+            continue
+        indices[root] = lowlinks[root] = next_index
+        next_index += 1
+        stack.append(root)
+        on_stack.add(root)
+        work: List[Tuple[str, int, List[str]]] = [
+            (root, 0, sorted(graph.get(root, ())))
+        ]
+        while work:
+            node, pos, targets = work[-1]
+            if pos < len(targets):
+                child = targets[pos]
+                work[-1] = (node, pos + 1, targets)
+                if child not in indices:
+                    indices[child] = lowlinks[child] = next_index
+                    next_index += 1
+                    stack.append(child)
+                    on_stack.add(child)
+                    work.append((child, 0, sorted(graph.get(child, ()))))
+                elif child in on_stack:
+                    lowlinks[node] = min(lowlinks[node], indices[child])
+                continue
+            work.pop()
+            if lowlinks[node] == indices[node]:
+                comp: List[str] = []
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    comp.append(member)
+                    if member == node:
+                        break
+                if len(comp) > 1:
+                    comps.append(sorted(comp))
+            if work:
+                parent = work[-1][0]
+                lowlinks[parent] = min(lowlinks[parent], lowlinks[node])
+    return sorted(comps)
+
+
+def _resolve_relative_import(
+    rel: str,
+    module: str,
+    level: int,
+    mod_name: Optional[str],
+    names: List[ast.alias],
+    known: Set[str],
+) -> Set[str]:
+    """解析相对导入（`from . import x` / `from ..pkg import y`）到扫描包内规范模块名。"""
+    base_parts = module.split(".") if rel.endswith("/__init__.py") else module.split(".")[:-1]
+    up = level - 1
+    if up > len(base_parts):
+        return set()
+    prefix = base_parts[: len(base_parts) - up]
+    hits: Set[str] = set()
+    if mod_name:
+        base_mod = ".".join(prefix + mod_name.split("."))
+        if base_mod in known and base_mod != module:
+            hits.add(base_mod)
+        for alias in names:
+            sub = f"{base_mod}.{alias.name}"
+            if sub in known and sub != module:
+                hits.add(sub)
+    else:
+        for alias in names:
+            cand = ".".join(prefix + [alias.name])
+            if cand in known and cand != module:
+                hits.add(cand)
+    return hits
+
+
+def _is_sys_path_mutation(func: ast.AST, sys_aliases: Set[str]) -> bool:
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr in ("insert", "append")
+        and isinstance(func.value, ast.Attribute)
+        and func.value.attr == "path"
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id in sys_aliases
+    )
+
+
+def _is_broad_exception(expr: Optional[ast.AST]) -> bool:
+    if expr is None:
+        return True
+    if isinstance(expr, ast.Name):
+        return expr.id in _BROAD_EXCEPTIONS
+    if isinstance(expr, ast.Tuple):
+        return any(
+            isinstance(elt, ast.Name) and elt.id in _BROAD_EXCEPTIONS
+            for elt in expr.elts
+        )
+    return False
+
+
+def _is_silent_broad_except(handler: ast.ExceptHandler) -> bool:
+    """匹配裸 except / except Exception / BaseException 且函数体只有 pass。"""
+    return (
+        _is_broad_exception(handler.type)
+        and len(handler.body) == 1
+        and isinstance(handler.body[0], ast.Pass)
+    )
 
 
 def _iter_py_files() -> List[Tuple[str, str]]:
@@ -70,18 +205,12 @@ def _collect_metrics() -> Dict[str, object]:
     giant_files: Dict[str, int] = {}
     inline_rvas: Dict[str, int] = {}
     layer_violations: List[str] = []
+    sys_path_mutations: Dict[str, int] = {}
+    silent_except_passes: Dict[str, int] = {}
 
-    # 记录顶层模块名 -> 完整路径前缀，避免顶层包名与 calling/ 内模块重名误报
     all_files = _iter_py_files()
-    calling_mods: Set[str] = set()
-    top_pkgs = set(LAYER_ORDER.keys())
-    for rel, _ in all_files:
-        if rel.startswith("calling/"):
-            bn = os.path.splitext(os.path.basename(rel))[0]
-            if bn != "__init__" and bn not in top_pkgs:
-                calling_mods.add(bn)
-
-    call_graph: Dict[str, Set[str]] = collections.defaultdict(set)
+    known_modules = {_module_name(rel) for rel, _ in all_files}
+    import_graph: Dict[str, Set[str]] = collections.defaultdict(set)
 
     for rel, full in all_files:
         with open(full, encoding="utf-8", errors="replace") as _fh:
@@ -96,7 +225,7 @@ def _collect_metrics() -> Dict[str, object]:
 
         top_pkg = rel.split("/", 1)[0]
         src_layer = LAYER_ORDER.get(top_pkg)
-        src_mod = os.path.splitext(os.path.basename(rel))[0]
+        module = _module_name(rel)
 
         # 1. 函数长度与分支检查
         for node in ast.walk(tree):
@@ -110,25 +239,44 @@ def _collect_metrics() -> Dict[str, object]:
                     if prev is None or flen > prev["loc"] or branches > prev["branches"]:
                         giant_funcs[key] = {"loc": flen, "branches": branches}
 
-        # 2. 导入关系检查（分层单向依赖 + calling 循环依赖）
-        imported_roots: Set[str] = set()
+        # 2. 完整导入图（绝对导入 + calling/mcp 裸模块别名 + 子包相对导入）
+        sys_aliases: Set[str] = set()
+        imported_modules: Set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for a in node.names:
-                    imported_roots.add(a.name.split(".")[0])
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                imported_roots.add(node.module.split(".")[0])
+                    if a.name == "sys":
+                        sys_aliases.add(a.asname or "sys")
+                    target = _resolve_import(a.name, known_modules)
+                    if target is not None and target != module:
+                        imported_modules.add(target)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level == 0 and node.module:
+                    target = _resolve_import(node.module, known_modules)
+                    if target is not None and target != module:
+                        imported_modules.add(target)
+                    for a in node.names:
+                        sub = _resolve_import(f"{node.module}.{a.name}", known_modules)
+                        if sub is not None and sub != module:
+                            imported_modules.add(sub)
+                elif node.level > 0:
+                    imported_modules.update(
+                        _resolve_relative_import(rel, module, node.level, node.module, node.names, known_modules)
+                    )
 
         if src_layer is not None:
-            for imp in sorted(imported_roots):
-                dst_layer = LAYER_ORDER.get(imp)
-                if dst_layer is not None and dst_layer > src_layer:
-                    layer_violations.append(f"{rel} (L{src_layer}) -> {imp} (L{dst_layer})")
-
-        if top_pkg == "calling" and src_mod in calling_mods:
-            for imp in imported_roots:
-                if imp in calling_mods and imp != src_mod:
-                    call_graph[src_mod].add(imp)
+            dst_roots = {target.split(".", 1)[0] for target in imported_modules}
+            for dst_root in sorted(dst_roots):
+                dst_layer = LAYER_ORDER.get(dst_root)
+                if dst_layer is None:
+                    continue
+                if dst_layer > src_layer:
+                    layer_violations.append(f"{rel} (L{src_layer}) -> {dst_root} (L{dst_layer})")
+                elif top_pkg == "mcp" and dst_root in MCP_FORBIDDEN_TARGETS:
+                    layer_violations.append(
+                        f"{rel} (协议入口壳 mcp) -> {dst_root} (L{dst_layer})"
+                    )
+        import_graph[module].update(imported_modules)
 
         # 3. 裸 PE RVA 十六进制字面量检查（排除 2 的幂、常见掩码及普通十进制业务常数）
         if rel not in RAW_RVA_EXEMPT_FILES:
@@ -147,17 +295,20 @@ def _collect_metrics() -> Dict[str, object]:
             if rva_cnt > 0:
                 inline_rvas[rel] = rva_cnt
 
-    # 检测双向循环依赖
-    cycles: List[str] = []
-    seen_pairs: Set[Tuple[str, str]] = set()
-    for a, bs in list(call_graph.items()):
-        for b in list(bs):
-            if a in call_graph.get(b, ()):
-                pair = tuple(sorted((a, b)))
-                if pair not in seen_pairs:
-                    seen_pairs.add(pair)
-                    cycles.append(f"{pair[0]} <-> {pair[1]}")
-    cycles.sort()
+        # 4. sys.path.insert/append 与静默宽泛 except: pass（均按文件计数，存量只减不增）
+        sys_mut_cnt = 0
+        silent_except_cnt = 0
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _is_sys_path_mutation(node.func, sys_aliases):
+                sys_mut_cnt += 1
+            elif isinstance(node, ast.ExceptHandler) and _is_silent_broad_except(node):
+                silent_except_cnt += 1
+        if sys_mut_cnt:
+            sys_path_mutations[rel] = sys_mut_cnt
+        if silent_except_cnt:
+            silent_except_passes[rel] = silent_except_cnt
+
+    cycles = _tarjan_scc(import_graph)
 
     return {
         "limits": {
@@ -170,6 +321,8 @@ def _collect_metrics() -> Dict[str, object]:
         "circular_imports": cycles,
         "inline_rvas": dict(sorted(inline_rvas.items())),
         "layer_violations": sorted(set(layer_violations)),
+        "sys_path_mutations": dict(sorted(sys_path_mutations.items())),
+        "silent_except_passes": dict(sorted(silent_except_passes.items())),
     }
 
 
@@ -190,20 +343,28 @@ class TestArchitectureGuard(unittest.TestCase):
         with open(BASELINE_PATH, encoding="utf-8") as fh:
             cls.baseline = json.load(fh)
 
-    def test_no_layer_violations(self):
-        """四层架构（L0->L1->L2->L3）严禁任何逆向跨层 import。"""
-        self.assertEqual(
-            self.current["layer_violations"],
-            [],
-            f"发现跨层逆向依赖: {self.current['layer_violations']}",
-        )
+    def test_no_new_layer_violations(self):
+        """L0->L4 分层只减不增：存量逆向跨层 import 锁基线，新增即失败。"""
+        base_violations = set(self.baseline.get("layer_violations", []))
+        cur_violations = set(self.current["layer_violations"])
+        added = sorted(cur_violations - base_violations)
+        self.assertEqual(added, [], f"新增跨层逆向依赖: {added}")
 
     def test_no_new_circular_imports(self):
-        """严禁新增任何模块间双向循环依赖。"""
-        base_set = set(self.baseline.get("circular_imports", []))
-        cur_set = set(self.current["circular_imports"])
-        added = sorted(cur_set - base_set)
-        self.assertEqual(added, [], f"新增循环依赖: {added}")
+        """Tarjan SCC：每个现存环只能拆分/缩小，严禁新增节点或合并扩大。"""
+        base_comps = [set(comp) for comp in self.baseline.get("circular_imports", [])]
+        base_nodes = set().union(*base_comps) if base_comps else set()
+        bad = []
+        for comp in self.current["circular_imports"]:
+            comp_set = set(comp)
+            if any(comp_set <= base for base in base_comps):
+                continue
+            extra = sorted(comp_set - base_nodes)
+            if extra:
+                bad.append(f"{sorted(comp_set)}（新增节点: {extra}）")
+            else:
+                bad.append(f"{sorted(comp_set)}（跨越/合并存量环）")
+        self.assertEqual(bad, [], "循环依赖反弹:\n" + "\n".join(bad))
 
     def test_no_new_or_grown_giant_files(self):
         """新文件不得超过 500 行；存量超大文件行数只减不增。"""
@@ -246,6 +407,57 @@ class TestArchitectureGuard(unittest.TestCase):
                 regressions.append(f"新增内联裸 RVA {rel}: {cap} -> {cnt}")
         self.assertEqual(regressions, [], "\n".join(regressions))
 
+    def test_no_new_sys_path_mutations(self):
+        """业务代码严禁新增 sys.path.insert/append（含 import sys as X 的别名写法）。"""
+        base_counts: Dict[str, int] = self.baseline.get(
+            "sys_path_mutations", self.baseline.get("sys_path_inserts", {})
+        )
+        cur_counts: Dict[str, int] = self.current["sys_path_mutations"]
+        regressions = []
+        for rel, cnt in cur_counts.items():
+            cap = base_counts.get(rel, 0)
+            if cnt > cap:
+                regressions.append(f"新增 sys.path.insert/append {rel}: {cap} -> {cnt}")
+        self.assertEqual(regressions, [], "\n".join(regressions))
+
+    def test_no_new_silent_except_passes(self):
+        """禁止新增裸 except / except Exception / BaseException 且包体仅 pass。"""
+        base_counts: Dict[str, int] = self.baseline.get("silent_except_passes", {})
+        cur_counts: Dict[str, int] = self.current["silent_except_passes"]
+        regressions = []
+        for rel, cnt in cur_counts.items():
+            cap = base_counts.get(rel, 0)
+            if cnt > cap:
+                regressions.append(f"新增静默吞异常 {rel}: {cap} -> {cnt}")
+        self.assertEqual(regressions, [], "\n".join(regressions))
+
+
+class TestTarjanScc(unittest.TestCase):
+    def test_detects_multi_node_cycle_not_only_two_node_pairs(self):
+        graph = {
+            "a": {"b"},
+            "b": {"c"},
+            "c": {"a"},
+            "d": {"e"},
+            "e": {"d"},
+            "f": set(),
+        }
+        self.assertEqual(_tarjan_scc(graph), [["a", "b", "c"], ["d", "e"]])
+
+    def test_resolves_relative_imports_inside_subpackages(self):
+        known = {"calling.events_sub.loc", "calling.events_sub.leaders", "calling.events_sub.db"}
+        tree = ast.parse("from . import leaders\nfrom .loc import x\n")
+        hits: Set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level > 0:
+                hits.update(
+                    _resolve_relative_import(
+                        "calling/events_sub/db.py", "calling.events_sub.db",
+                        node.level, node.module, node.names, known,
+                    )
+                )
+        self.assertEqual(hits, {"calling.events_sub.leaders", "calling.events_sub.loc"})
+
 
 if __name__ == "__main__":
     if "--update-baseline" in sys.argv:
@@ -255,7 +467,11 @@ if __name__ == "__main__":
             f"giant_files={len(snap['giant_files'])}",
             f"giant_funcs={len(snap['giant_funcs'])}",
             f"cycles={len(snap['circular_imports'])}",
+            f"cycle_nodes={sum(len(c) for c in snap['circular_imports'])}",
+            f"layer_violations={len(snap['layer_violations'])}",
             f"inline_rva_files={len(snap['inline_rvas'])}",
+            f"sys_path_mutations={sum(snap['sys_path_mutations'].values())}",
+            f"silent_except_passes={sum(snap['silent_except_passes'].values())}",
         )
         raise SystemExit(0)
     unittest.main()

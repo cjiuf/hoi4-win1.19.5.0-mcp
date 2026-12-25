@@ -205,8 +205,11 @@ def _folders(a):
 @tool("hoi4_decisions",
       "Decisions with what a player actually needs: localised title, category, "
       "political-power cost, run time, one-shot flag and a readable slice of the "
-      "`available` trigger. which: visible (the decision tab) | takeable (candidate list) | "
-      "active (running) | all (every decision valid for the country). "
+      "`available` trigger. which: visible (2026-12-08: merged view = "
+      "missions(+0x88) + ordinary(+0x10) + targeted(+0xD0) after visible trigger & fire_only_once "
+      "evaluation) | ordinary (+0x10) | targeted (+0xD0) | "
+      "missions (+0x88) | takeable (legacy +0xD0) | active (running) | "
+      "taken / running (already-taken history +0x58) | all (+0x10). "
       "mine_only defaults to true so hoi4_decisions matches hoi4_overview and turnengine; "
       "pass mine_only=false to inspect foreign-scoped rows as well.",
       dict(TAG, which=_STR, filter=_STR, limit=_INT,
@@ -227,14 +230,19 @@ def _decisions(a):
                 if f in x["key"].lower() or f in (x.get("title") or "").lower()]
     lim = a.get("limit") or 150
     shown = rows[:lim]
+    out = {"which": which, "mine_only": bool(mine_only),
+           "total_unfiltered": len(rows_all), "count": len(rows)}
+    if which == "visible":
+        out["unverified_count"] = sum(1 for x in rows if x.get("trigger_unverified"))
+        out["note"] = ("which='visible' is the merged view (missions+0x88 + "
+                       "ordinary+0x10 + targeted+0xD0) after visible trigger & fire_only_once "
+                       "evaluation. Rows with trigger_unverified=true could not be fully evaluated "
+                       "(e.g. has_country_flag); use which='missions' for the legacy +0x88-only "
+                       "list, or which='taken' for the +0x58 cooldown/history pool.")
     if not a.get("rich", True):
-        keys = [x["key"] for x in shown]
-        return {"which": which, "mine_only": bool(mine_only),
-                "total_unfiltered": len(rows_all), "count": len(rows),
-                "decisions": keys}
-    return {"which": which, "mine_only": bool(mine_only),
-            "total_unfiltered": len(rows_all), "count": len(rows),
-            "decisions": shown, "keys": [x["key"] for x in shown]}
+        out["decisions"] = [x["key"] for x in shown]
+        return out
+    return {**out, "decisions": shown, "keys": [x["key"] for x in shown]}
 
 
 @tool("hoi4_select_decision", "Take or start a decision.", dict(TAG, key=_STR), ["key"])
@@ -340,13 +348,27 @@ def _events(a):
 
 @tool("hoi4_event_info",
       "Look up ANY event by id in the game's scripts: title, description, every option "
-      "with its effects / ai_chance / trigger, localized. Does not touch the game.",
+      "with its effects / ai_chance / trigger, localized. Does not touch the game. "
+      "2026-12-08: passes the live game handle so `[TAG.GetLeader]` / `[TAG.GetName*]` / "
+      "scripted localisation resolve against real memory instead of falling back to "
+      "the built-in country table.",
       {"event_id": dict(_STR, description="e.g. GER_rhineland, news.1, AUS_political_events.102"),
-       "lang": dict(_STR, description="zh (default) or en")},
+       "lang": dict(_STR, description="zh (default) or en"),
+       "tag": dict(_STR, description="ROOT scope tag (default: the player country)"),
+       "from_tag": dict(_STR, description="FROM scope tag (optional)"),
+       "from_from_tag": dict(_STR, description="FROM.FROM scope tag (optional)")},
       ["event_id"])
 def _einfo(a):
     import events_win
-    return events_win.info(a["event_id"], lang=a.get("lang") or "zh")
+    g = None
+    try:
+        g = game()
+    except Exception:
+        g = None
+    return events_win.info(a["event_id"], lang=a.get("lang") or "zh", g=g,
+                           tag=a.get("tag"),
+                           from_tag=a.get("from_tag"),
+                           from_from_tag=a.get("from_from_tag"))
 
 
 @tool("hoi4_event_search",
@@ -371,7 +393,7 @@ def _esearch(a):
       "command's embedded CEventScope at +0x38; the factory builds that scope correctly.",
       {"index": {"type": "integer", "description": "which option (1-based); default = recommended"},
        "event_id": dict(_STR, description="only look at this event (default: first pending)"),
-       "tag": dict(_STR, description="player tag for the trigger check (default GER)"),
+       "tag": dict(_STR, description="player tag for the trigger check (default: event owner / current player)"),
        "lang": dict(_STR, description="zh (default) or en"),
        "write": {"type": "boolean", "description": "actually answer the event (default false = read only)"}})
 def _esel(a):
@@ -379,5 +401,5 @@ def _esel(a):
     return events_win.select_option(game(), index=a.get("index"),
                                     event_id=a.get("event_id") or None,
                                     lang=a.get("lang") or "zh",
-                                    tag=a.get("tag") or "GER",
+                                    tag=a.get("tag") or None,
                                     write=bool(a.get("write")))

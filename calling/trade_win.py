@@ -215,6 +215,11 @@ _COMMON_EXPORTERS = {
 }
 
 
+def _resources_domestic(g, tag):
+    try: return g.resources(tag, include_trade=False) or {}
+    except TypeError: return g.resources(tag) or {}
+
+
 def suggest_exporters(g, resource="oil", importer_tag=None, limit=3):
     """纯只读推荐当前非敌对且有该资源出口能力/盈余的真实国家 TAG 列表（毫秒级，零注入）。"""
     rkey = _RES_ALIASES.get(str(resource or "").strip().lower())
@@ -257,7 +262,7 @@ def suggest_exporters(g, resource="oil", importer_tag=None, limit=3):
     for t in cands:
         surplus = 0.0
         try:
-            res = g.resources(t) or {}
+            res = _resources_domestic(g, t)
             surplus = float(res.get(rkey) or 0.0)
         except Exception:
             surplus = 0.0
@@ -467,7 +472,7 @@ def create_trade(g, exporter_tag, resource, amount, importer_tag=None, dry_run=F
     # 采集卖方资源余量诊断（纯只读，不影响执行，用于解释为何被截断）
     exporter_surplus = None
     try:
-        _eres = g.resources(exp.tag) or {}
+        _eres = _resources_domestic(g, exp.tag)
         if isinstance(_eres, dict) and rkey in _eres and _eres[rkey] is not None:
             exporter_surplus = round(float(_eres[rkey]), 2)
     except Exception:

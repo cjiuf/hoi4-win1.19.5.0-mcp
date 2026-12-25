@@ -512,8 +512,11 @@ class OverviewMixin:
                 {"key": d["key"], "title": d.get("title"),
                  "cost_pp": d.get("cost_pp"),
                  "days": d.get("days_remove") or d.get("days_mission_timeout"),
-                 "category": d.get("category"), "mine": d.get("mine", True)}
+                 "category": d.get("category"), "mine": d.get("mine", True),
+                 "list": d.get("list"), "trigger_unverified": bool(d.get("trigger_unverified"))}
                 for d in _mine_dec_rows][:12]
+            out["available_decisions_total"] = len(_mine_dec_rows)
+            out["available_decisions_note"] = ("merged from missions(+0x88) + ordinary(+0x10) + targeted(+0xD0); trigger_unverified=true means visible trigger could not be fully evaluated")
         except Exception:
             out["available_decisions"] = []
         out["note"] = ("heavy blocks (focus ranking / tech list / build states / ideas) "

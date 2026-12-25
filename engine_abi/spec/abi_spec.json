@@ -68,6 +68,14 @@
       "index": 1
     },
     "COMBAT_WR_WIN_VTABLE": "CWarRelation",
+    "DECISION_VTS": {
+      "classes": [
+        "CDecision",
+        "CTimedDecision",
+        "CTargetedDecision"
+      ],
+      "mode": "list"
+    },
     "DESIGN_VT_CREATE_TAIL": "CTraitBonus",
     "DESIGN_VT_EQ_DB": "CEquipmentDatabase",
     "DESIGN_VT_MODULE": "CEquipmentModule",

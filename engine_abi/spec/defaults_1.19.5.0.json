@@ -57,6 +57,7 @@
     "CVAR_STRIDE": "单桶步长(48B)",
     "CVAR_TABLE": "开放寻址哈希桶数组首址",
     "CVAR_VAL_OFF": "桶内变量值 int64 fixed(1e5)",
+    "DECISION_VTS": "自动由 abi_spec.json rtti_bindings 推导: CDecision + CTimedDecision + CTargetedDecision 全部 7 个 PE 虚表 RVA",
     "DOC_ACTIVE_ARR": "CPdxArray<SActiveGrandDoctrine> data(0=陆/1=海/2=空/3=特种)",
     "DOC_ACTIVE_COUNT": "int32 大宗派槽数量(4)",
     "DOC_ACTIVE_STRIDE": "单大宗派槽步长(80B)",
@@ -65,6 +66,7 @@
     "DOC_MGR_BASE": "CCountryDoctrineEntry* 数组首址(按 tag_idx * 0xA0 索引)",
     "DOC_MGR_COUNT": "int32 国家总数(440)",
     "DOC_TPL_KEY": "CGrandDoctrineTemplate+0x28 std::string 键(\"GRAND_DOCTRINE_*\")",
+    "DS_TAKEN": "2026-12-08 活内存实证: CDecisionStatus+0x58 CPdxArray<CDecisionCooldown*> 已执行/冷却决议历史池",
     "GS_ARMIES": "CPdxArray<CArmy*>      42 / 35",
     "GS_CLOCK": "2026-11-21 (P0-1b): the exact clock.  CCurrentGameState+0x468 is an int32 the | tick loop bumps while the game runs and that stops dead when it is paused. | 2026-11-22 (P2-1): Clausewitz CGameDate stores 1-based hours as (hour - 1): | Start-date 1936.1.1.12 in GS+0x4A0 is 60,759,371 (= (5000+1936)*8760 + 11), | and default 1.1.1.1 in GS+0x090 is 43,808,760 (= 5001*8760 + 0). | Subtracting 43,800,000 left the decoded clock 1 hour behind both game.log | (`[1936.01.01.12]`) and the HUD (`12:00` / `3日 00:00` when raw hour was 23). | Subtracting 43,799,999 aligns `date_raw` exactly with HUD and `game.log`.",
     "GS_CLOCK_OFF": "2026-11-21 (P0-1b): the exact clock.  CCurrentGameState+0x468 is an int32 the | tick loop bumps while the game runs and that stops dead when it is paused. | 2026-11-22 (P2-1): Clausewitz CGameDate stores 1-based hours as (hour - 1): | Start-date 1936.1.1.12 in GS+0x4A0 is 60,759,371 (= (5000+1936)*8760 + 11), | and default 1.1.1.1 in GS+0x090 is 43,808,760 (= 5001*8760 + 0). | Subtracting 43,800,000 left the decoded clock 1 hour behind both game.log | (`[1936.01.01.12]`) and the HUD (`12:00` / `3日 00:00` when raw hour was 23). | Subtracting 43,799,999 aligns `date_raw` exactly with HUD and `game.log`.",
@@ -475,6 +477,7 @@
     "DS_ACTIVE": 208,
     "DS_ALL": 16,
     "DS_RUNNING": 328,
+    "DS_TAKEN": 88,
     "DS_TARGETED": 232,
     "DS_VISIBLE": 136,
     "DT_NAME": 32,
@@ -1023,6 +1026,15 @@
     ]
   },
   "lists": {
+    "DECISION_VTS": [
+      42370416,
+      42370440,
+      42370520,
+      42370624,
+      42370648,
+      42370728,
+      42370752
+    ],
     "MONTH_LENGTHS": [
       31,
       28,

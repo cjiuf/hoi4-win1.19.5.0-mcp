@@ -13,6 +13,7 @@ from ._shared import (
     DS_ACTIVE,
     DS_ALL,
     DS_RUNNING,
+    DS_TAKEN,
     DS_VISIBLE,
     IDEA_NAME,
     PL_ACTIVE_IDEAS,
@@ -37,7 +38,7 @@ class PoliticsMixin(
 __all__ = [
     "PoliticsMixin", "PoliticsDecisionsMixin", "PoliticsIdeasReadMixin", "PoliticsIdeaCatalogMixin",
     "PoliticsIdeasWriteMixin", "CO_DECISIONS", "CO_POLITICS", "DECISION_NAME", "DS_ACTIVE",
-    "DS_ALL", "DS_RUNNING", "DS_VISIBLE", "IDEA_NAME", "PL_ACTIVE_IDEAS", "PL_ALL_IDEAS",
+    "DS_ALL", "DS_RUNNING", "DS_TAKEN", "DS_VISIBLE", "IDEA_NAME", "PL_ACTIVE_IDEAS", "PL_ALL_IDEAS",
     "PL_PARTIES", "item_name", "read_scoped",
 ]
 

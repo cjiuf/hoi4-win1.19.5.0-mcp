@@ -10,7 +10,7 @@ def _act_select_event(g, args, t):
     import events_win
     return events_win.select_option(
         g, index=args.get("index"), event_id=args.get("event_id") or None,
-        lang=args.get("lang") or "zh", tag=t or "GER", write=True,
+        lang=args.get("lang") or "zh", tag=t or None, write=True,
     )
 
 

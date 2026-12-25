@@ -213,7 +213,7 @@ def _load_idea_and_advisor_lookup(g, tag):
 def _load_known_decisions(g, tag):
     keys = set()
     try:
-        for which in ("visible", "takeable"):
+        for which in ("ordinary", "targeted", "missions"):
             for d in g.decisions(tag, which=which, rich=False) or ():
                 if isinstance(d, dict) and d.get("key"):
                     keys.add(d["key"])

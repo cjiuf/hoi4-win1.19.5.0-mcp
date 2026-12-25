@@ -32,11 +32,17 @@ def _act_set_production(g, args, t):
 @register_action("upgrade_production")
 def _act_upgrade_production(g, args, t):
     import macros as _mc
+    kw = {}
+    if args.get("variant_name"):
+        kw["variant_name"] = str(args["variant_name"])
+    if args.get("variant_handle") is not None:
+        kw["variant_handle"] = args["variant_handle"]
     return _mc.upgrade_production_line(
         g, int(args["line"]), str(args["equipment"]), tag=t,
         smooth_transition=bool(args.get("smooth_transition", True)),
         efficiency_threshold=float(args.get("efficiency_threshold", 0.50)),
         ramp_factories=args.get("ramp_factories"), dry_run=bool(args.get("dry_run", False)),
+        **kw,
     )
 
 

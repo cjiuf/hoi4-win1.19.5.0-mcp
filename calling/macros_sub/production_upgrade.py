@@ -101,12 +101,59 @@ def _resolve_new_line_index(
     return None
 
 
+def _resolve_target_archetype_key(
+    g, tag: str, target_eq: str, variant_name=None, variant_handle=None,
+) -> str:
+    """若调用方传入自定义变体名/句柄，反查其底层 archetype key，避免高效率同底盘换代误判跨底盘。"""
+    if not hasattr(g, "_variant_for"):
+        return target_eq
+    try:
+        if variant_name is None and variant_handle is None:
+            var, _vh = g._variant_for(target_eq, tag)
+        else:
+            var, _vh = g._variant_for(
+                target_eq, tag, variant_name=variant_name, variant_handle=variant_handle
+            )
+    except (TypeError, AttributeError, OSError, KeyError, ValueError):
+        return target_eq
+    if not var:
+        return target_eq
+    try:
+        import offsets as _O
+        eq_map = getattr(g, "_eq_by_id", None) or {}
+        resolved = eq_map.get(g.p.i32(int(var) + _O.EV_TYPE_ID))
+        if resolved:
+            return str(resolved)
+    except (AttributeError, OSError, KeyError, TypeError, ValueError):
+        return target_eq
+    return target_eq
+
+
+def _swap_line_compat(g, line_index: int, target_eq: str, tag: str, dry_run: bool,
+                      variant_name=None, variant_handle=None):
+    kw = {}
+    if variant_name is not None:
+        kw["variant_name"] = variant_name
+    if variant_handle is not None:
+        kw["variant_handle"] = variant_handle
+    if kw:
+        try:
+            return g.set_production_line_equipment(
+                int(line_index), target_eq, tag=tag, dry_run=dry_run, **kw
+            )
+        except TypeError:
+            pass
+    return g.set_production_line_equipment(int(line_index), target_eq, tag=tag, dry_run=dry_run)
+
+
 def _execute_smooth_transition(
     g,
     me: str,
     line_index: int,
     target_eq: str,
     plan_info: Dict[str, Any],
+    variant_name=None,
+    variant_handle=None,
 ) -> Dict[str, Any]:
     """实机执行平滑换线：先释放老线多余工厂，再开新线并调拨初始爬坡厂数。"""
     from_old = int(plan_info["from_old_line_factories"])
@@ -121,7 +168,18 @@ def _execute_smooth_transition(
             plan_info["error"] = shrink_res.get("error") or "failed to release factories from old line"
             return plan_info
 
-    create_res = g.create_production_line(target_eq, tag=me, dry_run=False)
+    create_kw = {}
+    if variant_name is not None:
+        create_kw["variant_name"] = variant_name
+    if variant_handle is not None:
+        create_kw["variant_handle"] = variant_handle
+    if create_kw:
+        try:
+            create_res = g.create_production_line(target_eq, tag=me, dry_run=False, **create_kw)
+        except TypeError:
+            create_res = g.create_production_line(target_eq, tag=me, dry_run=False)
+    else:
+        create_res = g.create_production_line(target_eq, tag=me, dry_run=False)
     plan_info["create_new_line"] = create_res
     if not (isinstance(create_res, dict) and create_res.get("ok")):
         plan_info["ok"] = False
@@ -146,9 +204,14 @@ def _apply_in_place_upgrade(
     high_eff: bool,
     smooth_transition: bool,
     dry_run: bool,
+    variant_name=None,
+    variant_handle=None,
 ) -> Dict[str, Any]:
     """原地换装产线装备，并在显式强制跨底盘换高效率线时补充折损警告。"""
-    res = g.set_production_line_equipment(int(line_index), target_eq, tag=me, dry_run=dry_run)
+    res = _swap_line_compat(
+        g, int(line_index), target_eq, me, dry_run,
+        variant_name=variant_name, variant_handle=variant_handle,
+    )
     if not isinstance(res, dict):
         res = {"ok": bool(res)}
     res = dict(res)
@@ -176,6 +239,8 @@ def upgrade_production_line(
     efficiency_threshold: float = 0.50,
     ramp_factories: Optional[int] = None,
     dry_run: bool = False,
+    variant_name: Optional[str] = None,
+    variant_handle=None,
 ) -> Dict[str, Any]:
     """P2.3 产线效率平滑换线护栏。
 
@@ -193,14 +258,20 @@ def upgrade_production_line(
     all_lines = _read_production_lines(g, me, swallow_error=True)
     cur_line = next((ln for ln in all_lines if int(ln.get("index", -1)) == int(line_index)), None)
     if cur_line is None or (cur_line.get("class") and cur_line.get("class") != "CMilitaryProductionLine"):
-        return g.set_production_line_equipment(int(line_index), target_eq, tag=me, dry_run=dry_run)
+        return _swap_line_compat(
+            g, int(line_index), target_eq, me, dry_run,
+            variant_name=variant_name, variant_handle=variant_handle,
+        )
 
     old_eq = str(cur_line.get("equipment") or "")
     old_fac = int(cur_line.get("factories") or 0)
     eff_float = _line_efficiency(cur_line)
 
     classify_fn = mc_hook("_classify_equipment_transition", _classify_equipment_transition)
-    trans = classify_fn(old_eq, target_eq)
+    target_arch = _resolve_target_archetype_key(
+        g, me, target_eq, variant_name=variant_name, variant_handle=variant_handle,
+    )
+    trans = classify_fn(old_eq, target_arch)
     is_cross = trans["kind"] in ("cross_chassis", "cross_generation")
     high_eff = eff_float is not None and eff_float >= float(efficiency_threshold)
 
@@ -213,9 +284,13 @@ def upgrade_production_line(
         )
         if dry_run:
             return plan_info
-        return _execute_smooth_transition(g, me, int(line_index), target_eq, plan_info)
+        return _execute_smooth_transition(
+            g, me, int(line_index), target_eq, plan_info,
+            variant_name=variant_name, variant_handle=variant_handle,
+        )
 
     return _apply_in_place_upgrade(
         g, me, int(line_index), target_eq, trans, eff_float,
         is_cross, high_eff, smooth_transition, dry_run,
+        variant_name=variant_name, variant_handle=variant_handle,
     )

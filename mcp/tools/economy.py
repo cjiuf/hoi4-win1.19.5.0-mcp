@@ -27,11 +27,20 @@ def _set_prod(a):
 @tool("hoi4_set_production_line_equipment",
       "SWAP an existing production line to a new equipment variant (CA换装). Keeps "
       "the line's factories; the game resets efficiency as it does in the UI. "
-      "Reads the line back and only reports ok when the variant really changed.",
-      dict(TAG, line=_INT, equipment=_STR, dry_run=_BOOL), ["line", "equipment"])
+      "Reads the line back by variant identity (ptr/handle/name) and only reports ok when the variant really changed.",
+      dict(TAG, line=_INT, equipment=_STR, dry_run=_BOOL,
+           variant_name=dict(_STR, description="Optional custom variant display name"),
+           variant_handle={"description": "Optional [type, id] handle, e.g. [70, 1002]"}),
+      ["line", "equipment"])
 def _set_prod_equipment(a):
-    return game().set_production_line_equipment(a["line"], a["equipment"],
-                                                a.get("tag"), a.get("dry_run", False))
+    kw = {}
+    if a.get("variant_name") is not None:
+        kw["variant_name"] = a["variant_name"]
+    if a.get("variant_handle") is not None:
+        kw["variant_handle"] = a["variant_handle"]
+    return game().set_production_line_equipment(
+        a["line"], a["equipment"], a.get("tag"), a.get("dry_run", False), **kw
+    )
 
 
 @tool("hoi4_add_production_line",
@@ -112,15 +121,23 @@ def _sdets(a):
     return game().states_detail(a.get("tag"), a.get("limit", 40))
 
 
+_RESOURCE_KEYS = ("oil", "aluminium", "rubber", "tungsten", "steel", "chromium", "coal")
+
+
 @tool("hoi4_resources",
       "Strategic resources: steel, aluminium, rubber, tungsten, chromium, oil, coal. "
       "PE 1.19.5.0: CCountry+0x11F8 -> CCountryResources, seven int64 amounts from "
       "+0x60 at 0x10 stride (fixed point, 100000 = 1 unit). Fixed 2026-11-19 -- "
       "until then CO_RESOURCES pointed at the Linux offset 0x11C0 and every value "
-      "read 0.0.", TAG)
+      "read 0.0. 2026-12-08: the seven keys are now NET available "
+      "(domestic production + imports - exports); `production` holds the raw domestic "
+      "base, `imports`/`exports` the trade books, and `trade_included` says whether the "
+      "trade scan succeeded. Pass include_trade=false for the legacy domestic-only numbers.",
+      dict(TAG, include_trade={"type": "boolean",
+                               "description": "false = domestic production only (legacy behaviour)"}))
 def _res(a):
-    out = game().resources(a.get("tag"))
-    if isinstance(out, dict) and out and not any(out.values()):
+    out = game().resources(a.get("tag"), include_trade=bool(a.get("include_trade", True)))
+    if isinstance(out, dict) and out and not any(out.get(k) for k in _RESOURCE_KEYS):
         out = dict(out)
         out["warning"] = ("all seven resources read 0.0 -- offsets may have moved "
                           "again; do not trust this as a shortage")

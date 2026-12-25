@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 pub const FOCUS_SCHEMA: i64 = 2;
-pub const DECISIONS_SCHEMA: i64 = 1;
+pub const DECISIONS_SCHEMA: i64 = 3;
 pub const EQUIPMETA_VERSION: i64 = 1;
 
 // =========================================================================
@@ -525,7 +525,7 @@ pub fn write_focusplans_pkl(data: &FocusPlansData, path: &Path) -> Result<usize,
 // 3. decisions_meta.pkl
 // =========================================================================
 
-const DECISION_MARKERS: [&str; 11] = [
+const DECISION_MARKERS: [&str; 15] = [
     "available",
     "visible",
     "complete_effect",
@@ -537,7 +537,25 @@ const DECISION_MARKERS: [&str; 11] = [
     "remove_effect",
     "cancel_effect",
     "is_good",
+    "target_trigger",
+    "state_target",
+    "target_root_trigger",
+    "target_array",
 ];
+
+const DECISION_TARGET_MARKERS: [&str; 5] = [
+    "target_trigger",
+    "targets",
+    "state_target",
+    "target_array",
+    "target_root_trigger",
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DecisionModInfo {
+    pub name: String,
+    pub root: String,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DecisionMeta {
@@ -553,9 +571,16 @@ pub struct DecisionMeta {
     pub has_visible: bool,
     pub has_activation: bool,
     pub available: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub available_full: Option<String>,
     pub visible: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible_full: Option<String>,
     pub activation: Option<String>,
+    pub targeted: bool,
     pub file: String,
+    pub source: String,
+    pub mod_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -564,9 +589,60 @@ pub struct DecisionsMetaData {
     pub files: usize,
     pub count: usize,
     pub decisions: BTreeMap<String, DecisionMeta>,
+    pub mods: Vec<DecisionModInfo>,
+    pub vanilla_count: usize,
+    pub mod_count: usize,
 }
 
-fn parse_decisions_file(text: &str, file_name: &str) -> Vec<(String, DecisionMeta)> {
+fn decision_top_level_markers(body: &str) -> HashSet<&'static str> {
+    let mut depth = 0i32;
+    let mut top = String::with_capacity(body.len().min(512));
+    let mut start = 0usize;
+    for (i, ch) in body.char_indices() {
+        if ch == '{' {
+            if depth == 0 {
+                top.push_str(&body[start..i]);
+                top.push(' ');
+            }
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+            if depth <= 0 {
+                depth = 0;
+                start = i + 1;
+            }
+        }
+    }
+    if depth == 0 && start < body.len() {
+        top.push_str(&body[start..]);
+    }
+    let low = top.to_ascii_lowercase();
+    let mut out = HashSet::new();
+    for &mk in &DECISION_MARKERS {
+        if find_key_eq(&low, mk, 0, false).is_some() {
+            out.insert(mk);
+        }
+    }
+    out
+}
+
+fn collapse_ws(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for tok in s.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(tok);
+    }
+    out
+}
+
+fn parse_decisions_file(
+    text: &str,
+    file_name: &str,
+    source: &str,
+    mod_name: Option<&str>,
+) -> Vec<(String, DecisionMeta)> {
     let clean = strip_comments(text);
     let b = clean.as_bytes();
     let n = b.len();
@@ -599,20 +675,34 @@ fn parse_decisions_file(text: &str, file_name: &str) -> Vec<(String, DecisionMet
                     continue;
                 }
                 let body = &clean[start..i];
-                let low = body.to_ascii_lowercase();
-                if !DECISION_MARKERS
-                    .iter()
-                    .any(|mk| find_key_eq(&low, mk, 0, false).is_some())
-                {
+                let own = decision_top_level_markers(body);
+                if own.is_empty() {
                     continue;
                 }
-                if key.to_ascii_lowercase().contains("category") && !low.contains("available") {
+                if key.to_ascii_lowercase().contains("category") && !own.contains("available") {
                     continue;
                 }
                 let category = stack.last().map(|s| s.0.to_string());
-                let avail_blk = first_block_after(body, "available");
-                let vis_blk = first_block_after(body, "visible");
-                let act_blk = first_block_after(body, "activation");
+                let avail_blk = if own.contains("available") {
+                    first_block_after(body, "available")
+                } else {
+                    None
+                };
+                let vis_blk = if own.contains("visible") {
+                    first_block_after(body, "visible")
+                } else {
+                    None
+                };
+                let act_blk = if own.contains("activation") {
+                    first_block_after(body, "activation")
+                } else {
+                    None
+                };
+                let avail_collapsed = avail_blk.map(collapse_ws);
+                let vis_collapsed = vis_blk.map(collapse_ws);
+                let available_full = avail_collapsed.as_ref().filter(|s| s.len() > 180).cloned();
+                let visible_full = vis_collapsed.as_ref().filter(|s| s.len() > 180).cloned();
+                let targeted = DECISION_TARGET_MARKERS.iter().any(|mk| own.contains(mk));
                 out.push((
                     key.to_string(),
                     DecisionMeta {
@@ -624,13 +714,18 @@ fn parse_decisions_file(text: &str, file_name: &str) -> Vec<(String, DecisionMet
                         days_re_enable: first_int_after(body, "days_re_enable", true),
                         fire_only_once: first_bool_after(body, "fire_only_once"),
                         is_good: first_bool_after(body, "is_good"),
-                        has_available: avail_blk.is_some(),
-                        has_visible: vis_blk.is_some(),
-                        has_activation: act_blk.is_some(),
+                        has_available: own.contains("available"),
+                        has_visible: own.contains("visible"),
+                        has_activation: own.contains("activation"),
                         available: avail_blk.map(|s| collapse_and_truncate(s, 180)),
+                        available_full,
                         visible: vis_blk.map(|s| collapse_and_truncate(s, 180)),
+                        visible_full,
                         activation: act_blk.map(|s| collapse_and_truncate(s, 180)),
+                        targeted,
                         file: file_name.to_string(),
+                        source: source.to_string(),
+                        mod_name: mod_name.map(|s| s.to_string()),
                     },
                 ));
             }
@@ -649,7 +744,16 @@ pub fn build_decisions_meta(vfs: &PdxVfs) -> DecisionsMetaData {
             let Ok(raw) = read_text_lossy(&ent.disk_path) else {
                 return Vec::new();
             };
-            parse_decisions_file(&raw, &ent.file_name)
+            let (source, mod_name) = if ent.layer_index == 0 {
+                ("vanilla", None)
+            } else {
+                let mn = vfs
+                    .mods
+                    .get(ent.layer_index - 1)
+                    .map(|m| m.name.as_str());
+                ("mod", mn)
+            };
+            parse_decisions_file(&raw, &ent.file_name, source, mod_name)
         })
         .collect();
 
@@ -659,17 +763,31 @@ pub fn build_decisions_meta(vfs: &PdxVfs) -> DecisionsMetaData {
             decisions.insert(k, v);
         }
     }
+    let mods: Vec<DecisionModInfo> = vfs
+        .mods
+        .iter()
+        .filter(|m| m.root.join("common").join("decisions").is_dir())
+        .map(|m| DecisionModInfo {
+            name: m.name.clone(),
+            root: m.root.to_string_lossy().replace('\\', "/"),
+        })
+        .collect();
     let count = decisions.len();
+    let vanilla_count = decisions.values().filter(|d| d.source == "vanilla").count();
+    let mod_count = count.saturating_sub(vanilla_count);
     DecisionsMetaData {
         schema: DECISIONS_SCHEMA,
         files: n_files,
         count,
         decisions,
+        mods,
+        vanilla_count,
+        mod_count,
     }
 }
 
 pub fn write_decisions_meta_pkl(data: &DecisionsMetaData, path: &Path) -> Result<usize, String> {
-    let mut pw = PickleWriter::with_capacity(data.count * 260 + 32768);
+    let mut pw = PickleWriter::with_capacity(data.count * 320 + 32768);
     pw.begin_small_dict();
     pw.write_str_intern("schema");
     pw.write_int(data.schema);
@@ -677,6 +795,19 @@ pub fn write_decisions_meta_pkl(data: &DecisionsMetaData, path: &Path) -> Result
     pw.write_int(data.files as i64);
     pw.write_str_intern("count");
     pw.write_int(data.count as i64);
+    pw.write_str_intern("vanilla_count");
+    pw.write_int(data.vanilla_count as i64);
+    pw.write_str_intern("mod_count");
+    pw.write_int(data.mod_count as i64);
+    pw.write_str_intern("mods");
+    pw.write_list_iter(data.mods.iter(), |w, m| {
+        w.begin_small_dict();
+        w.write_str_intern("name");
+        w.write_str(&m.name);
+        w.write_str_intern("root");
+        w.write_str(&m.root);
+        w.end_small_dict();
+    });
     pw.write_str_intern("decisions");
     pw.write_dict_iter(
         data.decisions.iter(),
@@ -707,12 +838,26 @@ pub fn write_decisions_meta_pkl(data: &DecisionsMetaData, path: &Path) -> Result
             w.write_bool(d.has_activation);
             w.write_str_intern("available");
             w.write_opt_str(d.available.as_deref());
+            if let Some(af) = d.available_full.as_deref() {
+                w.write_str_intern("available_full");
+                w.write_str(af);
+            }
             w.write_str_intern("visible");
             w.write_opt_str(d.visible.as_deref());
+            if let Some(vf) = d.visible_full.as_deref() {
+                w.write_str_intern("visible_full");
+                w.write_str(vf);
+            }
             w.write_str_intern("activation");
             w.write_opt_str(d.activation.as_deref());
+            w.write_str_intern("targeted");
+            w.write_bool(d.targeted);
             w.write_str_intern("file");
             w.write_str_intern(&d.file);
+            w.write_str_intern("source");
+            w.write_str_intern(&d.source);
+            w.write_str_intern("mod_name");
+            w.write_opt_str_intern(d.mod_name.as_deref());
             w.end_small_dict();
         },
     );

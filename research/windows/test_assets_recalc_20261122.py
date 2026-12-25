@@ -160,9 +160,10 @@ def test_real_game_assets():
         check("focusplans.pkl schema=2 且含 GER_anschluss 与 GER 规划",
               fp_d.get("schema") == 2 and ans.get("annex") is True and "GER" in (fp_d.get("plans") or {}))
 
+        import decisions_meta
         dm_d = pickle.load(open(os.path.join(tmp, "decisions_meta.pkl"), "rb"))
-        check("decisions_meta.pkl 含 4000+ 决议",
-              dm_d.get("schema") == 1 and dm_d.get("count", 0) > 4000)
+        check("decisions_meta.pkl schema 与 Python 对齐且含 4000+ 决议",
+              dm_d.get("schema") == decisions_meta.SCHEMA and dm_d.get("count", 0) > 4000)
 
         eq_d = pickle.load(open(os.path.join(tmp, "equipmeta.pkl"), "rb"))
         import equipmeta

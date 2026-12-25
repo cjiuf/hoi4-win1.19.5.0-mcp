@@ -226,7 +226,25 @@ def _execute_select_write(g, row, cmd, out, unresolved):
     return out
 
 
-def select_option(g, index=None, event_id=None, slot=None, lang="zh", tag="GER", write=False):
+def _resolve_select_tag(g, row, tag):
+    """解析事件选项评估的目标国家 tag（优先显式参数，其次事件归属国与当前玩家国）。"""
+    if tag:
+        return str(tag).upper()
+    owner_tag = row.get("owner_tag")
+    if owner_tag:
+        return str(owner_tag).upper()
+    if g is not None and hasattr(g, "player_tag"):
+        try:
+            pt = g.player_tag()
+            if pt:
+                return str(pt).upper()
+        except Exception as _e:
+            import diag as _diag
+            _diag.warn("events.select_option.player_tag", _e)
+    return "GER"
+
+
+def select_option(g, index=None, event_id=None, slot=None, lang="zh", tag=None, write=False):
     """评估待决事件各选项适用性；默认 `write=False` 仅预览并校验，传入 `write=True` 时安全投递。"""
     rows = ew_hook("pending", pending)(g)
     if not rows:
@@ -240,7 +258,7 @@ def select_option(g, index=None, event_id=None, slot=None, lang="zh", tag="GER",
             "pending": [(r.get("slot"), r.get("event_id")) for r in rows],
         }
 
-    tag = str(tag or "GER").upper()
+    tag = _resolve_select_tag(g, row, tag)
     opts = _fetch_applicable_options(row.get("event_id") or "", tag, lang, g)
     analysis = _analyze_options(opts)
     explicit_index = index is not None

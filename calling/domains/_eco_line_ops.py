@@ -16,6 +16,7 @@ from ._shared import (
     _arr,
     item_name,
 )
+from ._eco_variant_identity import EconomyVariantIdentityMixin
 
 
 def _parse_variant_handle(variant_handle):
@@ -92,7 +93,8 @@ def _probe_swap_refusal_reason(game, p, var, cmd, out):
 
 
 def _execute_win_swap_line_cmd(
-    game, p, c, line, line_index, before_name, equipment, var, packed_line, packed_var, dry_run, out
+    game, p, c, line, line_index, before_name, before_ident, equipment, var, vh,
+    packed_line, packed_var, dry_run, out, strong_only=False,
 ):
     """通过 Windows PE CSetProductionLineCommand 执行产线换装并回读校验。"""
     import cmdwin
@@ -109,25 +111,43 @@ def _execute_win_swap_line_cmd(
             _probe_swap_refusal_reason(game, p, var, cmd, out)
             _safe_free_cmd(cmdwin, game, cmd)
             out.update(
-                ok=False, after=before_name, blocked_by="can_execute_refused",
+                ok=False, after=before_name,
+                after_variant_name=before_ident.get("variant_name"),
+                after_variant_handle=before_ident.get("handle"),
+                blocked_by="can_execute_refused",
                 error="CSetProductionLineCommand::CanExecute refused switching line %d (%s -> %s)"
                       % (line_index, before_name, equipment),
             )
             return out
         if dry_run:
             _safe_free_cmd(cmdwin, game, cmd)
-            out.update(ok=True, after=before_name)
+            out.update(
+                ok=True, after=before_name,
+                after_variant_name=before_ident.get("variant_name"),
+                after_variant_handle=before_ident.get("handle"),
+            )
             return out
         out["posted"] = cmdwin.post_drained(game, cmd, seconds=2.0)
     except Exception as exc:
         _safe_free_cmd(cmdwin, game, cmd)
-        out.update(ok=False, after=before_name, error="%s: %s" % (type(exc).__name__, exc))
+        out.update(
+            ok=False, after=before_name,
+            after_variant_name=before_ident.get("variant_name"),
+            after_variant_handle=before_ident.get("handle"),
+            error="%s: %s" % (type(exc).__name__, exc),
+        )
         return out
 
     game._settle(0.25)
-    after_name = game._eq_by_id.get(p.i32(p.u64(line + ML_VARIANT) + EV_TYPE_ID))
+    after_ident, matched = game._poll_variant_readback(
+        line, var, vh, equipment, strong_only=strong_only
+    )
+    after_name = after_ident.get("equipment")
     out["after"] = after_name
-    out["ok"] = after_name == equipment
+    out["after_variant_name"] = after_ident.get("variant_name")
+    out["after_variant_handle"] = after_ident.get("handle")
+    out["matched_by"] = matched
+    out["ok"] = bool(matched)
     if out["ok"]:
         try:
             import equipmeta as _em
@@ -136,7 +156,13 @@ def _execute_win_swap_line_cmd(
         except Exception:
             pass
     else:
-        out["error"] = "CSetProductionLineCommand posted but line variant remained %s" % after_name
+        out["blocked_by"] = "variant_readback_mismatch"
+        out["error"] = (
+            "CSetProductionLineCommand posted but line %d still holds equipment=%s variant=%s "
+            "(handle=%s), wanted equipment=%s variant_handle=%s"
+            % (line_index, after_name, after_ident.get("variant_name"),
+               after_ident.get("handle"), equipment, [vh["type"], vh["id"]])
+        )
     return out
 
 
@@ -252,7 +278,7 @@ def _finalize_created_line(game, p, c, equipment, before, after_lines, line, out
     return out
 
 
-class EconomyLineOpsMixin:
+class EconomyLineOpsMixin(EconomyVariantIdentityMixin):
     """产线变体解析、换装、智能升级、新建与移除操作子 Mixin。"""
 
     PE_ADD_LINE_VT = O.CMD_VT_ADD_PROD_LINE
@@ -294,7 +320,10 @@ class EconomyLineOpsMixin:
             return cands[0][3], cands[0][4]
         return None, None
 
-    def set_production_line_equipment(self, line_index: int, equipment: str, tag=None, dry_run=False):
+    def set_production_line_equipment(
+        self, line_index: int, equipment: str, tag=None, dry_run=False,
+        variant_name=None, variant_handle=None,
+    ):
         """将已有军工产线切换为另一种可生产装备变体（走真实 PE 构造器与 CanExecute 校验）。"""
         p = self.p
         c = self._c(tag)
@@ -304,8 +333,14 @@ class EconomyLineOpsMixin:
         if not (0 <= line_index < len(lines)):
             return {"ok": False, "error": "no such line: %d (of %d)" % (line_index, len(lines))}
         line = lines[line_index]
-        before_name = self._eq_by_id.get(p.i32(p.u64(line + ML_VARIANT) + EV_TYPE_ID))
-        var, vh = self._variant_for(equipment, tag)
+        before_ident = self._line_variant_identity(line)
+        before_name = before_ident.get("equipment")
+        if variant_name is None and variant_handle is None:
+            var, vh = self._variant_for(equipment, tag)
+        else:
+            var, vh = self._variant_for(
+                equipment, tag, variant_name=variant_name, variant_handle=variant_handle
+            )
         if var is None:
             return {
                 "ok": False, "error": "no active variant for %s" % equipment,
@@ -322,15 +357,33 @@ class EconomyLineOpsMixin:
         out = {
             "line": line_index, "before": before_name, "requested": equipment,
             "line_handle": [lh["type"], lh["id"]], "variant_handle": [vh["type"], vh["id"]],
+            "before_variant_name": before_ident.get("variant_name"),
             "dry_run": bool(dry_run),
         }
-        if before_name == equipment:
-            out.update(ok=True, can_execute=True, after=before_name, note="already producing %s" % equipment)
+        try:
+            target_equipment = self._eq_by_id.get(p.i32(var + EV_TYPE_ID))
+        except Exception:
+            target_equipment = None
+        strong_only = bool(
+            variant_name is not None or variant_handle is not None
+            or (target_equipment is not None and target_equipment != equipment)
+        )
+        already = self._variant_request_match(
+            before_ident, var, vh, equipment, strong_only=strong_only
+        )
+        if already:
+            out.update(
+                ok=True, can_execute=True, after=before_name, matched_by=already,
+                after_variant_name=before_ident.get("variant_name"),
+                after_variant_handle=before_ident.get("handle"),
+                note="already producing %s" % (before_ident.get("variant_name") or equipment),
+            )
             return out
         if sys.platform == "win32":
             return _execute_win_swap_line_cmd(
-                self, p, c, line, line_index, before_name, equipment, var,
-                packed_line, packed_var, dry_run, out,
+                self, p, c, line, line_index, before_name, before_ident,
+                equipment, var, vh, packed_line, packed_var, dry_run, out,
+                strong_only=strong_only,
             )
         raise NotImplementedError("set_production_line_equipment requires Windows PE 1.19.5.0")
 
@@ -338,6 +391,7 @@ class EconomyLineOpsMixin:
         self, line_index: int, equipment: str, tag=None,
         smooth_transition: bool = True, efficiency_threshold: float = 0.50,
         ramp_factories=None, dry_run: bool = False,
+        variant_name=None, variant_handle=None,
     ):
         """P2.3 带实时效率护栏的智能换线（同底盘原地升级保效率；跨底盘高效率老线新开线平滑爬坡）。"""
         import macros as _mac
@@ -345,6 +399,7 @@ class EconomyLineOpsMixin:
         return _mac.upgrade_production_line(
             self, line_index, equipment, tag=tag, smooth_transition=smooth_transition,
             efficiency_threshold=efficiency_threshold, ramp_factories=ramp_factories, dry_run=dry_run,
+            variant_name=variant_name, variant_handle=variant_handle,
         )
 
     def create_production_line(

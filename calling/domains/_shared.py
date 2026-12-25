@@ -9,6 +9,8 @@ from explore import cstring
 import offsets as O
 import session_state as _SS
 
+_SHARED_REEXPORTS = (enter_read_scope, read_scoped)
+
 # calling/ 目录与仓库根目录，保证拆入 calling/domains/ 后路径解析与原 game.py 完全一致
 CALLING_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(CALLING_DIR)
@@ -141,6 +143,9 @@ DS_ACTIVE           = O.DS_ACTIVE            # CPdxArray<CDecision*>   takeable 
 DS_VISIBLE          = O.DS_VISIBLE           # CPdxArray<CDecision*>   the country's visible decisions (GER 13)
 DS_TARGETED         = O.DS_TARGETED          # CPdxArray<CTargetedDecision*> (GER 31)
 DS_RUNNING          = O.DS_RUNNING
+#: 2026-12-08: CDecisionStatus+0x58 已执行决议记录（fire_only_once / 冷却池）。
+DS_TAKEN            = getattr(O, "DS_TAKEN", 0x58)
+DECISION_VTS        = frozenset(int(x) for x in (getattr(O, "DECISION_VTS", ()) or ()))
 
 # CDiplomacyStatus
 DP_RELATIONS        = O.DP_RELATIONS         # CPdxArray<CRelationStatus*>  (one per country)

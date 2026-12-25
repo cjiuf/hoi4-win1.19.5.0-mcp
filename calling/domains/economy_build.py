@@ -493,7 +493,9 @@ class EconomyBuildMixin:
                 is_paused = False
 
             try:
-                r = cmdwin.add_construction(self, sid_i, b["id"], level, drain=is_paused)
+                r = cmdwin.add_construction(
+                    self, sid_i, b["id"], level, drain=is_paused, tag_id=c.tag_id
+                )
             except TypeError:
                 r = cmdwin.add_construction(self, sid_i, b["id"], level)
             if not is_paused:

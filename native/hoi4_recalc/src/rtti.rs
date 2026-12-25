@@ -25,6 +25,8 @@ pub struct RttiMap {
     /// vtable RVA -> 精简类名
     #[allow(dead_code)]
     pub vt_to_class: HashMap<u32, String>,
+    /// vtable RVA -> MSVC RTTICompleteObjectLocator.offset（次基类相对完整对象的 this 偏移）
+    pub vt_to_col_offset: HashMap<u32, u32>,
 }
 
 /// 将 MSVC 修饰名规约为与 `calling/rtti_win.py::plain_name` 完全一致的简明类名：
@@ -91,9 +93,10 @@ pub fn scan_rtti(pe: &PeImage) -> RttiMap {
 
     // 2. 并行扫描全部节（4 字节对齐）中的 RTTICompleteObjectLocator:
     //    +0x00 signature == 1 (x64)
+    //    +0x04 offset (该虚表对应子对象相对完整对象首地址的 this 偏移)
     //    +0x0C pTypeDescriptor (RVA) in tds
     //    +0x14 pSelf (RVA) == col_rva
-    let cols_vec: Vec<(u32, u32)> = pe
+    let cols_vec: Vec<(u32, u32, u32)> = pe
         .meta
         .sections
         .par_iter()
@@ -114,7 +117,8 @@ pub fn scan_rtti(pe: &PeImage) -> RttiMap {
                     if self_rva == col_rva {
                         let td_rva = read_u32(blob, off + 0x0C);
                         if tds.contains_key(&td_rva) {
-                            found.push((col_rva, td_rva));
+                            let this_off = read_u32(blob, off + 0x04);
+                            found.push((col_rva, td_rva, this_off));
                         }
                     }
                 }
@@ -124,10 +128,10 @@ pub fn scan_rtti(pe: &PeImage) -> RttiMap {
         })
         .collect();
 
-    let mut cols: HashMap<u32, u32> = HashMap::with_capacity(cols_vec.len());
+    let mut cols: HashMap<u32, (u32, u32)> = HashMap::with_capacity(cols_vec.len());
     let mut col_va_to_rva: HashMap<u64, u32> = HashMap::with_capacity(cols_vec.len());
-    for (col_rva, td_rva) in cols_vec {
-        cols.insert(col_rva, td_rva);
+    for (col_rva, td_rva, this_off) in cols_vec {
+        cols.insert(col_rva, (td_rva, this_off));
         col_va_to_rva.insert(ib + col_rva as u64, col_rva);
     }
 
@@ -158,14 +162,16 @@ pub fn scan_rtti(pe: &PeImage) -> RttiMap {
     let mut classes: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut decorated: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     let mut vt_to_class: HashMap<u32, String> = HashMap::with_capacity(vt_hits.len());
+    let mut vt_to_col_offset: HashMap<u32, u32> = HashMap::with_capacity(vt_hits.len());
 
     for (vt_rva, col_rva) in vt_hits {
-        if let Some(&td_rva) = cols.get(&col_rva) {
+        if let Some(&(td_rva, this_off)) = cols.get(&col_rva) {
             if let Some(dec) = tds.get(&td_rva) {
                 let pn = plain_name(dec);
                 decorated.entry(dec.clone()).or_default().push(vt_rva);
                 classes.entry(pn.clone()).or_default().push(vt_rva);
                 vt_to_class.insert(vt_rva, pn);
+                vt_to_col_offset.insert(vt_rva, this_off);
             }
         }
     }
@@ -192,6 +198,7 @@ pub fn scan_rtti(pe: &PeImage) -> RttiMap {
         classes,
         decorated,
         vt_to_class,
+        vt_to_col_offset,
     }
 }
 

@@ -248,8 +248,10 @@ def execute_plan(g, plan, dry_run=False, tag=None, persist_state=True):
 
     ok_count = sum(1 for r in results if r["ok"])
     paused_after = _safe_call(lambda: bool(__import__("session").is_paused(g)), None)
+    all_ok = ok_count == len(results)
     plan_out = {
         "ok": not aborted,
+        "all_succeeded": all_ok,
         "aborted": aborted,
         "abort_reason": abort_reason,
         "executed": len(results),

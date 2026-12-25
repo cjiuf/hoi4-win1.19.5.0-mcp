@@ -24,6 +24,8 @@ GS_HANDLE_RVA = _OW.G_GAMESTATE
 GS_PENDING = _OW.EVENT_GS_PENDING
 GS_PENDING_N = _OW.EVENT_GS_PENDING_N
 PEND_STRIDE = _OW.EVENT_PEND_STRIDE
+# CEventScope 的 FROM 链偏移未反汇编，保守扫描长度上限。
+SCOPE_SCAN_LEN = 0x40
 
 # ------------------------------------------------------------- 选事件选项命令偏移
 SEL_VT = _OW.EVENT_SEL_VT                # CSelectEventOptionCommand

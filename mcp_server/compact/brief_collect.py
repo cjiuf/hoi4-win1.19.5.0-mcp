@@ -350,6 +350,22 @@ def _assemble_brief_data(
     }
 
 
+def _resolve_focus_info(g, raw_focus, my_tag):
+    """展开国策名称中的动态本地化宏（如 `[Root.GetRoyalTankRegimentName]` -> `皇家坦克团`）。"""
+    focus_info = dict(raw_focus or {})
+    nm = focus_info.get("name")
+    if isinstance(nm, str) and "[" in nm and "]" in nm:
+        try:
+            from events_sub.loc_resolve import resolve_loc_text
+            resolved = resolve_loc_text(nm, "zh", g=g, root_tag=my_tag)
+            if resolved:
+                focus_info["name"] = resolved
+        except Exception as _e:
+            import diag as _diag
+            _diag.warn("compact.brief.resolve_focus_name", _e)
+    return focus_info
+
+
 def _build_turn_brief_body(
     g, tag=None, memo=None, last_receipt=None, extra_inspect=None,
     include_focus_candidates=True, include_research_candidates=True,
@@ -386,7 +402,8 @@ def _build_turn_brief_body(
     wargoals_brief, justifying_brief = _collect_wargoals_and_justifying(g, my_tag, war_info.get("enemies"))
     _timings["wargoals"] = round((time.perf_counter() - _t) * 1000.0, 2)
 
-    focus_info, research_slots = ov.get("focus") or {}, ov.get("research") or []
+    focus_info = _resolve_focus_info(g, ov.get("focus"), my_tag)
+    research_slots = ov.get("research") or []
     selectable_focuses, research_candidates = _collect_candidates(
         g, my_tag, focus_info, research_slots, include_focus_candidates, include_research_candidates, _timings
     )

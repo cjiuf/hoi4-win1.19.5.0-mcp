@@ -7,8 +7,11 @@ import re
 from . import constants as C
 from ._facade import ew_hook
 from .loc import (
+    _DEFAULT_START_IDEOLOGY,
     _country_display_name,
+    _country_leader_name,
     _expand_dollar_refs,
+    _ideology_group_of,
     _lang,
     _load_scripted_loc_defs,
     _lookup_event_loc_fallback,
@@ -28,6 +31,9 @@ _COUNTRY_NAME_FNS = frozenset({
     "getnamedef", "getnamedefcap", "getname", "getnamecap",
     "getadjective", "getadj", "getnonideologyname", "getnonideologynamecap",
 })
+# 这些事件以第三方目标国作为 ROOT 作用域触发（并非玩家自身）；若无显式战败/目标国上下文，
+# 禁止把玩家国 tag 填进 [Root.GetName]，防止误报“联合王国已经停止抵抗”。
+_ROOT_IS_THIRD_PARTY_PREFIXES = ("country_capitulated.",)
 _UNHANDLED = object()
 
 
@@ -162,12 +168,60 @@ def _eval_scripted_loc_entry(trig_txt, lkey, eff_tag, lg, g, cache_box):
     return _UNHANDLED
 
 
+_ZH_IDEOLOGY_FALLBACK = {
+    "fascism": "法西斯",
+    "democratic": "民主主义",
+    "communism": "共产主义",
+    "neutrality": "中立主义",
+}
+
+
+def _eval_builtin_macro(sname, eff_tag, lg, g):
+    """引擎内置宏：GetLeader / GetRulingIdeology 家族（不在 scripted_localisation）。"""
+    if sname in ("GetLeader", "GetLeaderName"):
+        return _country_leader_name(eff_tag, lg, g=g)
+    if sname in ("GetRulingIdeology", "GetRulingIdeologyNoun", "GetIdeologyName",
+                 "GetIdeologyNameWithCaps"):
+        ideo = None
+        if g is not None:
+            try:
+                import legality as _leg_ri
+
+                ideo = _leg_ri.ruling_ideology(g, eff_tag)
+            except Exception:
+                try:
+                    ideo = (g.politics(eff_tag) or {}).get("ruling_ideology")
+                except Exception:
+                    ideo = None
+        if not ideo:
+            ideo = _DEFAULT_START_IDEOLOGY.get(eff_tag)
+        if ideo:
+            key_l = str(ideo).strip().lower()
+            grp = _ideology_group_of(key_l)
+            lookup = ew_hook("_lookup_event_loc_fallback", _lookup_event_loc_fallback)
+            cand_keys = [key_l, "ideology_" + key_l]
+            if grp and grp != key_l:
+                cand_keys.extend((grp, "ideology_" + grp))
+            for lk in cand_keys:
+                val = lookup(lk, lg)
+                if val:
+                    return val
+            if lg == "zh":
+                return _ZH_IDEOLOGY_FALLBACK.get(key_l) or _ZH_IDEOLOGY_FALLBACK.get(grp or "")
+        return None
+    return _UNHANDLED
+
+
 def _eval_scripted_loc(name, scope_tag, lg, g=None, root_tag=None):
     """求值常见动态 Scripted Localization（德国核心圈变量 / 苏联国名 / 通用规则）。"""
     sname = str(name or "").strip()
     if not sname:
         return None
     eff_tag = str(scope_tag or root_tag or "GER").upper()
+
+    builtin = _eval_builtin_macro(sname, eff_tag, lg, g)
+    if builtin is not _UNHANDLED:
+        return builtin
 
     ic_res = _eval_inner_circle_scripted_loc(sname, eff_tag, lg, g)
     if ic_res is not _UNHANDLED:
@@ -208,7 +262,7 @@ def _infer_from_tag(event_id, root_u, lg, g):
     return None
 
 
-def _resolve_scope_chain(scope_parts, root_u, from_u):
+def _resolve_scope_chain(scope_parts, root_u, from_u, ff_u=None, is_operative_ev=False):
     """解析单层/多层事件作用域链（ROOT / FROM / FROM.FROM / TAG）。"""
     chain = [str(x).upper() for x in scope_parts]
     if len(chain) == 1:
@@ -222,13 +276,32 @@ def _resolve_scope_chain(scope_parts, root_u, from_u):
         return None
     if len(chain) == 2:
         if chain == ["FROM", "FROM"]:
-            return root_u
+            return root_u if is_operative_ev else ff_u
         if chain[0] == "ROOT" and chain[1] == "FROM":
             return from_u
+        if chain[0] == "FROM" and chain[1] == "ROOT":
+            return root_u
+    if len(chain) == 3:
+        if chain == ["ROOT", "FROM", "FROM"]:
+            return ff_u
+        if chain == ["FROM", "FROM", "FROM"]:
+            return None
     return None
 
 
-def _fallback_dynamic_token(scope_parts, fn_name, lg, from_u, is_operative_ev, g):
+def _scope_is_unresolved(scope_parts, root_u, from_u, ff_u, is_operative_ev):
+    """作用域链形状合法但目标国读不到时返回 True（供语义化占位符降级）。"""
+    chain = [str(x).upper() for x in scope_parts]
+    if not chain:
+        return False
+    if not all(c in ("ROOT", "FROM") or (len(c) == 3 and c.isalpha()) for c in chain):
+        return False
+    return _resolve_scope_chain(scope_parts, root_u, from_u, ff_u, is_operative_ev) is None
+
+
+def _fallback_dynamic_token(
+    scope_parts, fn_name, lg, from_u, is_operative_ev, g, root_u=None, ff_u=None,
+):
     """对无法零注入读取动态特工/发送方时的可读语义降级，避免满屏裸占位符。"""
     sc_l = [str(x).lower() for x in scope_parts]
     fn_l = str(fn_name or "").lower()
@@ -252,10 +325,20 @@ def _fallback_dynamic_token(scope_parts, fn_name, lg, from_u, is_operative_ev, g
                 return "敌方" if lg == "zh" else "Foreign"
             if fn_l in ("getnamedef", "getnamedefcap", "getname", "getnamecap"):
                 return "敌国" if lg == "zh" else "a foreign power"
+    if fn_l in ("getname", "getnamecap", "getnamedef", "getnamedefcap",
+                "getadjective", "getadj", "getnonideologyname", "getnonideologynamecap"):
+        if _scope_is_unresolved(scope_parts, root_u, from_u, ff_u, is_operative_ev):
+            return "某国" if lg == "zh" else "another country"
+    if fn_l in ("getleader", "getleadername", "getrulingideology",
+                "getrulingideologynoun", "getideologyname", "getideologynamewithcaps"):
+        if _scope_is_unresolved(scope_parts, root_u, from_u, ff_u, is_operative_ev):
+            if lg == "zh":
+                return "另一位领导人" if fn_l.startswith("getleader") else "某种意识形态"
+            return "another leader" if fn_l.startswith("getleader") else "some ideology"
     return None
 
 
-def _replace_bracket_expr(expr, raw_match, root_u, from_u, lg, is_operative_ev, g):
+def _replace_bracket_expr(expr, raw_match, root_u, from_u, ff_u, lg, is_operative_ev, g):
     """解析单个 `[...]` 本地化占位表达式，无法解析时原样返回 `raw_match`。"""
     parts = expr.split(".")
     if len(parts) == 1:
@@ -264,27 +347,39 @@ def _replace_bracket_expr(expr, raw_match, root_u, from_u, lg, is_operative_ev, 
     if len(parts) < 2:
         return raw_match
     scope_parts, fn = parts[:-1], parts[-1]
-    sc_tag = _resolve_scope_chain(scope_parts, root_u, from_u)
+    if len(scope_parts) == 1 and scope_parts[0].isdigit() and fn.lower() in ("getname", "getnamecap"):
+        st_name = ew_hook("_lookup_event_loc_fallback", _lookup_event_loc_fallback)(
+            "STATE_" + scope_parts[0], lg
+        )
+        if st_name:
+            return _expand_dollar_refs(st_name, lg)
+    sc_tag = _resolve_scope_chain(scope_parts, root_u, from_u, ff_u, is_operative_ev)
     if fn.lower() in _COUNTRY_NAME_FNS:
         if sc_tag:
             nm = _country_display_name(sc_tag, fn, lg, g=g)
             if nm:
                 return nm
-        fb = _fallback_dynamic_token(scope_parts, fn, lg, from_u, is_operative_ev, g)
+        fb = _fallback_dynamic_token(
+            scope_parts, fn, lg, from_u, is_operative_ev, g, root_u=root_u, ff_u=ff_u
+        )
         return fb if fb is not None else raw_match
-    fb = _fallback_dynamic_token(scope_parts, fn, lg, from_u, is_operative_ev, g)
+    fb = _fallback_dynamic_token(
+        scope_parts, fn, lg, from_u, is_operative_ev, g, root_u=root_u, ff_u=ff_u
+    )
     if fb is not None:
         return fb
     ev = _eval_scripted_loc(fn, sc_tag or root_u, lg, g=g, root_tag=root_u)
     return ev if ev is not None else raw_match
 
 
-def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, event_id=None):
+def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, event_id=None,
+                     from_from_tag=None):
     """将 HOI4 本地化文本中的 `$key$`、`[TAG.GetNameDef*]` 与动态 Scripted Loc 解析为可读文本。"""
     if not text:
         return ""
     lg = _lang(lang)
     cur = _expand_dollar_refs(str(text), lg)
+    explicit_root = root_tag is not None
     if root_tag is None and g is not None:
         try:
             root_tag = g.player_tag()
@@ -292,11 +387,21 @@ def resolve_loc_text(text, lang="zh", g=None, root_tag=None, from_tag=None, even
             root_tag = None
     root_u = str(root_tag or "GER").upper()
     from_u = str(from_tag).upper() if from_tag else _infer_from_tag(event_id, root_u, lg, g)
+    ff_u = str(from_from_tag).upper() if from_from_tag else None
 
     if "[" in cur and "]" in cur:
-        is_operative_ev = bool(event_id and "operative" in str(event_id).lower())
+        eid_low = str(event_id or "").lower()
+        is_operative_ev = bool(event_id and "operative" in eid_low)
+        # 仅当调用方未显式给出 root_tag 时，阻止把玩家国填入第三方投降新闻的 [Root.GetName]
+        eff_root_u = (
+            None
+            if (not explicit_root and eid_low.startswith(_ROOT_IS_THIRD_PARTY_PREFIXES))
+            else root_u
+        )
         cur = _BRACKET_EXPR_RE.sub(
-            lambda m: _replace_bracket_expr(m.group(1), m.group(0), root_u, from_u, lg, is_operative_ev, g),
+            lambda m: _replace_bracket_expr(
+                m.group(1), m.group(0), eff_root_u, from_u, ff_u, lg, is_operative_ev, g
+            ),
             cur,
         )
         if "$" in cur:

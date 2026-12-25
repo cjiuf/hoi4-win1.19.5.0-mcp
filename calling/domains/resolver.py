@@ -257,7 +257,7 @@ class ResolverMixin:
                     return i["ptr"]
             raise KeyError("no such idea: %s" % val)
         if kind == "decision":
-            for which in ("visible", "active", "all"):
+            for which in ("missions", "ordinary", "targeted", "active"):
                 for d in self.decisions(c.tag, which, rich=False):
                     if d["key"] == val:
                         return d["ptr"]

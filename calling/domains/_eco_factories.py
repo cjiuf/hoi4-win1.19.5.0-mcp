@@ -22,6 +22,20 @@ from ._shared import (
 )
 
 
+def _sum_resource_trade_rows(rows):
+    """按资源名累加贸易账本行金额（单行坏数据跳过，不打断整次读取）。"""
+    out = {}
+    for row in rows or ():
+        try:
+            nm = row.get("resource")
+            amt = float(row.get("amount") or 0.0)
+        except Exception:
+            continue
+        if nm:
+            out[nm] = round(out.get(nm, 0.0) + amt, 2)
+    return out
+
+
 def _sum_production_lines_factories(game, p, lines):
     """按句柄类型（56 军工 / 57 造船 / 71 改装）汇总所有产线的已分配与请求工厂数。"""
     mil_used = nav_used = refit_used = 0
@@ -247,16 +261,46 @@ class EconomyFactoriesMixin:
             ),
         }
 
-    def resources(self, tag=None):
-        """读取国家六大战略资源（石油/铝/橡胶/钨/钢/铬）可用净产量。"""
+    def resources(self, tag=None, include_trade=True):
+        """战略资源净可得量 = 本土基础产值 + 贸易进口 - 出口（默认并入贸易）。
+
+        返回的七个资源键仍是 float；`production` 保留本土产值，`imports` / `exports`
+        为贸易账本汇总，`trade_included` 表示贸易扫描是否成功。贸易读取失败一律降级
+        为纯本土产值，不抛异常；`include_trade=False` 只读本土产值。
+        """
         p = self.p
         r = p.u64(self._c(tag).ptr + CO_RESOURCES)
         if not r:
             return {}
-        out = {}
-        for i, nm in enumerate(RESOURCE_NAMES):
-            addr = r + RES_ARRAY + i * RES_STRIDE
-            out[nm] = round(p.i64(addr) / O.FIXED, 2)
+        out = {
+            nm: round(p.i64(r + RES_ARRAY + i * RES_STRIDE) / O.FIXED, 2)
+            for i, nm in enumerate(RESOURCE_NAMES)
+        }
+        out["production"] = dict(out)
+        out["imports"] = {}
+        out["exports"] = {}
+        out["trade_included"] = False
+        if not include_trade:
+            return out
+        try:
+            import trade_win as TW
+
+            info = TW.country_trades(self, tag, with_imports=True)
+            imports = _sum_resource_trade_rows(info.get("imports") or [])
+            exports = _sum_resource_trade_rows(info.get("exports") or [])
+        except Exception:
+            return out
+        for nm in RESOURCE_NAMES:
+            base_v = out["production"].get(nm, 0.0)
+            out[nm] = round(base_v + imports.get(nm, 0.0) - exports.get(nm, 0.0), 2)
+        out["imports"] = imports
+        out["exports"] = exports
+        out["trade_included"] = True
+        out["trade_note"] = (
+            "resource keys are net available = domestic production + imports - exports; "
+            "read `production` for the raw domestic base. imports are derived by scanning "
+            "every other country's export book (a deal is stored on the SUPPLIER's side only)."
+        )
         return out
 
 

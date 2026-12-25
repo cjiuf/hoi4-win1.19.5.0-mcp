@@ -122,15 +122,23 @@ def set_research(game, tech_ptr, slot, tag_id=None, check=True):
     }
 
 
-def make_add_construction(game, state_id, building_type_id, level=1, priority=2, type_field=1):
-    """构造 0x50 字节 CAddConstructionCommand。"""
+def make_add_construction(game, state_id, building_type_id, level=1, priority=2, type_field=None):
+    """构造 0x50 字节 CAddConstructionCommand（cmd+0x28 为目标国家 tag_id）。"""
     p = game.p
+    if type_field is None:
+        tid = int(cw_hook("player_tag_id", player_tag_id)(game) or 0)
+        if tid <= 0:
+            raise RuntimeError("not in a game yet (player tag_id is 0)")
+    else:
+        tid = int(type_field)
+        if tid <= 0:
+            raise ValueError("invalid country tag_id for CAddConstructionCommand: %r" % (type_field,))
     cmd = cw_hook("alloc", alloc)(game, 0x50)
     c = bytearray(0x50)
     struct.pack_into("<Q", c, 0x00, p.base + C.VT_ADD_CONSTRUCTION)
     struct.pack_into("<i", c, 0x0C, -1)
     struct.pack_into("<I", c, 0x18, 0xFFFF)
-    struct.pack_into("<i", c, 0x28, int(type_field))
+    struct.pack_into("<i", c, 0x28, tid)
     struct.pack_into("<Q", c, 0x30, p.base + C.VT_BUILDING_REF)
     struct.pack_into("<i", c, 0x38, int(state_id))
     struct.pack_into("<i", c, 0x3C, int(building_type_id))
@@ -142,10 +150,10 @@ def make_add_construction(game, state_id, building_type_id, level=1, priority=2,
     return cmd
 
 
-def add_construction(game, state_id, building_type_id, level=1, priority=2, drain=False):
+def add_construction(game, state_id, building_type_id, level=1, priority=2, drain=False, tag_id=None):
     """向建造队列添加建筑；drain=True 时暂停态也会立刻排空消费。"""
     cmd = cw_hook("make_add_construction", make_add_construction)(
-        game, state_id, building_type_id, level, priority
+        game, state_id, building_type_id, level, priority, type_field=tag_id
     )
     if drain:
         res = cw_hook("post_drained", post_drained)(game, cmd)

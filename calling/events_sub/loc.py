@@ -10,6 +10,26 @@ import offsets_win as _OW
 
 from . import constants as C
 from ._facade import ew_hook
+from .leaders import (
+    _COUNTRY_LEADER_CACHE,
+    _DEFAULT_START_IDEOLOGY,
+    _collect_ideology_groups,
+    _ideology_group_of,
+    _ideology_types,
+    _load_country_leaders,
+    _strip_script_comments,
+    _subtypes_of,
+    _top_level_blocks,
+)
+
+_LOC_REEXPORTS = (
+    _COUNTRY_LEADER_CACHE,
+    _collect_ideology_groups,
+    _ideology_group_of,
+    _ideology_types,
+    _strip_script_comments,
+    _top_level_blocks,
+)
 
 _LOC_LINE_RE = re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 _DOLLAR_REF_RE = re.compile(r"\$([A-Za-z0-9_.\-]+)\$")
@@ -206,6 +226,46 @@ def _country_display_name(tag, kind, lg, g=None):
     if kind_l.endswith("cap") and res:
         res = res[0].upper() + res[1:]
     return res
+
+
+# ---------------------------------------------------------------- GetLeader 宏
+def _country_leader_name(tag, lg, g=None):
+    """`[TAG.GetLeader]` 的可读文本：静态解析 + 执政意识形态匹配（0 注入）。"""
+    leaders = _load_country_leaders(tag)
+    if not leaders:
+        return None
+    ideo = None
+    if g is not None:
+        try:
+            import legality as _leg_ld
+
+            ideo = _leg_ld.ruling_ideology(g, tag)
+        except Exception:
+            try:
+                pol = g.politics(tag) or {}
+                ideo = pol.get("ruling_ideology")
+            except Exception:
+                ideo = None
+    if not ideo:
+        ideo = _DEFAULT_START_IDEOLOGY.get(str(tag or "").upper())
+    ckey = None
+    if ideo:
+        key_l = str(ideo).strip().lower()
+        ckey = leaders.get(key_l)
+        if not ckey:
+            subs = _subtypes_of(key_l)
+            cands = [leaders.get(s) for s in subs if leaders.get(s)]
+            if cands:
+                ckey = cands[0]
+    if not ckey and len(leaders) == 1:
+        ckey = next(iter(leaders.values()))
+    if not ckey:
+        return None
+    lookup = ew_hook("_lookup_event_loc_fallback", _lookup_event_loc_fallback)
+    nm = lookup(ckey, lg)
+    if nm:
+        return _expand_dollar_refs(nm, lg) or nm
+    return ckey
 
 
 def _expand_dollar_refs(text, lg, max_depth=5):

@@ -75,7 +75,8 @@ def load_db(auto_build=True):
     return db
 
 
-def _localized_event_field(e, field, lg, g=None, root_tag=None, event_id=None):
+def _localized_event_field(e, field, lg, g=None, root_tag=None, event_id=None,
+                           from_tag=None, from_from_tag=None):
     """解析事件的 title 或 desc 字段，含条件键兜底翻译与动态本地化展开。"""
     lookup = ew_hook("_lookup_event_loc_fallback", _lookup_event_loc_fallback)
     val = e.get(field + "_" + lg) or ""
@@ -89,18 +90,20 @@ def _localized_event_field(e, field, lg, g=None, root_tag=None, event_id=None):
         if not val and key:
             val = lookup(key, "en") or key
     if val and ("$" in val or "[" in val):
-        val = resolve_loc_text(val, lang=lg, g=g, root_tag=root_tag, event_id=event_id)
+        val = resolve_loc_text(val, lang=lg, g=g, root_tag=root_tag, event_id=event_id,
+                               from_tag=from_tag, from_from_tag=from_from_tag)
     return val
 
 
-def _format_option_row(idx, o, lg, g, tag, event_id):
+def _format_option_row(idx, o, lg, g, tag, event_id, from_tag=None, from_from_tag=None):
     """格式化单条事件选项（含兜底翻译与动态占位符展开）。"""
     lookup = ew_hook("_lookup_event_loc_fallback", _lookup_event_loc_fallback)
     oname = o.get("name_" + lg) or ""
     if not oname and o.get("name"):
         oname = lookup(o["name"], lg) or o.get("name_en") or ""
     if oname and ("$" in oname or "[" in oname):
-        oname = resolve_loc_text(oname, lang=lg, g=g, root_tag=tag, event_id=event_id)
+        oname = resolve_loc_text(oname, lang=lg, g=g, root_tag=tag, event_id=event_id,
+                                 from_tag=from_tag, from_from_tag=from_from_tag)
     return {
         "index": idx + 1,
         "name": oname,
@@ -124,27 +127,35 @@ def _find_event_entry(db, event_id):
     return event_id, None
 
 
-def info(event_id, lang="zh", g=None, tag=None):
+def info(event_id, lang="zh", g=None, tag=None, from_tag=None, from_from_tag=None):
     """查询单个事件的本地化标题、描述与全部选项（支持实时 scripted loc 与 `$key$` 展开）。"""
     db = ew_hook("load_db", load_db)()
     lg = _lang(lang)
     event_id, e = _find_event_entry(db, event_id)
     if e is None:
         return {"ok": False, "error": "unknown event id", "event_id": event_id}
-    opts_out = [_format_option_row(i, o, lg, g, tag, event_id) for i, o in enumerate(e["options"])]
+    opts_out = [
+        _format_option_row(i, o, lg, g, tag, event_id,
+                           from_tag=from_tag, from_from_tag=from_from_tag)
+        for i, o in enumerate(e["options"])
+    ]
     res = {
         "ok": True,
         "event_id": event_id,
         "kind": e["kind"],
         "file": e["file"],
-        "title": _localized_event_field(e, "title", lg, g=g, root_tag=tag, event_id=event_id),
-        "desc": _localized_event_field(e, "desc", lg, g=g, root_tag=tag, event_id=event_id)[:1500],
+        "title": _localized_event_field(e, "title", lg, g=g, root_tag=tag, event_id=event_id,
+                                        from_tag=from_tag, from_from_tag=from_from_tag),
+        "desc": _localized_event_field(e, "desc", lg, g=g, root_tag=tag, event_id=event_id,
+                                       from_tag=from_tag, from_from_tag=from_from_tag)[:1500],
         "picture": e["picture"],
         "major": e["major"],
         "hidden": e["hidden"],
         "fire_only_once": e["fire_only_once"],
         "options": opts_out,
     }
+    if from_tag or from_from_tag:
+        res["scope"] = {"root": tag, "from": from_tag, "from_from": from_from_tag}
     if g is not None and "inner_circle" in str(event_id).lower():
         ic = ger_inner_circle_slots(g, lang=lg, tag=tag or "GER")
         if ic:

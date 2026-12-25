@@ -113,6 +113,28 @@ def _read_scope_owner_tid(p, sc, scope_vt_va):
     return None
 
 
+def _scope_tag_id_candidates(p, sc, owner_tid):
+    """保守扫描 CEventScope 内的小整数 tag_id 诊断候选（跳过 64 位堆指针高半字）。"""
+    out = []
+    try:
+        upper = min(C.SCOPE_SCAN_LEN, C.SEL_SCOPE_SIZE)
+        off = 0x10
+        while off + 4 <= upper:
+            # 8 字节对齐槽若呈现合法 64 位用户态指针，则跳过整 8 字节，避免把指针高 32 位误当 tag_id
+            if (off & 7) == 0 and off + 8 <= upper:
+                q = int(p.u64(sc + off))
+                if 0x100000000 <= q < 0x7F0000000000:
+                    off += 8
+                    continue
+            v = int(p.i32(sc + off))
+            if 0 < v < 4096 and v != owner_tid and v not in out:
+                out.append(v)
+            off += 4
+    except (OSError, AttributeError, TypeError, ValueError):
+        pass
+    return out[:8]
+
+
 def pending(g, only_player=True):
     """直读 `CGameState` 待决事件数组（+0x560）；默认过滤 AI 国家瞬时事件。"""
     p = g.p
@@ -138,12 +160,22 @@ def pending(g, only_player=True):
         except Exception:
             continue
         owner_tid = _read_scope_owner_tid(p, sc, scope_vt_va)
+        if 0x10000 < sc < 0x7F0000000000:
+            cands = _scope_tag_id_candidates(p, sc, owner_tid)
+            if cands:
+                row["scope_tag_id_candidates"] = cands
         if owner_tid is not None:
             row["owner_tag_id"] = owner_tid
             if 0 <= owner_tid < len(tags_list):
                 row["owner_tag"] = tags_list[owner_tid]
             if only_player and player_tid is not None and owner_tid != player_tid:
                 continue
+        # CEventScope 的 FROM/FROM.FROM 字段偏移尚未反汇编实证，仅输出诊断候选，
+        # 绝不自动写入 from_tag/from_from_tag，以免枚举/州 ID 覆盖可靠的 _infer_from_tag。
+        cands = row.get("scope_tag_id_candidates") or []
+        mapped = [tags_list[c] for c in cands if 0 <= c < len(tags_list)]
+        if mapped:
+            row["scope_tag_candidates"] = mapped
         row.update(read_ev(g, ev))
         rows.append(row)
     return rows
@@ -153,7 +185,8 @@ def _enrich_open_event(r, g, lang, pl_tag):
     """用事件数据库本地化信息补全单条待决事件记录。"""
     info_fn = ew_hook("info", info)
     try:
-        d = info_fn(r["event_id"], lang=lang, g=g, tag=r.get("owner_tag") or pl_tag)
+        d = info_fn(r["event_id"], lang=lang, g=g, tag=r.get("owner_tag") or pl_tag,
+                    from_tag=r.get("from_tag"), from_from_tag=r.get("from_from_tag"))
     except TypeError:
         d = info_fn(r["event_id"], lang=lang)
     if not d.get("ok"):
@@ -164,6 +197,8 @@ def _enrich_open_event(r, g, lang, pl_tag):
     r["kind"] = d["kind"]
     r["major"] = d["major"]
     r["script_option_count"] = len(d["options"])
+    if d.get("scope"):
+        r["loc_scope"] = d["scope"]
     if d.get("inner_circle_slots"):
         r["inner_circle_slots"] = d["inner_circle_slots"]
 

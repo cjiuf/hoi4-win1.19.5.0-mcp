@@ -41,13 +41,26 @@ def _resolve_rtti_bindings(
             if vts:
                 out[const_name] = int(vts[0])
         elif isinstance(rule, dict):
+            mode = rule.get("mode", "first")
+            classes = rule.get("classes")
+            if isinstance(classes, list):
+                merged: List[int] = []
+                for cname in classes:
+                    for x in (vtables.get(str(cname)) or ()):
+                        iv = int(x)
+                        if iv not in merged:
+                            merged.append(iv)
+                if merged:
+                    out[const_name] = tuple(merged) if mode == "tuple" else merged
+                continue
             cls = rule.get("class")
             vts = vtables.get(cls or "")
             if not vts:
                 continue
-            mode = rule.get("mode", "first")
             if mode == "tuple":
                 out[const_name] = tuple(int(x) for x in vts)
+            elif mode == "list":
+                out[const_name] = [int(x) for x in vts]
             elif mode == "index":
                 idx = int(rule.get("index", 0))
                 if 0 <= idx < len(vts):

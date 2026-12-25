@@ -175,6 +175,12 @@ class PoliticsIdeasWriteMixin:
             ws_msg = _check_law_ws_gate(ws, need_ws, strict_gt)
             if ws_msg:
                 reasons.append(ws_msg)
+            if key in self._LAWS_NEED_WAR_WITH_MAJOR:
+                wmaj = self._at_war_with_major(tag)
+                if wmaj is False:
+                    reasons.append("needs a war with a MAJOR power (has_war_with_major = yes)")
+                elif wmaj is None:
+                    reasons.append("needs a war with a MAJOR power (major set unreadable)")
             if pp < 150:
                 reasons.append("costs 150 political power (have %d)" % pp)
         return "; ".join(reasons) or None
@@ -226,6 +232,15 @@ class PoliticsIdeasWriteMixin:
             if why is not None:
                 blocked.append({"id": k, "why": why})
                 continue
+            if k in self._LAWS_NEED_WAR_WITH_MAJOR:
+                wmaj = self._at_war_with_major(c.tag)
+                if wmaj is not True:
+                    blocked.append({"id": k, "why": (
+                        "needs a war with a MAJOR power (has_war_with_major = yes)"
+                        if wmaj is False else
+                        "needs a war with a MAJOR power (major set unreadable)"
+                    )})
+                    continue
             out.append({
                 "id": k, "ptr": new["ptr"], "cost_pp": 150,
                 "affordable": c.political_power >= 150, "legal": True,

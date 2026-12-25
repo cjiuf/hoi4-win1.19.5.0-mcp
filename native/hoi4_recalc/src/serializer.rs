@@ -80,7 +80,7 @@ fn mem_kind(insn: &Instruction) -> &'static str {
     }
 }
 
-fn parse_write_members(pe: &PeImage, fn_rva: u32) -> Vec<SerializedField> {
+fn parse_write_members(pe: &PeImage, fn_rva: u32, col_offset: u32) -> Vec<SerializedField> {
     let (begin, end) = pe.fn_bounds(fn_rva).unwrap_or((fn_rva, fn_rva + 0x1000));
     let len = (end.saturating_sub(begin) as usize).min(0x8000);
     let Some(bytes) = pe.read(begin, len) else {
@@ -212,16 +212,18 @@ fn parse_write_members(pe: &PeImage, fn_rva: u32) -> Vec<SerializedField> {
                     if idx.saturating_sub(tok_i) <= 8 {
                         if let Some((off, kind, r8_i)) = pend_r8 {
                             if idx.saturating_sub(r8_i) <= 12 {
-                                by_off.entry(off).or_insert(SerializedField {
-                                    offset: off,
+                                let full_off = off.saturating_add(col_offset);
+                                by_off.entry(full_off).or_insert(SerializedField {
+                                    offset: full_off,
                                     token_id: tok,
                                     kind: kind.to_string(),
                                 });
                             }
                         } else if let Some((arr_off, arr_i)) = pend_arr {
                             if idx.saturating_sub(arr_i) <= 10 {
-                                by_off.entry(arr_off).or_insert(SerializedField {
-                                    offset: arr_off,
+                                let full_off = arr_off.saturating_add(col_offset);
+                                by_off.entry(full_off).or_insert(SerializedField {
+                                    offset: full_off,
                                     token_id: tok,
                                     kind: "array".to_string(),
                                 });
@@ -274,12 +276,14 @@ pub fn scan_serializers(pe: &PeImage, rtti: &RttiMap) -> SerializerCatalogue {
     };
 
     // 2. 收集全部 `vt[+0x08] == pw_rva` 的持久化类及其 `WriteMembers = vt[+0x10]`
-    let mut targets: Vec<(String, u32)> = Vec::new();
+    //    并附带 MSVC COL.offset，修正多重继承下 CPersistent 子对象相对完整对象的偏移。
+    let mut targets: Vec<(String, u32, u32)> = Vec::new();
     for (cls, vts) in &rtti.classes {
         for &vt in vts {
             if read_vt_slot(pe, vt, 0x08) == Some(pw_rva) {
                 if let Some(wm) = read_vt_slot(pe, vt, 0x10) {
-                    targets.push((cls.clone(), wm));
+                    let col_off = rtti.vt_to_col_offset.get(&vt).copied().unwrap_or(0);
+                    targets.push((cls.clone(), wm, col_off));
                     break;
                 }
             }
@@ -290,8 +294,8 @@ pub fn scan_serializers(pe: &PeImage, rtti: &RttiMap) -> SerializerCatalogue {
     // 3. 多核并行反汇编所有类的 `WriteMembers`
     let parsed: Vec<(String, Vec<SerializedField>)> = targets
         .par_iter()
-        .filter_map(|(cls, wm)| {
-            let fields = parse_write_members(pe, *wm);
+        .filter_map(|(cls, wm, col_off)| {
+            let fields = parse_write_members(pe, *wm, *col_off);
             if fields.is_empty() {
                 None
             } else {

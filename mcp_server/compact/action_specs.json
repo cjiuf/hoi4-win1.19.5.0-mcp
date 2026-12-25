@@ -285,7 +285,9 @@
         "dry_run",
         "smooth_transition",
         "efficiency_threshold",
-        "ramp_factories"
+        "ramp_factories",
+        "variant_name",
+        "variant_handle"
       ],
       "aliases": {
         "line_index": "line"
@@ -296,7 +298,9 @@
         "dry_run": "bool",
         "smooth_transition": "bool",
         "efficiency_threshold": "float",
-        "ramp_factories": "pos_int"
+        "ramp_factories": "pos_int",
+        "variant_name": "str",
+        "variant_handle": "variant_ref"
       }
     },
     "rebalance_production": {

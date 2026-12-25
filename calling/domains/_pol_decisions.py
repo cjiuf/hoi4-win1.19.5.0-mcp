@@ -10,12 +10,12 @@ from ._shared import (
     DECISION_NAME,
     DS_ACTIVE,
     DS_ALL,
-    DS_RUNNING,
     DS_VISIBLE,
     _arr,
     item_name as _shared_item_name,
     read_scoped,
 )
+from ._pol_decision_pools import PoliticsDecisionPoolsMixin
 
 
 def _item_name(p, addr):
@@ -44,7 +44,7 @@ def _extract_braced_block(text, start):
     return text[start:idx - 1]
 
 
-class PoliticsDecisionsMixin:
+class PoliticsDecisionsMixin(PoliticsDecisionPoolsMixin):
     """内政决议读取、执行校验与法案脚本门控辅助 Mixin。"""
 
     # (need_ws, need_war, strict_gt, non_autocratic_needs_war)
@@ -54,22 +54,25 @@ class PoliticsDecisionsMixin:
     _LAW_GATE = {
         "free_trade": (0.0, False, False, False),
         "export_focus": (0.0, False, False, False),
-        "limited_exports": (0.0, False, False, False),
+        "limited_exports": (0.0, False, False, True),
         "civilian_economy": (0.0, False, False, False),
         "low_economic_mobilisation": (0.15, False, True, False),
         "partial_economic_mobilisation": (0.25, False, True, False),
         "war_economy": (0.50, False, True, True),
-        "extensive_conscription": (0.20, False, False, False),
+        "extensive_conscription": (0.20, False, True, True),
         "autarkic_economy": (0.50, False, True, False),
         "service_by_requirement": (0.60, True, True, False),
         "closed_economy": (0.0, True, False, False),
         "tot_economic_mobilisation": (0.80, True, True, False),
-        "totaler_krieg_economy": (0.80, False, True, False),
+        "totaler_krieg_economy": (0.80, True, True, False),
         "all_adults_serve": (0.70, True, True, False),
         "all_men_serve": (0.80, True, True, False),
         "scraping_the_barrel": (0.85, True, True, False),
         "total_mobilization": (0.80, True, True, False),
     }
+
+    #: 需要 `has_war_with_major = yes` 的脚本门禁（比 need_war 更严）。
+    _LAWS_NEED_WAR_WITH_MAJOR = frozenset(("totaler_krieg_economy",))
 
     @staticmethod
     def _unpack_law_gate(gate):
@@ -80,6 +83,32 @@ class PoliticsDecisionsMixin:
         strict_gt = bool(gate[2]) if n >= 3 else False
         non_auto_war = bool(gate[3]) if n >= 4 else False
         return need_ws, need_war, strict_gt, non_auto_war
+
+    def _at_war_with_major(self, tag=None):
+        """纯只读判定本国是否正与任一主要国家交战；读不到主要国家集合返回 None。"""
+        try:
+            import combat as _cb
+
+            enemies = {str(t).upper() for t in (_cb.enemy_tags(self, tag) or ())}
+        except Exception:
+            return None
+        if not enemies:
+            return False
+        majors = set()
+        try:
+            import diplomacy as _dip
+
+            majors = {str(t).upper() for t in (_dip._quick_majors(self) or ())}
+        except Exception:
+            try:
+                import front_topology as _ft
+
+                majors = {str(t).upper() for t in (_ft._read_major_tags(self) or ())}
+            except Exception:
+                return None
+        if not majors:
+            return None
+        return bool(enemies & majors)
 
     @staticmethod
     def _law_available_snippet(key):
@@ -140,7 +169,11 @@ class PoliticsDecisionsMixin:
         ),
     )
     def decisions(self, tag=None, which="visible", rich=True):
-        """读取国家决议列表（支持 visible / takeable / active / all，可选附带静态元数据）。"""
+        """读取国家决议列表。
+
+        which: visible（mission+ordinary+targeted 合并可见视图）/ ordinary / targeted /
+        missions / taken（别名 running，已执行历史）/ active（进行中）/ takeable / all。
+        """
         c = self._c(tag)
         me = c.tag
         ds = self.p.u64(c.ptr + CO_DECISIONS)
@@ -153,44 +186,15 @@ class PoliticsDecisionsMixin:
                     self._enrich_decision_row(row, me, known_tags)
                 rows.append(row)
             return rows
-        off = {"all": DS_ALL, "takeable": DS_ACTIVE, "visible": DS_VISIBLE}[which]
-        known_tags = self._known_country_tags() if rich else None
-        out = []
-        for d in _arr(self.p, ds, off):
-            nm = self._decision_name(d)
-            if not nm:
-                continue
-            row = {"key": nm, "ptr": d}
-            if rich:
-                self._enrich_decision_row(row, me, known_tags)
-            out.append(row)
-        if rich and which == "visible":
-            out.sort(key=lambda r: (not r.get("mine"), r["key"]))
-        return out
-
-    def _running_decisions(self, ds):
-        """读取国家当前进行中的决议（CDecisionStatus+0x148，按 8 字节步长无步幅依赖扫描）。"""
-        p = self.p
-        out, seen = [], set()
-        try:
-            data = p.u64(ds + DS_RUNNING)
-            size = p.i32(ds + DS_RUNNING + 12)
-        except Exception:
-            return out
-        if not data or not (0 < size <= 512):
-            return out
-        for off in range(0, size * 0x20, 8):
-            try:
-                v = p.u64(data + off)
-            except Exception:
-                break
-            if not v or v in seen:
-                continue
-            nm = self._decision_name(v)
-            if nm:
-                seen.add(v)
-                out.append({"key": nm, "ptr": v})
-        return out
+        if which in ("running", "taken"):
+            return self._taken_decisions(ds, rich=rich, me=me)
+        if which in ("ordinary", "targeted", "missions"):
+            off = {"ordinary": DS_ALL, "targeted": DS_ACTIVE, "missions": DS_VISIBLE}[which]
+            return self._decision_rows(ds, off, rich=rich, me=me, which=which)
+        if which == "visible":
+            return self._decisions_takeable(ds, rich=rich, me=me)
+        off = {"all": DS_ALL, "takeable": DS_ACTIVE}[which]
+        return self._decision_rows(ds, off, rich=rich, me=me, which=which)
 
     def _known_country_tags(self):
         """当前游戏存在的全部 3 字母国家 TAG 集合（用于识别 JAP_/SIA_ 等外邦决议前缀，避开 MTG/DLC）。"""
@@ -254,8 +258,16 @@ class PoliticsDecisionsMixin:
             "is_good": m.get("is_good"),
             "has_available": m.get("has_available"),
             "available": m.get("available"),
+            "available_full": m.get("available_full"),
             "visible": m.get("visible"),
-            "meta_source": "common/decisions" if m else "not in script files",
+            "visible_full": m.get("visible_full"),
+            "targeted": bool(m.get("targeted")),
+            "source": m.get("source"),
+            "mod_name": m.get("mod_name"),
+            "meta_source": (
+                "mod:%s" % m.get("mod_name") if m.get("source") == "mod"
+                else ("common/decisions" if m else "not in script files")
+            ),
         }
 
     def decision_definitions(self):
@@ -273,8 +285,8 @@ class PoliticsDecisionsMixin:
         return out
 
     def _resolve_decision_target(self, key, tag):
-        """按 visible -> takeable -> all -> database 顺序解析决议指针与来源。"""
-        for which in ("visible", "takeable", "all"):
+        """按 missions -> ordinary -> targeted -> database 顺序解析决议指针与来源。"""
+        for which in ("missions", "ordinary", "targeted"):
             for d in self.decisions(tag, which, rich=False):
                 if d["key"] == key:
                     return d["ptr"], which
@@ -352,7 +364,7 @@ class PoliticsDecisionsMixin:
 
     def decision_detail(self, key, tag=None):
         """查看指定决议的来源列表、指针、脚本元数据及内存字段采样。"""
-        for which in ("visible", "active", "all"):
+        for which in ("ordinary", "targeted", "missions", "active"):
             for d in self.decisions(tag, which, rich=False):
                 if d["key"] == key:
                     out = {"key": key, "list": which, "ptr": hex(d["ptr"])}
