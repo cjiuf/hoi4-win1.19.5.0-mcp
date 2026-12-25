@@ -904,5 +904,62 @@ pub fn resolve_anchors(
         },
     );
 
+    // MIO_VT_TRAIT_REF: 从 CAddIndustrialOrgTraitToQueueCommand::clone 写 [rdx+0x30] 的 .rdata 虚表 LEA 提取
+    let mut mio_vt_trait_ref: Option<u32> = None;
+    if let Some(add_clone) = cmds
+        .commands
+        .get("CAddIndustrialOrgTraitToQueueCommand")
+        .and_then(|c| c.clone)
+    {
+        let insns = decode_fn(pe, add_clone, 0x100);
+        let mut reg_lea: [Option<u32>; 16] = [None; 16];
+        let reg_idx = |r: Register| -> Option<usize> {
+            match r.full_register() {
+                Register::RAX => Some(0), Register::RCX => Some(1), Register::RDX => Some(2),
+                Register::RBX => Some(3), Register::RSP => Some(4), Register::RBP => Some(5),
+                Register::RSI => Some(6), Register::RDI => Some(7), Register::R8 => Some(8),
+                Register::R9 => Some(9), Register::R10 => Some(10), Register::R11 => Some(11),
+                Register::R12 => Some(12), Register::R13 => Some(13), Register::R14 => Some(14),
+                Register::R15 => Some(15), _ => None,
+            }
+        };
+        for ins in &insns {
+            if ins.mnemonic() == Mnemonic::Lea
+                && ins.op_count() == 2
+                && ins.op0_kind() == OpKind::Register
+                && ins.is_ip_rel_memory_operand()
+            {
+                if let Some(d) = reg_idx(ins.op0_register()) {
+                    let tgt = ins.ip_rel_memory_address() as u32;
+                    reg_lea[d] = if pe.is_in_section(tgt, ".rdata") { Some(tgt) } else { None };
+                }
+            } else if ins.mnemonic() == Mnemonic::Mov
+                && ins.op_count() == 2
+                && ins.op0_kind() == OpKind::Memory
+                && ins.op1_kind() == OpKind::Register
+                && ins.memory_index() == Register::None
+                && ins.memory_displacement64() == 0x30
+            {
+                if let Some(s) = reg_idx(ins.op1_register()) {
+                    if let Some(vt) = reg_lea[s] {
+                        mio_vt_trait_ref = Some(vt);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out.insert(
+        "MIO_VT_TRAIT_REF".into(),
+        match mio_vt_trait_ref {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "CAddIndustrialOrgTraitToQueueCommand::clone `mov [rdx+0x30], trait_ref_vt`",
+                None,
+            ),
+            None => AnchorResult::missing("CAddIndustrialOrgTraitToQueueCommand::clone", "not resolved"),
+        },
+    );
+
     out
 }

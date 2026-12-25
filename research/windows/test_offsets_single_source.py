@@ -126,6 +126,7 @@ else:
         "G_IDLER": "G_IDLER",
         "IDLER_PAUSED": "SESSION_IDLER_PAUSED",
         "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
+        "MIO_VT_TRAIT_REF": "MIO_VT_TRAIT_REF",
         "OP_DELETE_SIZED": "CMD_OP_DELETE_SIZED",
         "OP_NEW": "CMD_OP_NEW",
         "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
@@ -181,7 +182,7 @@ else:
             got = tuple(got)
         if got != want:
             mismatches.append((ak, ow_name, want, got))
-    check("profile 全部 56 个 anchors 与 offsets_win 数值完全一致", not mismatches, mismatches)
+    check(f"profile 全部 {len(ANCHOR_MAP)} 个 anchors 与 offsets_win 数值完全一致", not mismatches, mismatches)
 
 # 4. 跨 15 个核心业务模块扫描：无同名异值常量冲突，且无私自顶层十六进制硬编码回潮
 TARGET_MODS = [

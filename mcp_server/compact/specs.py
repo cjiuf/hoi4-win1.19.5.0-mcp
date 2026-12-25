@@ -61,6 +61,12 @@ def _chk_str(val):
     return True, val.strip(), None
 
 
+def _chk_str_or_empty(val):
+    if not isinstance(val, str):
+        return False, val, "必须是字符串（允许空串）"
+    return True, val.strip(), None
+
+
 def _chk_int_or_str(val):
     if isinstance(val, bool):
         return False, val, "必须是整数或非空字符串"
@@ -140,6 +146,7 @@ def _chk_handle_list(val):
 _SIMPLE_CHECKERS = {
     "float": _chk_float,
     "str": _chk_str,
+    "str_or_empty": _chk_str_or_empty,
     "int_or_str": _chk_int_or_str,
     "bool": _chk_bool,
     "bool_or_list_str": _chk_bool_or_list_str,
@@ -222,13 +229,15 @@ def _validate_arg_values(op, spec, norm, pdot):
         else:
             norm["tag"] = val_t
 
+    types_map = spec.get("types") or {}
     for req in spec.get("required") or ():
-        if req not in norm or norm[req] is None or (isinstance(norm[req], str) and not norm[req].strip()):
+        allow_empty = types_map.get(req) == "str_or_empty"
+        missing_str = isinstance(norm.get(req), str) and not norm[req].strip() and not allow_empty
+        if req not in norm or norm[req] is None or missing_str:
             alias_hints = [ak for ak, av in aliases.items() if av == req]
             hint = ("（兼容别名: %s）" % "/".join(alias_hints)) if alias_hints else ""
             errors.append("%s.%s 缺少必填参数 %r%s" % (pdot, op, req, hint))
 
-    types_map = spec.get("types") or {}
     enums_map = spec.get("enums") or {}
     list_enums_map = spec.get("list_enums") or {}
     for k, v in list(norm.items()):
@@ -253,8 +262,8 @@ def _validate_arg_values(op, spec, norm, pdot):
             else:
                 norm[k] = new_vals
 
-    if op == "edit_template" and not norm.get("line") and not norm.get("support"):
-        errors.append("%s.%s 必须至少提供 'line' 或 'support' 之一" % (pdot, op))
+    if op == "edit_template" and not norm.get("line") and not norm.get("support") and not norm.get("regimental_support"):
+        errors.append("%s.%s 必须至少提供 'line'、'support' 或 'regimental_support' 之一" % (pdot, op))
     if op == "set_production" and norm.get("line") is None and not norm.get("equipment"):
         errors.append("%s.%s 必须至少提供 'line' 或 'equipment' 之一" % (pdot, op))
     return errors

@@ -91,6 +91,19 @@ def _render_core_stats(data):
             fac.get("dock_total"), data.get("states_count"),
         )
     )
+    shortages = data.get("resource_shortages") or {}
+    if isinstance(shortages, dict) and shortages:
+        ordered_res = sorted(
+            (
+                (str(k), float(v))
+                for k, v in shortages.items()
+                if isinstance(v, (int, float)) and float(v) < 0.0
+            ),
+            key=lambda kv: kv[1],
+        )
+        if ordered_res:
+            s_text = ", ".join("%s %s" % (k, _fmt_num(v, 1)) for k, v in ordered_res[:5])
+            lines.append("- **资源缺额**: %s（可用 trade 进口补齐）" % s_text)
     enemies = data["war"].get("enemies") or []
     lines.append(
         "- **陆军**: 总师=%s | 未编师=%s | 战争=%s%s"

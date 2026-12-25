@@ -302,12 +302,40 @@ def _collect_overlays(g, my_tag, ov, d_info, war_info, country_slim, wargoals_br
     return health_board, ap_status, front_summary, advisories
 
 
+def _collect_resource_shortages(g, my_tag):
+    """O(1) 读取引擎实时战略资源缺额（仅采信 engine_resource_manager 权威口径）。"""
+    if not hasattr(g, "resources"):
+        return {}
+    try:
+        res = g.resources(my_tag, include_trade=False, include_ledger=True)
+    except TypeError:
+        try:
+            res = g.resources(my_tag, include_trade=False)
+        except TypeError:
+            res = _safe_call(lambda: g.resources(my_tag), None)
+        except Exception:
+            return {}
+    except Exception:
+        return {}
+    if not isinstance(res, dict) or res.get("balance_source") != "engine_resource_manager":
+        return {}
+    raw = res.get("shortages")
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    ordered = sorted(
+        ((str(k), round(float(v), 2)) for k, v in raw.items() if isinstance(v, (int, float)) and float(v) < 0.0),
+        key=lambda kv: kv[1],
+    )
+    return dict(ordered)
+
+
 def _assemble_brief_data(
     ov, d_info, my_tag, cur_pid, paused, win, t0, timings,
     rd_eval, health_board, ap_status, country_slim, army_sum_live,
     focus_info, selectable_focuses, research_slots, research_candidates,
     dec_mine, events_compact, events_total, war_info, front_summary,
     advisories, wargoals_brief, justifying_brief, memo, last_receipt, extra_inspect,
+    resource_shortages=None,
 ):
     """组装结构化简报数据字典。"""
     cons_all = ov.get("construction") or []
@@ -331,6 +359,7 @@ def _assemble_brief_data(
         "red_dots": rd_eval, "health_board": health_board, "autopilot": ap_status,
         "alerts": list(ov.get("alerts") or []), "country": country_slim,
         "factories": ov.get("factories") or {}, "states_count": ov.get("states"),
+        "resource_shortages": dict(resource_shortages or {}),
         "army": army_sum_live, "focus": focus_info,
         "selectable_focuses": selectable_focuses[:25],
         "selectable_focuses_total": len(selectable_focuses),
@@ -421,12 +450,14 @@ def _build_turn_brief_body(
     health_board, ap_status, front_summary, advisories = _collect_overlays(
         g, my_tag, ov, d_info, war_info, country_slim, wargoals_brief, justifying_brief, _timings
     )
+    resource_shortages = _collect_resource_shortages(g, my_tag)
     data = _assemble_brief_data(
         ov, d_info, my_tag, cur_pid, paused, win, t0, _timings,
         rd_eval, health_board, ap_status, country_slim, army_sum_live,
         focus_info, selectable_focuses, research_slots, research_candidates,
         dec_mine, events_compact, events_total, war_info, front_summary,
         advisories, wargoals_brief, justifying_brief, memo, last_receipt, extra_inspect,
+        resource_shortages=resource_shortages,
     )
     _t = time.perf_counter()
     md = _render_brief_markdown(data)

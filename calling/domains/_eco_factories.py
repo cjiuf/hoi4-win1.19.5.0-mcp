@@ -261,12 +261,15 @@ class EconomyFactoriesMixin:
             ),
         }
 
-    def resources(self, tag=None, include_trade=True):
-        """战略资源净可得量 = 本土基础产值 + 贸易进口 - 出口（默认并入贸易）。
+    def resources(self, tag=None, include_trade=True, include_ledger=None):
+        """战略资源净可得量 = 本土基础产值 + 贸易进口 - 出口（默认并入贸易与实时账本）。
 
         返回的七个资源键仍是 float；`production` 保留本土产值，`imports` / `exports`
         为贸易账本汇总，`trade_included` 表示贸易扫描是否成功。贸易读取失败一律降级
-        为纯本土产值，不抛异常；`include_trade=False` 只读本土产值。
+        为纯本土产值，不抛异常。
+        - `include_trade=False`（且未传 `include_ledger`）时仅读纯本土产值，语义纯净；
+        - `include_trade=False, include_ledger=True` 可跳过全图贸易扫描，仅 O(1) 附带
+          引擎 `CResourceManager` 的含贸易实时账本（`imports_live/available/consumption/balance/shortages`）。
         """
         p = self.p
         r = p.u64(self._c(tag).ptr + CO_RESOURCES)
@@ -280,6 +283,13 @@ class EconomyFactoriesMixin:
         out["imports"] = {}
         out["exports"] = {}
         out["trade_included"] = False
+        want_ledger = bool(include_trade) if include_ledger is None else bool(include_ledger)
+        if want_ledger:
+            import _resource_balance as _rb
+
+            ledger = _rb.read_resource_ledger(p, r, RESOURCE_NAMES)
+            if ledger is not None:
+                out.update(ledger)
         if not include_trade:
             return out
         try:

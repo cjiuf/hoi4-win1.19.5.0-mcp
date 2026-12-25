@@ -60,8 +60,14 @@ pub struct CommandCatalogue {
     pub commands: BTreeMap<String, CommandSpec>,
 }
 
-/// 匹配 `C[A-Za-z0-9_]*Command` 类名（与 `pecmd.py` 一致）。
+/// 匹配 `C[A-Za-z0-9_]*Command` 类名以及少数无 `Command` 后缀的原生命令类（与 `pecmd.py` 一致）。
 fn is_command_class(name: &str) -> bool {
+    if matches!(
+        name,
+        "CAssignAdmiralToNavyHeadquarter" | "CRemoveAdmiralFromNavyHeadquarter"
+    ) {
+        return true;
+    }
     if !name.starts_with('C') || !name.ends_with("Command") || name.len() <= 8 {
         return false;
     }

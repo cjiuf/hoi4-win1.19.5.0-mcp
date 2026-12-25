@@ -139,8 +139,11 @@ def _act_edit_template(g, args, t):
         return {"ok": False, "error": "no such template: %s" % name, "have": [x.get("name") for x in templates]}
     ptr = int(pick["ptr"], 16)
     dry = bool(args.get("dry_run", False))
+    kw = {"tag": t}
+    if args.get("regimental_support") is not None:
+        kw["regimental_counts"] = args.get("regimental_support")
     try:
-        return _te.edit_template(g, ptr, args.get("line"), dry, args.get("support"), tag=t)
+        return _te.edit_template(g, ptr, args.get("line"), dry, args.get("support"), **kw)
     except TypeError:
         return _te.edit_template(g, ptr, args.get("line"), dry, args.get("support"))
 

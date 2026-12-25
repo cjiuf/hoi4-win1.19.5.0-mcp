@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import importlib
 
-# 按领域显式列出 10 个工具模块，确保全部 181 工具稳定注册
+# 按领域显式列出 12 个工具模块，确保全部 206 工具稳定注册
 TOOL_MODULES = (
     "core",
     "politics",
+    "projects_mio",
     "economy",
     "military",
     "battleplan",
     "diplomacy",
     "air_navy",
+    "navy_ext",
+    "doctrines_ext",
     "macros",
     "compact",
     "debug",
@@ -19,7 +22,7 @@ TOOL_MODULES = (
 
 
 def register_all():
-    """导入全部 10 个领域工具模块，向 server.TOOLS / server.HANDLERS 注册 181 工具。"""
+    """导入全部 12 个领域工具模块，向 server.TOOLS / server.HANDLERS 注册 206 工具。"""
     loaded = []
     for name in TOOL_MODULES:
         loaded.append(importlib.import_module(f"{__name__}.{name}"))

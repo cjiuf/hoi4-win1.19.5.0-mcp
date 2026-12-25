@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""政治、事件、国策、科研、学说与特别科研计划动作处理器（15 个）。"""
+"""政治、事件、国策、科研、学说、特别科研计划、MIO 与驻军法案动作处理器（23 个）。"""
 from __future__ import annotations
 
 from . import register_action
@@ -65,8 +65,10 @@ def _act_recruit_scientist(g, args, t):
 
 @register_action("attach_scientist")
 def _act_attach_scientist(g, args, t):
+    raw_flag = args.get("flag")
+    eff_flag = 1 if raw_flag is None else int(raw_flag)
     return g.attach_scientist(
-        args["facility"], args["scientist"], flag=int(args.get("flag") or 0),
+        args["facility"], args["scientist"], flag=eff_flag,
         tag=t, dry_run=bool(args.get("dry_run", False)),
     )
 
@@ -92,8 +94,86 @@ def _act_stop_special_project(g, args, t):
 
 @register_action("select_prototype_reward")
 def _act_select_prototype_reward(g, args, t):
-    return g.select_prototype_reward(
-        args["project"], int(args["reward_id"]),
-        option_index=int(args.get("option_index") or 0),
-        tag=t, dry_run=bool(args.get("dry_run", False)),
+    tok = args.get("option_token_id")
+    idx = args.get("option_index")
+    kw = {"tag": t, "dry_run": bool(args.get("dry_run", False))}
+    if tok is not None:
+        kw["option_token_id"] = int(tok)
+    if idx is not None:
+        kw["option_index"] = int(idx)
+    return g.select_prototype_reward(args["project"], int(args["reward_id"]), **kw)
+
+
+@register_action("mio_queue_trait")
+def _act_mio_queue_trait(g, args, t):
+    import cmdwin
+    from game_model import mio as _mio
+    return _mio.add_trait_to_queue(g, args["org"], args["trait"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("mio_remove_trait")
+def _act_mio_remove_trait(g, args, t):
+    import cmdwin
+    from game_model import mio as _mio
+    return _mio.remove_trait_from_queue(g, args["org"], args["trait"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("unlock_subdoctrine")
+def _act_unlock_subdoctrine(g, args, t):
+    import cmdwin
+    from game_model import subdoctrines as _sd
+    return _sd.unlock_subdoctrine(
+        g, args["service"], int(args["track_index"]), args["subdoctrine"],
+        tag=t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
     )
+
+
+@register_action("mio_set_manufacturer")
+def _act_mio_set_manufacturer(g, args, t):
+    import cmdwin
+    from game_model import mio_assign as _ma
+    return _ma.set_production_manufacturer(
+        g, args["line"], args["mio"], tag=t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )
+
+
+@register_action("mio_move_trait")
+def _act_mio_move_trait(g, args, t):
+    import cmdwin
+    from game_model import mio as _mio
+    return _mio.move_trait_in_queue(g, args["org"], args["trait"], int(args["position"]), t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("mio_attach_policy")
+def _act_mio_attach_policy(g, args, t):
+    import cmdwin
+    from game_model import mio as _mio
+    return _mio.attach_policy(g, args["org"], args["policy"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("mio_set_auto_update")
+def _act_mio_set_auto_update(g, args, t):
+    import cmdwin
+    from game_model import mio as _mio
+    return _mio.set_auto_update(g, args["org"], bool(args["enabled"]), t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_occupation_policy")
+def _act_set_occupation_policy(g, args, t):
+    import cmdwin
+    from game_model import garrison as _gar
+    return _gar.set_default_occupation_policy(g, args["law"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_target_occupation_policy")
+def _act_set_target_occupation_policy(g, args, t):
+    import cmdwin
+    from game_model import garrison as _gar
+    return _gar.set_target_occupation_policy(g, args["target_tag"], args["law"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_state_occupation_policy")
+def _act_set_state_occupation_policy(g, args, t):
+    import cmdwin
+    from game_model import garrison as _gar
+    return _gar.set_state_occupation_policy(g, int(args["state_id"]), args["law"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)

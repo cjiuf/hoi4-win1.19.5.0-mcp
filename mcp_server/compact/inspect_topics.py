@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
-"""受限逃生舱（hoi4_inspect）主题注册表与全部 28 个深查处理器。"""
+"""受限逃生舱（hoi4_inspect）主题注册表与全部 30 个深查处理器。"""
 from __future__ import annotations
 
 from .brief_collect import _filter_visible_decisions
+from .inspect_topics_ext import (
+    EXT_TOPIC_HANDLERS,
+    compact_staff_report as _compact_staff_report,
+    enrich_armies_training as _enrich_armies_training,
+)
 from .specs import ALLOWED_INSPECT_TOPICS, MAX_INSPECT_QUERIES
 from .state_guards import _runner_attr, _safe_call
 
-TOPIC_HANDLERS = {}
+TOPIC_HANDLERS = dict(EXT_TOPIC_HANDLERS)
 
 
 def register_topic(name):
@@ -17,58 +22,7 @@ def register_topic(name):
     return _wrap
 
 
-def _compact_staff_report(ind, arm, foc):
-    """将三大参谋建议压缩为高密度决策摘要（~1 KB，相比原始 8.5 KB 节省 ~85%）。"""
-    out = {"compact": True}
-    if isinstance(ind, dict):
-        prod = ind.get("production") or {}
-        cons = ind.get("construction") or {}
-        out["industry"] = {
-            "at_war": ind.get("at_war"),
-            "problems": ind.get("problems") or [],
-            "mil_idle": prod.get("mil_idle"),
-            "production_proposal": (prod.get("proposal") or [])[:4],
-            "construction": {
-                "civ_gap": cons.get("civ_gap"),
-                "mil_gap": cons.get("mil_gap"),
-                "queue_len": cons.get("queue_len"),
-                "want": cons.get("want"),
-                "skip": cons.get("skip"),
-                "top_items": [
-                    {"state": x.get("state"), "building": x.get("building"), "slots_free": x.get("slots_free")}
-                    for x in (cons.get("items") or [])[:4]
-                ],
-            },
-        }
-    else:
-        out["industry"] = ind
-    if isinstance(arm, dict):
-        out["army"] = {
-            "divisions": arm.get("divisions"),
-            "in_training": arm.get("in_training"),
-            "cap": arm.get("cap"),
-            "binding": arm.get("binding"),
-            "problems": arm.get("problems") or [],
-            "actions_summary": [
-                {"action": a.get("action"), "count": a.get("count")}
-                for a in (arm.get("actions") or [])[:4]
-                if isinstance(a, dict)
-            ],
-        }
-    else:
-        out["army"] = arm
-    if isinstance(foc, dict):
-        out["focus"] = {
-            "running": foc.get("running"),
-            "action": foc.get("action"),
-            "problems": foc.get("problems") or [],
-        }
-    else:
-        out["focus"] = foc
-    return out
-
-
-# ===================================================================== 28 主题处理器
+# ===================================================================== 30 主题处理器
 @register_topic("country")
 def _t_country(g, q, tag):
     cs = g.country_stats(tag)
@@ -223,7 +177,7 @@ def _t_armies(g, q, tag):
     if isinstance(ar, dict):
         out_arm["army_roles"] = ar.get("roles") or {}
         out_arm["spearhead_tasks"] = ar.get("spearhead_tasks") or []
-    return out_arm
+    return _enrich_armies_training(g, tag, out_arm)
 
 
 @register_topic("war_readiness")
@@ -335,8 +289,11 @@ def _t_air(g, q, tag): return g.air_wings(tag, limit=30)
 @register_topic("navy")
 def _t_navy(g, q, tag):
     import navalops_win
+    from game_model import navy_ext as _ne
     fleets = navalops_win.naval_fleets(g, tag)
     out_nav = {"count": len(fleets), "fleets": fleets[:20]}
+    out_nav["headquarters"] = _safe_call(lambda: _ne.list_naval_headquarters(g, tag), None)
+    out_nav["settings"] = _safe_call(lambda: _ne.list_fleet_settings(g, tag), None)
     tgt_inv = q.get("target") or q.get("enemy_tag")
     if tgt_inv and hasattr(g, "naval_invasion_targets"):
         inv = _safe_call(lambda: g.naval_invasion_targets(target_tag=str(tgt_inv).upper(), tag=tag, limit=30), None)
@@ -369,35 +326,22 @@ def _t_paradrop_targets(g, q, tag):
 @register_topic("garrison")
 def _t_garrison(g, q, tag):
     import unitorders as _uo
+    from game_model import garrison as _gar
     tgt = str(q.get("target") or q.get("tag") or tag).upper()
     pres = _uo.enemy_presence(g, [tgt]) or {}
     want = q.get("filter")
-    pids = None
-    if want:
-        pids = {
-            int(tok.strip())
-            for tok in str(want).replace(";", ",").replace(" ", ",").split(",")
-            if tok.strip().isdigit()
-        }
+    pids = {int(t.strip()) for t in str(want).replace(";", ",").replace(" ", ",").split(",") if t.strip().isdigit()} if want else None
     if pids:
         pres = {k: v for k, v in pres.items() if int(k) in pids}
     rows = sorted(pres.items(), key=lambda kv: (-int(kv[1].get("divisions") or 0), int(kv[0])))
     return {
-        "ok": True,
-        "tag": tgt,
+        "ok": True, "tag": tgt,
         "provinces_with_divisions": len(rows),
         "total_divisions_counted": sum(int(v.get("divisions") or 0) for _, v in rows),
         "filter_provinces": sorted(pids) if pids else None,
-        "presence": [
-            {
-                "province": int(k),
-                "divisions": int(v.get("divisions") or 0),
-                "org": round(float(v.get("org") or 0.0), 1),
-                "hp": round(float(v.get("hp") or 0.0), 1),
-            }
-            for k, v in rows[:240]
-        ],
-        "note": "只读：CArmy+prov 指针 + fastmem 批量读；divisions=该省当前驻留师数，org/hp 为合计。",
+        "occupation": _safe_call(lambda: _gar.list_occupation_laws(g, tgt)),
+        "presence": [{"province": int(k), "divisions": int(v.get("divisions") or 0), "org": round(float(v.get("org") or 0.0), 1), "hp": round(float(v.get("hp") or 0.0), 1)} for k, v in rows[:240]],
+        "note": "只读：CArmy+prov 指针 + fastmem 批量读；occupation 含当前默认驻军法案与可选法案列表。",
     }
 
 

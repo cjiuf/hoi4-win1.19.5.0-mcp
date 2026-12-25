@@ -179,7 +179,8 @@ def _scan_country_scientists(p: Any, co_ptr: int) -> List[Dict[str, Any]]:
 
 
 def special_projects_status(g: Any, tag: Optional[str] = None,
-                            project_limit: int = 64) -> Dict[str, Any]:
+                            project_limit: int = 64,
+                            only_mine: bool = True) -> Dict[str, Any]:
     """100% 纯只读 0 注入：读取实验设施、本国科学家与特别工程槽位总览。"""
     p = getattr(g, "p", None)
     co = g._c(tag)
@@ -232,14 +233,9 @@ def special_projects_status(g: Any, tag: Optional[str] = None,
                 if sci_rec is not None:
                     sci_rec["attached_facility"] = _unpack_handle(fh)
                 facilities.append({
-                    "ptr": hex(int(fp)),
-                    "handle": _unpack_handle(fh),
-                    "packed_handle": fh,
-                    "handle_hex": hex(fh),
-                    "type": ftype or None,
-                    "province": fprov,
-                    "owner_tag_id": ftag,
-                    "scientist_handle": _unpack_handle(sh) if sh else None,
+                    "ptr": hex(int(fp)), "handle": _unpack_handle(fh), "packed_handle": fh,
+                    "handle_hex": hex(fh), "type": ftype or None, "province": fprov,
+                    "owner_tag_id": ftag, "scientist_handle": _unpack_handle(sh) if sh else None,
                     "scientist_key": sci_rec.get("key") if sci_rec else None,
                     "scientist_name": sci_rec.get("name") if sci_rec else None,
                 })
@@ -258,20 +254,25 @@ def special_projects_status(g: Any, tag: Optional[str] = None,
             if _heap_ptr(p_data) and 0 < p_cnt <= max(p_cap, p_cnt) <= 512:
                 total_projects = p_cnt
                 lim = min(p_cnt, max(1, int(project_limit or 64)))
-                for i in range(lim):
+                from _projects_rewards import enrich_project_entry
+                from game_model.special_projects_meta import load_special_project_defs
+                sp_defs = load_special_project_defs(g)
+                mapped_sp = len(sp_defs) == p_cnt
+                for i in range(p_cnt):
                     ip = p_data + i * ITEM_STRIDE
-                    ph = int(p.u64(ip + ITEM_HANDLE) or 0)
                     ptag = int(p.i32(ip + ITEM_TAG))
+                    if only_mine and ptag != tag_id:
+                        continue
+                    ph = int(p.u64(ip + ITEM_HANDLE) or 0)
                     ptok = int(p.i32(ip + ITEM_TOKEN))
-                    projects.append({
-                        "index": i,
-                        "ptr": hex(ip),
-                        "handle": _unpack_handle(ph),
-                        "packed_handle": ph,
-                        "handle_hex": hex(ph),
-                        "owner_tag_id": ptag,
-                        "token_id": ptok,
-                    })
+                    sd = sp_defs[i] if mapped_sp else {}
+                    projects.append(enrich_project_entry(p, ip, {
+                        "index": i, "ptr": hex(ip), "handle": _unpack_handle(ph),
+                        "packed_handle": ph, "handle_hex": hex(ph), "owner_tag_id": ptag,
+                        "token_id": ptok, "key": sd.get("key"), "facility_type": sd.get("facility_type"),
+                    }))
+                    if len(projects) >= lim:
+                        break
     except Exception:
         pass
 
@@ -290,16 +291,10 @@ def special_projects_status(g: Any, tag: Optional[str] = None,
         pass
 
     return {
-        "ok": True,
-        "tag": my_tag,
-        "tag_id": tag_id,
-        "program_status_ptr": hex(ps),
-        "facilities": facilities,
-        "facility_count": len(facilities),
-        "scientists": scientists,
-        "scientist_count": len(scientists),
-        "projects": projects,
-        "project_count": total_projects,
+        "ok": True, "tag": my_tag, "tag_id": tag_id, "program_status_ptr": hex(ps),
+        "facilities": facilities, "facility_count": len(facilities),
+        "scientists": scientists, "scientist_count": len(scientists),
+        "projects": projects, "project_count": total_projects,
         "completed_project_tokens": completed_tokens,
         "completed_project_count": len(completed_tokens),
         "buildable_facility_keys": list(FACILITY_BUILDING_KEYS),
@@ -321,14 +316,8 @@ def _resolve_scientist_handle(g: Any, spec: Any, tag: Optional[str] = None) -> O
 
 
 def _exec_project_cmd(
-    g: Any,
-    vt_rva: int,
-    size: int,
-    canexec_rva: int,
-    fields: List[Tuple[int, str, Any]],
-    *,
-    cmd_name: str,
-    wait: float = 5.0,
+    g: Any, vt_rva: int, size: int, canexec_rva: int, fields: List[Tuple[int, str, Any]],
+    *, cmd_name: str, wait: float = 5.0,
 ) -> Dict[str, Any]:
     """统一的 P3.3 特别工程命令发送管道（CanExecute -> fake_vtable -> post_drained）。"""
     import cmdwin
@@ -338,11 +327,7 @@ def _exec_project_cmd(
     try:
         cmd = cmdwin.build_by_vt(g, vt_rva, size, fields)
         can_ok = bool(cmdwin.can_exec(g, cmd, canexec_rva))
-        res: Dict[str, Any] = {
-            "command": cmd_name,
-            "cmd_ptr": hex(cmd),
-            "can_execute": can_ok,
-        }
+        res: Dict[str, Any] = {"command": cmd_name, "cmd_ptr": hex(cmd), "can_execute": can_ok}
         if not can_ok:
             res["ok"] = False
             res["error"] = "%s::CanExecute refused" % cmd_name
@@ -383,12 +368,26 @@ def recruit_scientist(g: Any, character_handle: Any, tag: Optional[str] = None,
     return res
 
 
+def _resolve_facility_handle(g: Any, spec: Any, tag: Optional[str] = None) -> Optional[int]:
+    """支持直接传句柄或传设施类型键（如 'naval_facility'）匹配本国唯一对应设施。"""
+    packed = _pack_handle(spec)
+    if packed:
+        return packed
+    if isinstance(spec, str):
+        want = spec.strip().lower()
+        st = special_projects_status(g, tag=tag, project_limit=1)
+        hits = [f for f in (st.get("facilities") or ()) if str(f.get("type") or "").lower() == want]
+        if len(hits) == 1:
+            return int(hits[0]["packed_handle"])
+    return None
+
+
 def attach_scientist(g: Any, facility_handle: Any, scientist_handle: Any,
-                     flag: int = 0, tag: Optional[str] = None,
+                     flag: int = 1, tag: Optional[str] = None,
                      dry_run: bool = False, wait: float = 5.0) -> Dict[str, Any]:
     """派驻科学家至实验设施（CAttachScientistCommand，vt=0x2B07C88, size=0x40）。"""
     co = g._c(tag)
-    fac_h = _pack_handle(facility_handle)
+    fac_h = _resolve_facility_handle(g, facility_handle, tag=co.tag)
     sci_h = _resolve_scientist_handle(g, scientist_handle, tag=co.tag)
     if not fac_h:
         return {"ok": False, "blocked_by": "invalid_facility_handle",
@@ -422,7 +421,7 @@ def unattach_scientist(g: Any, scientist_handle: Any, facility_handle: Any,
     """将科学家从实验设施撤离（CUnattachScientistCommand，vt=0x2B07D48, size=0x38）。"""
     co = g._c(tag)
     sci_h = _resolve_scientist_handle(g, scientist_handle, tag=co.tag)
-    fac_h = _pack_handle(facility_handle)
+    fac_h = _resolve_facility_handle(g, facility_handle, tag=co.tag)
     if not sci_h or not fac_h:
         return {"ok": False, "blocked_by": "invalid_handle",
                 "error": "scientist_handle 与 facility_handle 均须有效"}
@@ -449,7 +448,7 @@ def start_special_project(g: Any, facility_handle: Any, project_handle: Any,
                           wait: float = 5.0) -> Dict[str, Any]:
     """在指定实验设施启动特别工程（CStartProjectCommand，vt=0x2B07E08, size=0x38）。"""
     co = g._c(tag)
-    fac_h = _pack_handle(facility_handle)
+    fac_h = _resolve_facility_handle(g, facility_handle, tag=co.tag)
     proj_h = _pack_handle(project_handle)
     if not fac_h or not proj_h:
         return {"ok": False, "blocked_by": "invalid_handle",
@@ -500,29 +499,24 @@ def stop_special_project(g: Any, project_instance_handle: Any,
 
 def select_prototype_reward(g: Any, project_instance_handle: Any, reward_id: int,
                             option_index: int = 0, tag: Optional[str] = None,
-                            dry_run: bool = False, wait: float = 5.0) -> Dict[str, Any]:
-    """选择特别工程原型迭代奖励选项（CPrototypeRewardOptionCommand，vt=0x2B07F88, size=0x38）。"""
+                            dry_run: bool = False, wait: float = 5.0,
+                            option_token_id: Optional[int] = None) -> Dict[str, Any]:
+    """选择特别工程原型迭代奖励选项（CPrototypeRewardOptionCommand，+0x34 为 option_token_id）。"""
+    from _projects_rewards import lookup_rewards_for_project, resolve_option_token_id
     co = g._c(tag)
     proj_h = _pack_handle(project_instance_handle)
     if not proj_h:
-        return {"ok": False, "blocked_by": "invalid_project_handle",
-                "error": "无效的 project_instance_handle: %r" % (project_instance_handle,)}
+        return {"ok": False, "blocked_by": "invalid_project_handle", "error": "无效的 project_instance_handle: %r" % (project_instance_handle,)}
     rid = int(reward_id)
-    oidx = int(option_index)
+    rewards = lookup_rewards_for_project(g, co.ptr, proj_h, CO_PROGRAM_STATUS, PS_POOL, POOL_ITEMS, ITEM_STRIDE, ITEM_HANDLE)
+    oid = resolve_option_token_id(rid, option_token_id, option_index, rewards=rewards)
+    if oid is None:
+        return {"ok": False, "blocked_by": "invalid_option_token_id", "error": "无效的 option_token_id / option_index"}
     if dry_run:
-        return {
-            "ok": True,
-            "tag": co.tag,
-            "project_instance_handle": _unpack_handle(proj_h),
-            "reward_id": rid,
-            "option_index": oidx,
-            "dry_run": True,
-            "command": "CPrototypeRewardOptionCommand",
-        }
-    res = _exec_project_cmd(
-        g, VT_REWARD_OPT, SIZE_REWARD_OPT, CANEXEC_REWARD_OPT,
-        [(0x28, "<Q", int(proj_h)), (0x30, "<i", rid), (0x34, "<i", oidx)],
-        cmd_name="CPrototypeRewardOptionCommand", wait=wait,
-    )
-    res["tag"] = co.tag
+        return {"ok": True, "tag": co.tag, "project_instance_handle": _unpack_handle(proj_h),
+                "reward_id": rid, "option_token_id": oid, "dry_run": True, "command": "CPrototypeRewardOptionCommand"}
+    res = _exec_project_cmd(g, VT_REWARD_OPT, SIZE_REWARD_OPT, CANEXEC_REWARD_OPT,
+                            [(0x28, "<Q", int(proj_h)), (0x30, "<i", rid), (0x34, "<i", oid)],
+                            cmd_name="CPrototypeRewardOptionCommand", wait=wait)
+    res.update(tag=co.tag, reward_id=rid, option_token_id=oid)
     return res

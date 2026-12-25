@@ -958,11 +958,7 @@ class DiplomacyWarMixin:
             self, project_instance_handle, tag=tag, dry_run=dry_run
         )
 
-    def select_prototype_reward(self, project_instance_handle, reward_id,
-                                option_index=0, tag=None, dry_run=False):
-        """选择特别工程原型迭代奖励选项。"""
+    def select_prototype_reward(self, project_instance_handle, reward_id, option_index=0, tag=None, dry_run=False, option_token_id=None):
+        """选择特别工程原型迭代奖励选项（+0x34 为 option_token_id）。"""
         import projects_win
-        return projects_win.select_prototype_reward(
-            self, project_instance_handle, reward_id,
-            option_index=option_index, tag=tag, dry_run=dry_run,
-        )
+        return projects_win.select_prototype_reward(self, project_instance_handle, reward_id, option_index=option_index, tag=tag, dry_run=dry_run, option_token_id=option_token_id)

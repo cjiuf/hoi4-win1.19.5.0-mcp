@@ -9,7 +9,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import session_state as _SS
 
 from .ack_flow import run_ack as _run_ack
-from .detectors_economy import detect_factories, detect_obsolete_lines, detect_training_balance
+from .detectors_economy import (
+    detect_factories,
+    detect_obsolete_lines,
+    detect_resource_shortage,
+    detect_training_balance,
+)
 from .guard import RedDotGuard as _BaseRedDotGuard
 from .detectors_military import (
     _check_territory_loss,
@@ -70,6 +75,7 @@ DETECTORS: Tuple[Callable[[RedDotContext], List[Dict[str, Any]]], ...] = (
     detect_focus,
     detect_research,
     detect_factories,
+    detect_resource_shortage,
     detect_pp_cap,
     detect_xp_caps,
     detect_unassigned_divs,

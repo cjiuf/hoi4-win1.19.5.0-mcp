@@ -45,8 +45,15 @@ AG_CREATING = _OW.INTEL_AG_CREATING
 AG_UPGRADE_PROGRESS = _OW.INTEL_AG_UPGRADE_PROGRESS
 AG_CUR_UPGRADE = _OW.INTEL_AG_CUR_UPGRADE
 AG_OPERATIVES = _OW.INTEL_AG_OPERATIVES
+AG_DOMESTIC_POOL = _OW.INTEL_AG_DOMESTIC_POOL
+AG_FOREIGN_POOL = _OW.INTEL_AG_FOREIGN_POOL
 AG_QUEUE = _OW.INTEL_AG_QUEUE
 AG_CRYPTO = _OW.INTEL_AG_CRYPTO
+GS_OP_MGR = _OW.INTEL_GS_OP_MGR
+OPMGR_COUNTRIES = _OW.INTEL_OPMGR_COUNTRIES
+OPMGR_NET_LIST = _OW.INTEL_OPMGR_NET_LIST
+OPMGR_CI_LIST = _OW.INTEL_OPMGR_CI_LIST
+OPMGR_FOREIGN_LIST = _OW.INTEL_OPMGR_FOREIGN_LIST
 
 UPG_ID = _OW.INTEL_UPG_ID
 UPG_VALID = _OW.INTEL_UPG_VALID
@@ -83,6 +90,7 @@ SIZE_SPYMASTER = _OW.INTEL_SIZE_SPYMASTER
 CANEXEC_SPYMASTER = _OW.INTEL_CANEXEC_SPYMASTER
 
 VT_INTEL_SET_MISSION = _OW.INTEL_VT_SET_MISSION
+VT_INTEL_MISSION_TARGET = _OW.INTEL_VT_MISSION_TARGET
 SIZE_INTEL_SET_MISSION = _OW.INTEL_SIZE_SET_MISSION
 CANEXEC_INTEL_SET_MISSION = _OW.INTEL_CANEXEC_SET_MISSION
 
@@ -271,35 +279,23 @@ def agency_status(g: Any, tag: Optional[str] = None) -> Dict[str, Any]:
     except Exception:
         q_cnt = 0
 
-    # 在役特工列表（CPdxArray<COperativeLeader*>）
-    operatives: List[Dict[str, Any]] = []
-    try:
-        o_data = int(p.u64(ag + AG_OPERATIVES) or 0)
-        o_cap = int(p.i32(ag + AG_OPERATIVES + 8))
-        o_cnt = int(p.i32(ag + AG_OPERATIVES + 0x0C))
-        if _heap_ptr(o_data) and 0 < o_cnt <= max(o_cap, o_cnt) <= 64:
-            op_ptrs = struct.unpack("<%dQ" % o_cnt, p.read(o_data, o_cnt * 8))
-            for op in op_ptrs:
-                if not _heap_ptr(op):
-                    continue
-                h_raw = int(p.u64(op + OP_HANDLE) or 0)
-                okey = _read_msvc_str(p, op + OP_KEY)
-                oname = _read_msvc_str(p, op + OP_NAME)
-                try:
-                    owner_tid = int(p.i32(op + OP_OWNER_TAG))
-                except Exception:
-                    owner_tid = tag_id
-                operatives.append({
-                    "ptr": hex(int(op)),
-                    "handle": _unpack_handle(h_raw),
-                    "packed_handle": h_raw,
-                    "handle_hex": hex(h_raw),
-                    "key": okey or None,
-                    "name": oname or okey or None,
-                    "owner_tag_id": owner_tid,
-                })
-    except Exception:
-        pass
+    # 在役特工列表、候选招募池与任务回读（已下沉至 _intel_mission）
+    import _intel_mission as _im
+
+    _op_kw = dict(
+        op_handle_off=OP_HANDLE, op_key_off=OP_KEY, op_name_off=OP_NAME,
+        op_owner_off=OP_OWNER_TAG, default_owner_tid=tag_id,
+        is_heap_ptr=_heap_ptr, read_str=_read_msvc_str, unpack_handle=_unpack_handle,
+    )
+    operatives = _im.read_operative_array(p, ag, AG_OPERATIVES, **_op_kw)
+    domestic_candidates = _im.read_operative_array(p, ag, AG_DOMESTIC_POOL, **_op_kw)
+    foreign_candidates = _im.read_operative_array(p, ag, AG_FOREIGN_POOL, **_op_kw)
+    _im.annotate_operative_missions(
+        g, tag_id, operatives,
+        gs_rva=_OW.G_GAMESTATE, opmgr_off=GS_OP_MGR, countries_off=OPMGR_COUNTRIES,
+        net_off=OPMGR_NET_LIST, ci_off=OPMGR_CI_LIST, foreign_off=OPMGR_FOREIGN_LIST,
+        is_heap_ptr=_heap_ptr,
+    )
 
     # 秘密行动管理器（CCountry + 0x15A8 -> CCountryOperationManager*）
     op_mgr_ptr = 0
@@ -330,6 +326,8 @@ def agency_status(g: Any, tag: Optional[str] = None) -> Dict[str, Any]:
         "queued_upgrades_count": q_cnt,
         "operatives": operatives,
         "operative_count": len(operatives),
+        "domestic_candidates": domestic_candidates,
+        "foreign_candidates": foreign_candidates,
         "operation_manager_ptr": hex(op_mgr_ptr) if op_mgr_ptr else None,
         "active_operations_count": active_ops_cnt,
     }
@@ -795,63 +793,32 @@ def set_operative_mission(
     wait: float = 5.0,
 ) -> Dict[str, Any]:
     """指派一名或多名特工执行任务（CSetOperativeMissionCommand，vt=0x2AA7460, size=0x68）。"""
+    import _intel_mission as _im
+
     st = agency_status(g, tag=tag)
     if not st.get("ok"):
         return st
     if not st.get("created"):
-        return {"ok": False, "blocked_by": "agency_not_created", "tag": st["tag"],
-                "error": "情报机构尚未建成"}
+        return {"ok": False, "blocked_by": "agency_not_created", "tag": st["tag"], "error": "情报机构尚未建成"}
 
-    # 解析特工句柄（支持传句柄列表、或传特工 key 列表）
-    by_key = {str(o.get("key") or "").lower(): int(o["packed_handle"]) for o in (st.get("operatives") or ()) if o.get("packed_handle")}
-    packed_ops: List[int] = []
-    for raw in (operative_handles or ()):
-        if isinstance(raw, str) and raw.lower() in by_key:
-            packed_ops.append(by_key[raw.lower()])
-        else:
-            ph = _pack_handle(raw)
-            if ph:
-                packed_ops.append(ph)
+    packed_ops = _im.parse_operative_handles(st.get("operatives") or [], operative_handles, _pack_handle)
     if not packed_ops:
-        return {
-            "ok": False,
-            "blocked_by": "no_valid_operatives",
-            "error": "未提供有效的特工句柄或 key",
-            "available_operatives": st.get("operatives") or [],
-        }
+        return {"ok": False, "blocked_by": "no_valid_operatives", "error": "未提供有效的特工句柄或 key",
+                "available_operatives": st.get("operatives") or []}
 
-    if isinstance(mission, int):
-        mtype = int(mission)
-        mname = next((k for k, v in OPERATIVE_MISSION_TYPES.items() if v == mtype), "mission_%d" % mtype)
-    else:
-        mname = str(mission or "").strip().lower()
-        if mname not in OPERATIVE_MISSION_TYPES:
-            return {
-                "ok": False,
-                "blocked_by": "unknown_mission",
-                "error": "未知特工任务 %r，可选值: %s" % (mission, sorted(OPERATIVE_MISSION_TYPES)),
-            }
-        mtype = OPERATIVE_MISSION_TYPES[mname]
-
-    tgt_id = 0
-    if target_state is not None:
-        tgt_id = int(target_state)
-    elif target_tag:
-        try:
-            tgt_id = int(g.country(str(target_tag).upper()).tag_id)
-        except Exception as exc:
-            return {"ok": False, "error": "无效目标国家 %r: %s" % (target_tag, exc)}
+    mname, mtype, merr = _im.parse_mission_type(mission, OPERATIVE_MISSION_TYPES)
+    if merr:
+        return merr
+    tgt_id, tgt_state_ptr, terr = _im.resolve_mission_target(g, target_tag, target_state)
+    if terr:
+        return terr
 
     info = {
-        "ok": True,
-        "tag": st["tag"],
-        "mission": mname,
-        "mission_type": mtype,
+        "ok": True, "tag": st["tag"], "mission": mname, "mission_type": mtype,
         "operative_count": len(packed_ops),
         "target_tag": str(target_tag).upper() if target_tag else None,
         "target_state": int(target_state) if target_state is not None else None,
-        "dry_run": bool(dry_run),
-        "command": "CSetOperativeMissionCommand",
+        "dry_run": bool(dry_run), "command": "CSetOperativeMissionCommand",
     }
     if dry_run:
         info["note"] = "dry_run=True（0 注入）：特工与任务参数预检通过。"
@@ -861,11 +828,11 @@ def set_operative_mission(
     if own:
         g.attach()
     try:
-        fields = [
-            (0x28, "<i", int(st["tag_id"])),
-            (0x50, "<i", int(mtype)),
-            (0x54, "<i", int(tgt_id)),
-        ] + _build_handle_array_fields(g, 0x30, packed_ops)
+        arr_fields = _build_handle_array_fields(g, 0x30, packed_ops)
+        fields = _im.build_mission_fields(
+            g.p.base, VT_INTEL_MISSION_TARGET, int(st["tag_id"]),
+            int(mtype), int(tgt_id), int(tgt_state_ptr), arr_fields,
+        )
         res = _exec_intel_cmd(
             g, VT_INTEL_SET_MISSION, SIZE_INTEL_SET_MISSION, CANEXEC_INTEL_SET_MISSION,
             fields, cmd_name="CSetOperativeMissionCommand", wait=wait,

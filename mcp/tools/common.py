@@ -87,6 +87,12 @@ def game():
     return _srv().game()
 
 
+def ensure_cmd_backend():
+    """确保加载 `calling.cmdwin` 并向 L0 `engine_abi.command` 注册默认 Windows 命令通道。"""
+    import cmdwin
+    return cmdwin
+
+
 def verified(result, probe, label=""):
     return _srv().verified(result, probe, label=label)
 

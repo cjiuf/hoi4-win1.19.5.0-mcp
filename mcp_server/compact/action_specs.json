@@ -10,6 +10,7 @@
     "arm_coastal_assault",
     "arm_paradrop_assault",
     "army_battleplan",
+    "assign_admiral_hq",
     "attach_scientist",
     "autopilot_tick",
     "become_spymaster",
@@ -24,6 +25,7 @@
     "deploy_ready",
     "design_equipment",
     "design_equipment_preset",
+    "detach_ships_repair",
     "diplomatic_action",
     "disarm_coastal_assault",
     "disarm_paradrop_assault",
@@ -35,6 +37,12 @@
     "housekeep",
     "justify_wargoal",
     "launch_operation",
+    "merge_task_forces",
+    "mio_attach_policy",
+    "mio_move_trait",
+    "mio_queue_trait",
+    "mio_remove_trait",
+    "mio_set_auto_update",
     "naval_invasion",
     "naval_mission",
     "offensive_line",
@@ -47,6 +55,7 @@
     "rebalance_production",
     "recruit_operative",
     "recruit_scientist",
+    "remove_admiral_hq",
     "remove_construction",
     "rename_equipment_variant",
     "reset_battleplans",
@@ -55,12 +64,19 @@
     "select_event",
     "select_prototype_reward",
     "set_army_role",
+    "set_fleet_leader",
     "set_focus",
     "set_game_speed",
+    "set_navy_auto_reinforce",
+    "set_navy_engagement",
+    "set_navy_repair_mode",
+    "set_occupation_policy",
     "set_operative_mission",
     "set_production",
     "set_spearhead_task",
     "set_standing_orders",
+    "set_state_occupation_policy",
+    "set_target_occupation_policy",
     "set_variant_obsolete",
     "start_research",
     "start_special_project",
@@ -71,7 +87,10 @@
     "unlock_doctrine",
     "upgrade_intelligence_agency",
     "upgrade_production",
-    "upgrade_template_preset"
+    "upgrade_template_preset",
+    "set_army_training",
+    "unlock_subdoctrine",
+    "mio_set_manufacturer"
   ],
   "allowed_inspect_topics": [
     "advisors",
@@ -89,6 +108,7 @@
     "health",
     "idea_catalog",
     "intelligence",
+    "mio",
     "navy",
     "paradrop_targets",
     "peace",
@@ -100,6 +120,7 @@
     "state",
     "stockpile",
     "strategy_catalog",
+    "subdoctrines",
     "templates",
     "war_readiness"
   ],
@@ -466,19 +487,23 @@
       "optional": [
         "line",
         "support",
-        "dry_run"
+        "dry_run",
+        "regimental_support"
       ],
       "aliases": {
         "line_counts": "line",
         "support_counts": "support",
         "name": "template",
-        "template_name": "template"
+        "template_name": "template",
+        "regimental_counts": "regimental_support",
+        "regimental": "regimental_support"
       },
       "types": {
         "template": "int_or_str",
         "line": "dict",
         "support": "dict",
-        "dry_run": "bool"
+        "dry_run": "bool",
+        "regimental_support": "dict"
       }
     },
     "plan_front_allocation": {
@@ -1141,18 +1166,21 @@
       ],
       "optional": [
         "option_index",
-        "dry_run"
+        "dry_run",
+        "option_token_id"
       ],
       "aliases": {
         "project_instance_handle": "project",
         "option": "option_index",
-        "index": "option_index"
+        "index": "option_index",
+        "option_token": "option_token_id"
       },
       "types": {
         "project": "variant_ref",
         "reward_id": "nonneg_int",
         "option_index": "nonneg_int",
-        "dry_run": "bool"
+        "dry_run": "bool",
+        "option_token_id": "nonneg_int"
       }
     },
     "diplomatic_action": {
@@ -1463,6 +1491,348 @@
       "types": {
         "reason": "str",
         "extend_max_days": "bool"
+      }
+    },
+    "mio_queue_trait": {
+      "required": [
+        "org",
+        "trait"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "mio": "org",
+        "org_handle": "org"
+      },
+      "types": {
+        "org": "variant_ref",
+        "trait": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "mio_remove_trait": {
+      "required": [
+        "org",
+        "trait"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "mio": "org",
+        "org_handle": "org"
+      },
+      "types": {
+        "org": "variant_ref",
+        "trait": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "mio_move_trait": {
+      "required": [
+        "org",
+        "trait",
+        "position"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "mio": "org",
+        "org_handle": "org",
+        "index": "position"
+      },
+      "types": {
+        "org": "variant_ref",
+        "trait": "int_or_str",
+        "position": "int",
+        "dry_run": "bool"
+      }
+    },
+    "mio_attach_policy": {
+      "required": [
+        "org",
+        "policy"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "mio": "org",
+        "org_handle": "org"
+      },
+      "types": {
+        "org": "variant_ref",
+        "policy": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "mio_set_auto_update": {
+      "required": [
+        "org",
+        "enabled"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "mio": "org",
+        "org_handle": "org"
+      },
+      "types": {
+        "org": "variant_ref",
+        "enabled": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_occupation_policy": {
+      "required": [
+        "law"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "policy": "law",
+        "occupation_law": "law"
+      },
+      "types": {
+        "law": "str",
+        "dry_run": "bool"
+      }
+    },
+    "set_target_occupation_policy": {
+      "required": [
+        "target_tag",
+        "law"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "target": "target_tag",
+        "policy": "law"
+      },
+      "types": {
+        "target_tag": "str",
+        "law": "str_or_empty",
+        "dry_run": "bool"
+      }
+    },
+    "set_state_occupation_policy": {
+      "required": [
+        "state_id",
+        "law"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "state": "state_id",
+        "policy": "law"
+      },
+      "types": {
+        "state_id": "pos_int",
+        "law": "str_or_empty",
+        "dry_run": "bool"
+      }
+    },
+    "assign_admiral_hq": {
+      "required": [
+        "hq",
+        "admiral"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "headquarter": "hq",
+        "leader": "admiral"
+      },
+      "types": {
+        "hq": "variant_ref",
+        "admiral": "variant_ref",
+        "dry_run": "bool"
+      }
+    },
+    "remove_admiral_hq": {
+      "required": [
+        "hq"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "headquarter": "hq"
+      },
+      "types": {
+        "hq": "variant_ref",
+        "dry_run": "bool"
+      }
+    },
+    "set_fleet_leader": {
+      "required": [
+        "fleet"
+      ],
+      "optional": [
+        "admiral",
+        "dry_run"
+      ],
+      "aliases": {
+        "leader": "admiral"
+      },
+      "types": {
+        "fleet": "variant_ref",
+        "admiral": "variant_ref",
+        "dry_run": "bool"
+      }
+    },
+    "set_navy_engagement": {
+      "required": [
+        "task_forces",
+        "level"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "tfs": "task_forces",
+        "engagement": "level"
+      },
+      "types": {
+        "task_forces": "handle_list",
+        "level": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "set_navy_repair_mode": {
+      "required": [
+        "task_forces"
+      ],
+      "optional": [
+        "priority",
+        "auto_split",
+        "cancel_repair",
+        "dry_run"
+      ],
+      "aliases": {
+        "tfs": "task_forces"
+      },
+      "types": {
+        "task_forces": "handle_list",
+        "priority": "int_or_str",
+        "auto_split": "bool",
+        "cancel_repair": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_navy_auto_reinforce": {
+      "required": [
+        "task_forces",
+        "enabled"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "tfs": "task_forces"
+      },
+      "types": {
+        "task_forces": "handle_list",
+        "enabled": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "merge_task_forces": {
+      "required": [
+        "task_forces"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "tfs": "task_forces"
+      },
+      "types": {
+        "task_forces": "handle_list",
+        "dry_run": "bool"
+      }
+    },
+    "detach_ships_repair": {
+      "required": [
+        "task_force",
+        "ships"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "tf": "task_force"
+      },
+      "types": {
+        "task_force": "variant_ref",
+        "ships": "handle_list",
+        "dry_run": "bool"
+      }
+    },
+    "set_army_training": {
+      "required": [
+        "orders_group"
+      ],
+      "optional": [
+        "enabled",
+        "stop_at_regular",
+        "dry_run"
+      ],
+      "aliases": {
+        "og": "orders_group",
+        "shift": "stop_at_regular",
+        "enable": "enabled"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "enabled": "bool",
+        "stop_at_regular": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "unlock_subdoctrine": {
+      "required": [
+        "service",
+        "track_index",
+        "subdoctrine"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "track": "track_index",
+        "key": "subdoctrine"
+      },
+      "types": {
+        "service": "str",
+        "track_index": "nonneg_int",
+        "subdoctrine": "str",
+        "dry_run": "bool"
+      }
+    },
+    "mio_set_manufacturer": {
+      "required": [
+        "line",
+        "mio"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "org": "mio",
+        "equipment": "line"
+      },
+      "types": {
+        "line": "variant_ref",
+        "mio": "variant_ref",
+        "dry_run": "bool"
       }
     }
   }

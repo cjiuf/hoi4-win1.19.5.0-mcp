@@ -72,6 +72,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "deficit_rifles_max": 1000.0,
     "deficit_equip_ratio_max": 0.85,
     "obsolete_payback_max_days": 45.0,
+    "resource_shortage_min": 8.0,
+    "resource_shortage_total_min": 12.0,
     "default_snooze_days": 30,
     "max_snooze_days": 120,
     "strict_max_snooze_days": 7,

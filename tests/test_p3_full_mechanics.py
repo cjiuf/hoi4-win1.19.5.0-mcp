@@ -589,7 +589,7 @@ class TestP3SpecialProjectsAndDiplo(unittest.TestCase):
             r3 = projects_win.unattach_scientist(g, [73, 1924], [83, 2], "GER")
             r4 = projects_win.start_special_project(g, [83, 2], [86, 1], "GER")
             r5 = projects_win.stop_special_project(g, [86, 1], "GER")
-            r6 = projects_win.select_prototype_reward(g, [86, 1], 7, option_index=2, tag="GER")
+            r6 = projects_win.select_prototype_reward(g, [86, 1], 7, option_token_id=2, tag="GER")
 
         for r in (r1, r2, r3, r4, r5, r6):
             self.assertTrue(r["ok"], r)

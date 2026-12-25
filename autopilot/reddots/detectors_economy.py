@@ -220,3 +220,73 @@ def detect_obsolete_lines(ctx: RedDotContext) -> List[Dict[str, Any]]:
         ],
         severity="block", tier=len(obs), signature="OBSOLETE_LINE:" + ",".join(sigs), housekeepable=True,
     )]
+
+
+def _read_resource_ledger_fast(ctx: RedDotContext) -> Optional[Dict[str, Any]]:
+    """O(1) 读取 CResourceManager 实时资源账本，不支持或降级时返回 None。"""
+    if not hasattr(ctx.g, "resources"):
+        return None
+    try:
+        res = ctx.g.resources(ctx.tag, include_trade=False, include_ledger=True)
+    except TypeError:
+        try:
+            res = ctx.g.resources(ctx.tag, include_trade=False)
+        except TypeError:
+            try:
+                res = ctx.g.resources(ctx.tag)
+            except Exception:
+                return None
+        except Exception:
+            return None
+    except Exception:
+        return None
+    if not isinstance(res, dict) or res.get("balance_source") != "engine_resource_manager":
+        return None
+    return res
+
+
+def detect_resource_shortage(ctx: RedDotContext) -> List[Dict[str, Any]]:
+    """基于引擎 CResourceManager 实时净缺额触发非阻塞资源缺口提醒。"""
+    res = _read_resource_ledger_fast(ctx)
+    if not res:
+        return []
+    raw_short = res.get("shortages")
+    if not isinstance(raw_short, dict) or not raw_short:
+        return []
+    ordered = sorted(
+        (
+            (str(k), float(v))
+            for k, v in raw_short.items()
+            if isinstance(v, (int, float)) and float(v) < 0.0
+        ),
+        key=lambda kv: kv[1],
+    )
+    if not ordered:
+        return []
+    worst = -ordered[0][1]
+    total = sum(-v for _, v in ordered)
+    min_single = float(ctx.config.get("resource_shortage_min", 8.0))
+    min_total = float(ctx.config.get("resource_shortage_total_min", 12.0))
+    if worst < min_single and total < min_total:
+        return []
+    brief_str = ", ".join("%s %.0f" % (k, v) for k, v in ordered[:4])
+    top_res = ordered[0][0]
+    tier = int(total // 10) * 10 or int(min_single)
+    sig = "RESOURCE_SHORTAGE:" + ",".join("%s:%d" % (k, int(-v // 8)) for k, v in ordered)
+    return [_make_item(
+        "RESOURCE_SHORTAGE",
+        "战略资源实时缺额：%s（缺料会降低军工/船坞产出效率）" % brief_str,
+        {
+            "shortages": {k: round(v, 2) for k, v in ordered},
+            "total_deficit": round(total, 2),
+            "available": res.get("available") or {},
+            "consumption": res.get("consumption") or {},
+            "balance_source": "engine_resource_manager",
+        },
+        [
+            "trade(target='<卖方TAG>', resource='%s', amount=<民工数>) 进口补齐（Full 模式: hoi4_trade(target='<TAG>', resource='%s', amount=<民工数>)）"
+            % (top_res, top_res),
+            "hoi4_inspect(queries=[{'topic':'resources'}]) 查看完整可用量、消耗与实时贸易净结余（Full: hoi4_resources()）",
+        ],
+        severity="advisory", tier=tier, signature=sig,
+    )]

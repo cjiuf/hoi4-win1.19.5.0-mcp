@@ -366,6 +366,18 @@ def _trig_country_basic(kl, v, ctx, cur_tag):
     if kl == "has_idea":
         ideas = ctx.active_ideas(cur_tag)
         return True, (None if ideas is None else str(v).strip() in ideas)
+    if kl == "has_naval_treaty_trigger":
+        ideas = ctx.active_ideas(cur_tag)
+        if ideas is None:
+            return True, None
+        treaty_ideas = {
+            "MTG_naval_treaty_adherent",
+            "MTG_naval_treaty_cheating",
+            "MTG_naval_treaty_adherent_reduced",
+            "MTG_naval_treaty_cheating_reduced",
+        }
+        want = _as_bool(v)
+        return True, _trig_bool_cmp(True if want is None else want, bool(ideas & treaty_ideas))
     if kl == "has_capitulated":
         return True, _trig_bool_cmp(_as_bool(v), ctx.has_capitulated(cur_tag))
     return False, None

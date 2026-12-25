@@ -170,6 +170,7 @@ def _dup_template(a):
       "(\"artillery\" is the support company), e.g. {\"infantry\":9,\"artillery_brigade\":3}. "
       "Invalid/unknown battalion or support names now fail with ok=false instead of silently posting.",
       {"template": _STR, "line": {"type": "object"}, "support": {"type": "object"},
+       "regimental_support": {"type": "object", "description": "Regimental support companies (max 5), e.g. {\"field_guns\": 3}"},
        "dry_run": {"type": "boolean", "description": "Preview only (DEFAULT true); pass false to apply"},
        "tag": _STR})
 def _tmpl_edit(a):
@@ -184,7 +185,9 @@ def _tmpl_edit(a):
     if not pick:
         raise KeyError("no such template: %s" % name)
     return templedit.edit_template(g, int(pick["ptr"], 16), a.get("line"),
-                                   a.get("dry_run", True), a.get("support"))
+                                   a.get("dry_run", True), a.get("support"),
+                                   tag=a.get("tag"),
+                                   regimental_counts=a.get("regimental_support"))
 
 
 register_tools([
@@ -392,3 +395,28 @@ def _combat_report(a):
                        "`activity[].killed_delta` is the live fighting signal. The "
                        "micro engine refuses to act on a battle it cannot score.")
     return out
+
+
+@tool(
+    "hoi4_army_training",
+    "Read or toggle army/army-group exercise training via COrderSetTrainingCommand "
+    "(default stop_at_regular=true for Shift-exercise). Omit orders_group to read status.",
+    {"orders_group": {"type": "string", "description": "COrdersGroup ptr, index, or omit to query"},
+     "enabled": {"type": "boolean", "description": "true=start exercise, false=stop"},
+     "stop_at_regular": {"type": "boolean", "description": "Shift-exercise (stop at Regular level, default true)"},
+     "dry_run": {"type": "boolean"},
+     "tag": _STR},
+)
+def _army_training(a):
+    from game_model import army_training as _at
+    from .common import ensure_cmd_backend
+    g = game()
+    if a.get("orders_group") is None:
+        return _at.get_training_status(g, tag=a.get("tag"))
+    return _at.set_army_training(
+        g, a["orders_group"],
+        enabled=bool(a.get("enabled", True)),
+        stop_at_regular=bool(a.get("stop_at_regular", True)),
+        tag=a.get("tag"), dry_run=bool(a.get("dry_run", False)),
+        backend=ensure_cmd_backend(),
+    )

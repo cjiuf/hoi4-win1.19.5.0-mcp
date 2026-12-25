@@ -11,7 +11,7 @@ if _HERE not in _sys.path:
 
 import offsets as O
 import offsets_win as _OW
-from engine_abi.command import BASE_INIT
+from engine_abi.command import BASE_INIT, register_default_backend as _register_default_backend
 from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 
 from cmdwin_sub.constants import (
@@ -170,3 +170,6 @@ _PRIVATE_EXPORTS = (
     _DEFAULT_SPEED_SECONDS, _OW, _alloc_obj, _apply_profile, _ensure_live_version, _game_string,
     _handle_block, _i32buf, _tag_block,
 )
+
+# 向 L0 engine_abi.command 注册默认 Windows 命令通道（依赖反转，彻底消除反向 import 环）
+_register_default_backend(_sys.modules[__name__])

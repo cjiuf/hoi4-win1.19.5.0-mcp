@@ -387,6 +387,8 @@ def _pe_template_arrays(g, t):
         ptrs = [p.u64(data + 8 * k) for k in range(size)]
         out[label] = {"data": data, "cap": cap, "size": size, "dims": dims,
                       "ptrs": ptrs, "names": [subunit_name(p, e) for e in ptrs]}
+    from _templedit_grid import read_regimental_array
+    out["regimental_support"] = read_regimental_array(p, t, subunit_name)
     return out
 
 
@@ -494,24 +496,11 @@ def _pe_plan(g, arr, counts, label, tag=None):
         need = w - len(cur)
         if need <= 0:
             continue
-        if label == "support":
-            non_empty = sum(1 for n in names if n)
-            if non_empty + need > max_supp_slots:
-                return None, (
-                    "support company slots full (%d/%d, cannot add %d %r): "
-                    "remove an existing support company first (e.g. pass '<existing>': 0 in the same edit)"
-                    % (non_empty, max_supp_slots, need, nm)
-                )
-        free = [i for i, n in enumerate(names) if not n]
-        for i in free[:need]:
-            slots[i] = ptr
-            names[i] = nm
-        if need > len(free):
-            slots.extend([ptr] * (need - len(free)))
-            names.extend([nm] * (need - len(free)))
-    info = {"before": arr["names"], "after": names, "size": len(slots),
-            "before_size": arr["size"], "counts": want, "pool_source": pool_source}
-    return slots, info
+        from _templedit_grid import apply_slot_addition
+        slots, names, _add_err = apply_slot_addition(g, label, arr, slots, names, ptr, nm, need, null_ptr, max_supp_slots)
+        if _add_err:
+            return None, _add_err
+    return slots, {"before": arr["names"], "after": names, "size": len(slots), "before_size": arr["size"], "counts": want, "pool_source": pool_source}
 
 
 def _pe_cost(g, old_data, new_data, tag):
@@ -541,15 +530,11 @@ def _pe_army_xp(g, tag):
     return p.u64(xpbuf)
 
 
-def _pe_build(g, t, line_slots, supp_slots, tag):
-    """Assemble CUpdateDivisionTemplateCommand with NO foreign ctor call.
-
-    The command object is never destroyed (fake vtable slot 0 is a no-op), so
-    shallow-copying the live CDivisionTemplateData is safe: Execute reassigns
-    every array/string on the destination rather than freeing the source.
-    """
+def _pe_build(g, t, line_slots, supp_slots, tag, reg_slots=None):
+    """Assemble CUpdateDivisionTemplateCommand with NO foreign ctor call."""
     import cmdwin
     from commands import BASE_INIT
+    from _templedit_grid import apply_regimental_to_blob
     p = g.p
     blob = bytearray(UPDATE_TEMPLATE_SIZE)
     struct.pack_into("<Q", blob, 0, p.base + VT_UPDATE_TEMPLATE)
@@ -563,124 +548,92 @@ def _pe_build(g, t, line_slots, supp_slots, tag):
         buf = cmdwin.alloc(g, 8 * len(ptrs) + 16)
         p.write(buf, b"".join(struct.pack("<Q", int(e)) for e in ptrs))
         struct.pack_into("<Qii", blob, obj_off + 8, buf, len(ptrs), len(ptrs))
+    apply_regimental_to_blob(g, cmdwin, blob, reg_slots)
     struct.pack_into("<Q", blob, 0x270, g._template_handle(t)[3])
     struct.pack_into("<i", blob, 0x278, int(tag))
     struct.pack_into("<Q", blob, 0x280, 0)
     cmd = cmdwin.alloc(g, UPDATE_TEMPLATE_SIZE)
     p.write(cmd, bytes(blob))
-    cmdwin.attach_fake_vtable(g, cmd, VT_UPDATE_TEMPLATE)   # last: overwrites +0
+    cmdwin.attach_fake_vtable(g, cmd, VT_UPDATE_TEMPLATE)
     return cmd
 
 
-def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag=None):
+def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag=None, regimental_counts=None):
     """Windows 1.19.5.0: the proven player-command path (see constants above)."""
     import cmdwin
+    from _templedit_grid import plan_regimental_support
     p = g.p
     t = int(template_ptr)
     if p.u64(t) - p.base != _OW.TPL_REF_VT:
-        return {"ok": False, "error":
-                "pointer %#x is not a CReferencedDivisionTemplate (vptr %#x)"
-                % (t, p.u64(t))}
+        return {"ok": False, "error": "pointer %#x is not a CReferencedDivisionTemplate (vptr %#x)" % (t, p.u64(t))}
     tag_obj = g._c(tag) if tag else g.player()
-    tag_id = int(tag_obj.tag_id)
-    tag_str = str(getattr(tag_obj, "tag", None) or tag or "PLAYER").upper()
+    tag_id, tag_str = int(tag_obj.tag_id), str(getattr(tag_obj, "tag", None) or tag or "PLAYER").upper()
     arrs = _pe_template_arrays(g, t)
     def _call_plan(arr_obj, cnts, lbl):
-        try:
-            return _pe_plan(g, arr_obj, cnts, lbl, tag=tag_str)
-        except TypeError:
-            return _pe_plan(g, arr_obj, cnts, lbl)
-
+        try: return _pe_plan(g, arr_obj, cnts, lbl, tag=tag_str)
+        except TypeError: return _pe_plan(g, arr_obj, cnts, lbl)
     line_slots, line_info = _call_plan(arrs["line"], line_counts, "line")
-    # 2026-11-23 (复测 10 B-6 根治): _pe_plan 失败时返回 (None, "error msg")！
-    # 旧代码错写成 `if line_info is None` / `if supp_info is None`，导致传入不存在的
-    # 支援连时错误字符串被当成正常 info 放行、跳过修改且最后仍报 ok: True + posted: 1！
     if line_counts and (line_slots is None or not isinstance(line_info, dict)):
-        return {"ok": False, "applied": False,
-                "error": str(line_info or line_slots or "invalid line plan"),
-                "stage": "line"}
+        return {"ok": False, "applied": False, "error": str(line_info or line_slots or "invalid line plan"), "stage": "line"}
     supp_slots, supp_info = _call_plan(arrs["support"], support_counts, "support")
     if support_counts and (supp_slots is None or not isinstance(supp_info, dict)):
-        return {"ok": False, "applied": False,
-                "error": str(supp_info or supp_slots or "invalid support plan"),
-                "stage": "support"}
-    if line_slots is None and supp_slots is None:
-        return {"ok": False, "applied": False, "error": "nothing to edit (line/support empty)"}
+        return {"ok": False, "applied": False, "error": str(supp_info or supp_slots or "invalid support plan"), "stage": "support"}
+    reg_slots, reg_info = None, None
+    if regimental_counts:
+        pool = country_subunit_pool(g, tag=tag_str) or live_pool(g)
+        reg_slots, reg_info = plan_regimental_support(p, arrs.get("regimental_support") or {}, regimental_counts, pool, tag=tag_str)
+        if reg_slots is None or not isinstance(reg_info, dict):
+            return {"ok": False, "applied": False, "error": str(reg_info or "invalid regimental support plan"), "stage": "regimental_support"}
+    if line_slots is None and supp_slots is None and reg_slots is None:
+        return {"ok": False, "applied": False, "error": "nothing to edit (line/support/regimental_support empty)"}
 
-    cmd = _pe_build(g, t, line_slots, supp_slots, tag_id)
-    can = bool(g.call(p.base + CANEXEC_UPDATE_TEMPLATE, (cmd, 0),
-                      absolute=True, force=True) & 0xFF)
-    cost = _pe_cost(g, t + 0x18, cmd + PE_DATA_OFF, tag_id)
-    xp = _pe_army_xp(g, tag_id)
+    cmd = _pe_build(g, t, line_slots, supp_slots, tag_id, reg_slots=reg_slots)
+    can = bool(g.call(p.base + CANEXEC_UPDATE_TEMPLATE, (cmd, 0), absolute=True, force=True) & 0xFF)
+    cost, xp = _pe_cost(g, t + 0x18, cmd + PE_DATA_OFF, tag_id), _pe_army_xp(g, tag_id)
     res = {
         "ok": can, "applied": False, "mode": "pe-player-command", "cmd": hex(cmd),
         "template": hex(t), "handle": hex(p.u64(cmd + 0x270)), "tag": tag_id,
         "can_execute": can, "xp_cost": cost, "army_xp": xp,
-        "xp_note": "engine units: 1 army XP = 100,000 (verified: +1 line battalion = 500,000 = 5 XP); the engine deducts its own cost",
-        "army_xp_display": round(xp / 100000.0, 2),
-        "xp_cost_display": round(cost / 100000.0, 2),
-        "dry_run": bool(dry_run),
-        "before": {k: v["names"] for k, v in arrs.items()},
-        "plan": {"line": line_info, "support": supp_info},
+        "xp_note": "engine units: 1 army XP = 100,000; the engine deducts its own cost",
+        "army_xp_display": round(xp / 100000.0, 2), "xp_cost_display": round(cost / 100000.0, 2),
+        "dry_run": bool(dry_run), "before": {k: v["names"] for k, v in arrs.items()},
+        "plan": {"line": line_info, "support": supp_info, "regimental_support": reg_info},
     }
     if not can:
-        res["error"] = ("engine CanExecute refused the edit: cost=%d army_xp=%d "
-                        "(not enough army experience, or an illegal layout)"
-                        % (cost, xp))
+        res["error"] = "engine CanExecute refused the edit: cost=%d army_xp=%d" % (cost, xp)
         return res
     if dry_run:
         res["note"] = "stopped before posting; command object left inert"
-        res["warning"] = ("PREVIEW ONLY (dry_run=true): NO edit was sent to the game; "
-                          "pass dry_run=false to actually apply this change")
+        res["warning"] = "PREVIEW ONLY (dry_run=true): pass dry_run=false to apply"
         return res
 
     posted = cmdwin.post_drained(g, cmd, seconds=2.5)
-    res["posted"] = posted
     after = _pe_template_arrays(g, t)
-    res["after"] = {k: v["names"] for k, v in after.items()}
-    try:
-        res["xp_after"] = _pe_army_xp(g, tag_id)
-    except Exception:
-        pass
-    # 2026-11-18: compare COMPACTED slot lists (without compacting, a straight
-    # list comparison reported ok:false on a perfectly good edit).
-    # 2026-11-23 (B-6): 同时核验 line 与 support 两份数组，绝不只检查 line 漏掉 support！
+    res["posted"], res["after"] = posted, {k: v["names"] for k, v in after.items()}
+    try: res["xp_after"] = _pe_army_xp(g, tag_id)
+    except Exception: pass
     from collections import Counter as _Counter
-
-    def _compact(names):
-        return [n for n in names if n]
-
-    want_line = _compact(line_info["after"] if isinstance(line_info, dict) else arrs["line"]["names"])
-    want_supp = _compact(supp_info["after"] if isinstance(supp_info, dict) else arrs["support"]["names"])
-    got_line = _compact(after["line"]["names"])
-    got_supp = _compact(after["support"]["names"])
-    # 2026-12-05 (T5): 用 multiset (Counter) 核验，防止引擎重排槽位顺序导致误判 mismatch
-    line_match = (_Counter(got_line) == _Counter(want_line))
-    supp_match = (_Counter(got_supp) == _Counter(want_supp))
+    _compact = lambda xs: _Counter(n for n in xs if n)  # compare compacted slots (avoid ok:false on a perfectly good edit)
+    line_ok = _compact(after["line"]["names"]) == _compact(line_info["after"] if isinstance(line_info, dict) else arrs["line"]["names"])
+    supp_ok = _compact(after["support"]["names"]) == _compact(supp_info["after"] if isinstance(supp_info, dict) else arrs["support"]["names"])
+    reg_ok = _compact((after.get("regimental_support") or {}).get("names") or []) == _compact(
+        reg_info["after"] if isinstance(reg_info, dict) else ((arrs.get("regimental_support") or {}).get("names") or [])
+    )
     drained_val = posted.get("drained") if isinstance(posted, dict) else None
-    applied_ok = bool(posted.get("posted")) and line_match and supp_match
-    res["ok"] = applied_ok
-    res["applied"] = applied_ok
-    res["line_changed_requested"] = bool(line_counts)
-    res["support_changed_requested"] = bool(support_counts)
-    res["line_match"] = line_match
-    res["support_match"] = supp_match
+    applied_ok = bool(posted.get("posted")) and line_ok and supp_ok and reg_ok
+    res.update(ok=applied_ok, applied=applied_ok, line_changed_requested=bool(line_counts),
+               support_changed_requested=bool(support_counts), regimental_changed_requested=bool(regimental_counts),
+               line_match=line_ok, support_match=supp_ok, regimental_match=reg_ok)
     if not applied_ok:
-        extra = ""
-        if drained_val is False:
-            extra = " (command queue did not drain -- clock may be blocked by a modal popup)"
-        res["error"] = (
-            "template edit post readback mismatch (posted=%s, drained=%s, line_match=%s, support_match=%s)%s"
-            % (bool(posted.get("posted")), drained_val, line_match, supp_match, extra)
-        )
+        extra = " (command queue did not drain)" if drained_val is False else ""
+        res["error"] = "template edit post readback mismatch (posted=%s, drained=%s, line=%s, supp=%s, reg=%s)%s" % (
+            bool(posted.get("posted")), drained_val, line_ok, supp_ok, reg_ok, extra)
     return res
 
 
-def edit_template(g, template_ptr, line_counts=None, dry_run=True, support_counts=None, tag=None):
-    """line_counts: {"infantry": 10, "artillery_brigade": 3, ...}（Windows PE 1.19.5.0 玩家命令路径）。"""
+def edit_template(g, template_ptr, line_counts=None, dry_run=True, support_counts=None, tag=None, regimental_counts=None):
+    """编辑编制：支持 line_counts / support_counts / regimental_counts（团级支援连）。"""
     try:
-        return _pe_edit_template(g, template_ptr, line_counts, dry_run,
-                                 support_counts, tag=tag)
+        return _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag=tag, regimental_counts=regimental_counts)
     except Exception as e:
-        return {"ok": False, "error": "PE template edit failed: %s" % e,
-                "mode": "pe-player-command"}
+        return {"ok": False, "error": "PE template edit failed: %s" % e, "mode": "pe-player-command"}

@@ -153,6 +153,49 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
         description="跨海海运增援高层封装（预留槽位）",
         required_commands=("CTransportUnitCommand",),
     ),
+    CapabilitySpec(
+        name="mio",
+        tier=1,
+        description="军工机构（MIO）特质队列、政策与产线制造机构分配",
+        required_anchors=("MIO_VT_TRAIT_REF",),
+        required_rtti=("COrganisation", "CPolicy"),
+        required_commands=(
+            "CAddIndustrialOrgTraitToQueueCommand",
+            "CAttachPolicyToIndustrialOrgCommand",
+            "CSetIndustrialManufacturerCommand",
+        ),
+    ),
+    CapabilitySpec(
+        name="occupation_laws",
+        tier=1,
+        description="占领区默认/目标国/单州驻军法案",
+        required_rtti=("CCountryOccupationStatus", "COccupationLaw"),
+        required_commands=(
+            "CSetDefaultCountryOccupationPolicyCommand",
+            "CSetOccupationPolicyCommand",
+            "CSetStateOverrideOccupationPolicyCommand",
+        ),
+    ),
+    CapabilitySpec(
+        name="navy_extended",
+        tier=1,
+        description="海军指挥部挂将、舰队交战/维修/自动补充、合并与分离维修",
+        required_rtti=("CNavyLeader", "CCustomizableBuildingItem"),
+        required_commands=(
+            "CAssignAdmiralToNavyHeadquarter",
+            "CRemoveAdmiralFromNavyHeadquarter",
+            "CSetFleetLeaderCommand",
+            "CSetNavyEngagementCommand",
+            "CNavyRepairModeCommand",
+        ),
+    ),
+    CapabilitySpec(
+        name="subdoctrines",
+        tier=1,
+        description="1.19.5 子学说与轨道精通",
+        required_rtti=("CSubDoctrineTemplate",),
+        required_commands=("CUnlockSubDoctrineCommand",),
+    ),
 )
 
 

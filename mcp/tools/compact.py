@@ -5,10 +5,9 @@ from .common import TAG_DEFAULT, _BOOL, _INT, _STR, game, tool
 
 @tool(
     "hoi4_turn_brief",
-    "Generate a compact Markdown turn briefing (pure read, ~2 KB / ~700 tokens). "
-    "Includes date/window/alerts, economy, focus/research/production/construction, "
-    "pending events (conditional), selectable focuses when idle, active combats at war, "
-    "and session-scoped memo/last_receipt. Pass include_data=true only if raw JSON dict is needed.",
+    "Compact Markdown turn brief (pure read, ~2KB). Includes date/window/alerts, "
+    "economy, focus/research/production/construction, pending events, idle candidates, "
+    "active combats, and session memo/last_receipt. Pass include_data=true for raw JSON.",
     dict(
         TAG_DEFAULT,
         memo=_STR,
@@ -37,8 +36,8 @@ def _turn_brief(a):
     "Bounded read-only escape hatch (max 3 queries/call) for deep inspection. "
     "Topics: country, events, selectable_focuses, research_available, advisors, "
     "idea_catalog, decisions, armies, templates, war_readiness, combat, "
-    "front_topology, equipment_designer, intelligence, special_projects, "
-    "diplomatic_actions, stockpile, resources, state, peace, air, navy, "
+    "front_topology, equipment_designer, intelligence, special_projects, mio, "
+    "subdoctrines, diplomatic_actions, stockpile, resources, state, peace, air, navy, "
     "paradrop_targets, garrison, staff, health, autopilot, strategy_catalog.",
     dict(
         TAG_DEFAULT,
@@ -51,6 +50,10 @@ def _turn_brief(a):
                     "tag": {"type": "string"},
                     "target": {"type": "string"},
                     "enemy_tag": {"type": "string"},
+                    "service": {"type": "string"},
+                    "include_catalog": {"type": "boolean"},
+                    "include_traits": {"type": "boolean"},
+                    "include_policies": {"type": "boolean"},
                     "include_cuts": {"type": "boolean"},
                     "include_ports": {"type": "boolean"},
                     "max_theatres": {"type": "integer"},
@@ -85,11 +88,8 @@ def _turn_inspect(a):
 
 @tool(
     "hoi4_run_plan",
-    "Validate and serially execute a structured Turn Plan DSL (up to 15 high-level "
-    "actions) with strict arg validation (dry_run validates identically), foreground-window "
-    "guard, version guard, post-action liveness check, empty-order guard before resume, "
-    "persisted memo, and compact receipt. Arg names align with public tools (state, line, "
-    "template, technology, target, slot) while keeping legacy aliases.",
+    "Validate and serially execute a Turn Plan DSL (up to 15 actions) with strict arg "
+    "validation, foreground/version/liveness/empty-order guards, persisted memo, and compact receipt.",
     dict(
         TAG_DEFAULT,
         memo=_STR,

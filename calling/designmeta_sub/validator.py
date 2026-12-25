@@ -8,6 +8,24 @@ from . import estimator as EST
 from . import parser_chassis as PC
 from . import parser_modules as PM
 from ._facade import dm_hook
+
+# 炮塔/上层建筑对主炮槽的 allowed_module_categories 覆写（源：00_tank_modules.txt）
+_MED = ("tank_medium_main_armament",)
+_MED_HVY = ("tank_medium_main_armament", "tank_heavy_main_armament")
+_ALL_MAIN = ("tank_medium_main_armament", "tank_heavy_main_armament", "tank_super_heavy_main_armament")
+_TURRET_SLOT_OVERRIDES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "tank_light_fixed_superstructure_turret": {"main_armament_slot": _MED},
+    "tank_medium_one_man_tank_turret": {"main_armament_slot": _MED},
+    "tank_medium_two_man_tank_turret": {"main_armament_slot": _MED},
+    "tank_medium_three_man_tank_turret": {"main_armament_slot": _MED},
+    "tank_medium_fixed_superstructure_turret": {"main_armament_slot": _MED_HVY},
+    "tank_heavy_two_man_tank_turret": {"main_armament_slot": _MED_HVY},
+    "tank_heavy_three_man_tank_turret": {"main_armament_slot": _MED_HVY},
+    "tank_heavy_fixed_superstructure_turret": {"main_armament_slot": _ALL_MAIN},
+    "tank_super_heavy_three_man_tank_turret": {"main_armament_slot": _ALL_MAIN},
+    "tank_super_heavy_four_man_tank_turret": {"main_armament_slot": _ALL_MAIN},
+    "tank_modern_tank_turret": {"main_armament_slot": _MED_HVY},
+}
 from .estimator import (
     _DERIVED_PLANE_CHASSIS_RE,
     _DERIVED_TANK_CHASSIS_RE,
@@ -170,6 +188,15 @@ def _check_slots_and_unlocks(
     cat_counts: Dict[str, int] = {}
     unlock_fn = dm_hook("is_module_unlocked", is_module_unlocked)
 
+    # 汇总已装模块对其他槽位的 allowed_module_categories 覆写（如三人中型炮塔解锁中型主炮）
+    slot_overrides: Dict[str, set] = {}
+    for _mk in clean_mods.values():
+        _md = mods_db.get(_mk) or {}
+        _ov_map = _md.get("allowed_module_categories_override") or _TURRET_SLOT_OVERRIDES.get(_mk)
+        if isinstance(_ov_map, dict):
+            for _osk, _ocats in _ov_map.items():
+                slot_overrides.setdefault(_osk, set()).update(_ocats)
+
     for sk, mk in clean_mods.items():
         if sk not in slots_def:
             errors.append(f"非法槽位 {sk!r}（底盘 {chassis_key} 不存在该槽位）")
@@ -178,7 +205,7 @@ def _check_slots_and_unlocks(
         if not mdef:
             errors.append(f"未知模块 {mk!r}（槽位 {sk}）")
             continue
-        allowed = set(slots_def[sk].get("allowed_module_categories") or ())
+        allowed = set(slots_def[sk].get("allowed_module_categories") or ()) | slot_overrides.get(sk, set())
         mcat = mdef.get("category")
         if mcat not in allowed:
             errors.append(f"槽位 {sk} 不允许安装模块 {mk}（模块分类 {mcat} 不在允许列表 {sorted(allowed)} 中）")

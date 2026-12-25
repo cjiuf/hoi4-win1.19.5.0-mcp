@@ -195,3 +195,74 @@ def _act_naval_mission(g, args, t):
         remove_regions=args.get("remove_regions"),
         stand_down=bool(args.get("stand_down", False)), tag=t,
     )
+
+
+@register_action("assign_admiral_hq")
+def _act_assign_admiral_hq(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.assign_admiral_to_hq(g, args["hq"], args["admiral"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("remove_admiral_hq")
+def _act_remove_admiral_hq(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.remove_admiral_from_hq(g, args["hq"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_fleet_leader")
+def _act_set_fleet_leader(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.set_fleet_leader(g, args["fleet"], args.get("admiral"), t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_navy_engagement")
+def _act_set_navy_engagement(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.set_engagement(g, args["task_forces"], args["level"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_navy_repair_mode")
+def _act_set_navy_repair_mode(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.set_repair_mode(
+        g, args["task_forces"], priority=args.get("priority"), auto_split=args.get("auto_split"),
+        cancel_repair=bool(args.get("cancel_repair", False)), tag=t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )
+
+
+@register_action("set_navy_auto_reinforce")
+def _act_set_navy_auto_reinforce(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.set_auto_reinforce(g, args["task_forces"], bool(args["enabled"]), t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("merge_task_forces")
+def _act_merge_task_forces(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.merge_task_forces(g, args["task_forces"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("detach_ships_repair")
+def _act_detach_ships_repair(g, args, t):
+    import cmdwin
+    from game_model import navy_ext as _ne
+    return _ne.detach_ships_and_repair(g, args["task_force"], args["ships"], t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin)
+
+
+@register_action("set_army_training")
+def _act_set_army_training(g, args, t):
+    import cmdwin
+    from game_model import army_training as _at
+    return _at.set_army_training(
+        g, args["orders_group"],
+        enabled=bool(args.get("enabled", True)),
+        stop_at_regular=bool(args.get("stop_at_regular", True)),
+        tag=t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )

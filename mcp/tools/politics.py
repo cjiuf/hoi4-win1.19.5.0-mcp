@@ -192,9 +192,15 @@ def _sci(a):
     return {"scientists": game().scientists(a.get("tag"), a.get("limit", 60))}
 
 
-@tool("hoi4_special_projects", "Special project pool and programme status.", TAG)
+@tool("hoi4_special_projects", "Special project pool, facilities, scientists and programme status.", dict(TAG, limit=_INT, only_mine={"type": "boolean"}))
 def _proj(a):
-    return game().special_projects(a.get("tag"))
+    import projects_win as _pw
+    return _pw.special_projects_status(
+        game(),
+        tag=a.get("tag"),
+        project_limit=int(a.get("limit") or 48),
+        only_mine=bool(a.get("only_mine", True)),
+    )
 
 
 @tool("hoi4_tech_folders", "Technology and doctrine folders.")

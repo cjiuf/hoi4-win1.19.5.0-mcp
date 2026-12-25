@@ -227,16 +227,10 @@ class OverviewMixin:
                 # the only trustworthy signal here.
                 _assigned = sum(int(l.get("factories") or 0) for l in cons_rows)
                 _idle = int(civ) - _assigned
-                # 2026-11-21 (续测 P2-9): `civ` is the RAW built level, which
-                # includes the factories permanently locked to consumer goods --
-                # they can never be assigned to construction.  So `civ - assigned`
-                # is NOT "idle".  Measured: 21 of 35 working while the alert said
-                # "14 idle".  Only complain when almost nothing is assigned, and
-                # word it as "not building" instead of "idle".
-                if _assigned == 0 or _idle >= max(10, int(civ) // 2):
-                    out.append("CONSTRUCTION_STALLED: 队列 %d 项，但只有 %d/%d 座民工投入建造"
-                               "（其余含消费品工厂，不能计入闲置）-> 检查队列里的州是否还能造，"
-                               "并用 hoi4_state_detail 核对真实进度" % (q, _assigned, civ))
+                from _resource_balance import is_cg_bound_construction as _is_cg_bound
+                _cg_bound = _is_cg_bound(cons_rows, int(civ))
+                if _assigned == 0 or (not _cg_bound and _idle >= max(10, int(civ) // 2)):
+                    out.append("CONSTRUCTION_STALLED: 队列 %d 项，但只有 %d/%d 座民工投入建造（其余含消费品工厂，不能计入闲置）-> 检查队列里的州是否还能造，并用 hoi4_state_detail 核对真实进度" % (q, _assigned, civ))
                 elif q < 6:
                     out.append("CONSTRUCTION_LOW: 建造队列仅 %d 项，民工即将闲置" % q)
         except Exception:
