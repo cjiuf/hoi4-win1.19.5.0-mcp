@@ -348,7 +348,23 @@ class MilitaryArmiesMixin:
         ok, why = legality.check_commander(self, orders_group, leader_ptr, key, allow_unverified)
         if not ok:
             return {"ok": False, "error": why, "rejected_by": "player_rules"}
-        # CSetArmyLeaderCommand ctor: (this, CArmyLeader*, COrdersGroup*, u8)
+        if sys.platform == "win32":
+            import _army_leader
+            import cmdwin
+
+            res = _army_leader.set_army_leader(
+                self, orders_group=orders_group, leader=leader_ptr, cmdwin_mod=cmdwin
+            )
+            after = res.get("leader_ptr_after") or armyops.og_info(self, orders_group).get("leader_ptr")
+            same = bool(res.get("ok")) or (bool(after) and int(after, 16) == int(leader_ptr))
+            return {
+                "ok": same,
+                "leader_ptr": hex(leader_ptr),
+                "after": after,
+                "error": "" if same else (res.get("error") or "the game did not attach the leader"),
+                "can_execute": res.get("can_execute"),
+            }
+        # 非 Windows 兼容路径：CSetArmyLeaderCommand ctor: (this, CArmyLeader*, COrdersGroup*, u8)
         self.send_command("SetArmyLeader", {"arg0": leader_ptr, "arg1": orders_group, "arg2": 0})
         self._settle(0.5)
         after = armyops.og_info(self, orders_group).get("leader_ptr")

@@ -599,7 +599,7 @@ class TestP3SpecialProjectsAndDiplo(unittest.TestCase):
 
     def test_polymorphic_diplomatic_actions_catalog_and_shell(self):
         cat = cmdwin.diplomatic_actions_catalog()
-        self.assertEqual(len(cat), 19)
+        self.assertEqual(len(cat), 26)
         for k in ("improve_relation", "non_aggression_pact", "military_access", "guarantee",
                   "docking_rights", "air_base_access", "call_ally", "embargo",
                   "send_attache", "reduce_autonomy", "request_puppet_forces",
@@ -707,7 +707,7 @@ class TestP3TurnEngineDSLAndInspect(unittest.TestCase):
         self.assertTrue(res["ok"])
         data = res["results"][0]["data"]
         self.assertTrue(data["ok"])
-        self.assertEqual(data["count"], 19)
+        self.assertEqual(data["count"], 26)
         self.assertIn("improve_relation", data["actions"])
         self.assertIn("call_ally", data["high_impact_actions"])
 

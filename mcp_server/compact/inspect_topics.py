@@ -244,9 +244,18 @@ def _t_diplomatic_actions(g, q, tag):
     cat = _cw.diplomatic_actions_catalog()
     return {
         "ok": True, "count": len(cat), "actions": cat,
-        "high_impact_actions": ["call_ally", "join_ally", "guarantee"],
-        "note": "全部 19 项通用多态外交动作；对 call_ally/join_ally/guarantee 等高战略影响动作建议先传 dry_run=true 预检。",
+        "high_impact_actions": [
+            "call_ally", "join_ally", "guarantee", "join_faction",
+            "offer_join_faction", "leave_faction", "kick_from_faction",
+            "assume_faction_leadership", "dismantle_faction", "naval_blockade",
+        ],
+        "note": "全部 %d 项通用多态外交动作；对高战略影响动作建议先传 dry_run=true 预检。" % len(cat),
     }
+
+
+@register_topic("incoming_diplomatic_actions")
+def _t_incoming_diplomatic_actions(g, q, tag):
+    return g.incoming_diplomatic_action(tag=tag)
 
 
 @register_topic("stockpile")
@@ -300,6 +309,15 @@ def _t_navy(g, q, tag):
         if inv is not None:
             out_nav["naval_invasion_targets"] = inv
     return out_nav
+
+
+@register_topic("naval_topology")
+def _t_naval_topology(g, q, tag):
+    import _naval_topology as _nt, front_topology as _ft, navalops_win as _nw
+    regs = q.get("regions") if isinstance(q, dict) else None
+    return _nt.build_naval_topology(
+        g, tag=tag, regions=regs, nw_mod=_nw, strategic_regions=_ft.load_strategic_regions()
+    )
 
 
 @register_topic("paradrop_targets")

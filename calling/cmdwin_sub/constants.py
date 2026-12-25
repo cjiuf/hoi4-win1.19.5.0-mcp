@@ -91,6 +91,13 @@ _DIPLO_ROWS = (
     ("reduce_autonomy", "CReduceAutonomyAction", "DIPLO_ACT_REDUCE_AUTONOMY", "降低傀儡自治度/吞并附庸"),
     ("request_puppet_forces", "CRequestPuppetForcesAction", "DIPLO_ACT_REQUEST_PUPPET_FORCES", "征调傀儡国部队"),
     ("return_expeditionary_forces", "CReturnAllExpeditionaryForcesAction", "DIPLO_ACT_RETURN_EXPEDITIONARY", "归还全部远征军"),
+    ("join_faction", "CJoinFactionAction", "DIPLO_ACT_JOIN_FACTION", "申请加入目标阵营"),
+    ("offer_join_faction", "COfferJoinFactionAction", "DIPLO_ACT_OFFER_JOIN_FACTION", "邀请目标国加入己方阵营"),
+    ("leave_faction", "CLeaveFactionAction", "DIPLO_ACT_LEAVE_FACTION", "离开当前阵营"),
+    ("assume_faction_leadership", "CAssumeFactionLeadershipAction", "DIPLO_ACT_ASSUME_FACTION_LEAD", "接管阵营领导权"),
+    ("kick_from_faction", "CKickFromFactionAction", "DIPLO_ACT_KICK_FACTION", "将目标国踢出阵营"),
+    ("dismantle_faction", "CDismantleFactionAction", "DIPLO_ACT_DISMANTLE_FACTION", "解散当前阵营"),
+    ("naval_blockade", "CNavalBlockadeAction", "DIPLO_ACT_NAVAL_BLOCKADE", "实施海上封锁"),
 )
 
 DIPLO_ACTION_SPECS = {

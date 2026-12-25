@@ -43,6 +43,7 @@
     "mio_queue_trait",
     "mio_remove_trait",
     "mio_set_auto_update",
+    "mio_set_manufacturer",
     "naval_invasion",
     "naval_mission",
     "offensive_line",
@@ -59,11 +60,13 @@
     "remove_construction",
     "rename_equipment_variant",
     "reset_battleplans",
+    "respond_incoming_diplomatic_action",
     "resume",
     "select_decision",
     "select_event",
     "select_prototype_reward",
     "set_army_role",
+    "set_army_training",
     "set_fleet_leader",
     "set_focus",
     "set_game_speed",
@@ -85,12 +88,10 @@
     "train_divisions",
     "unattach_scientist",
     "unlock_doctrine",
+    "unlock_subdoctrine",
     "upgrade_intelligence_agency",
     "upgrade_production",
-    "upgrade_template_preset",
-    "set_army_training",
-    "unlock_subdoctrine",
-    "mio_set_manufacturer"
+    "upgrade_template_preset"
   ],
   "allowed_inspect_topics": [
     "advisors",
@@ -107,8 +108,10 @@
     "garrison",
     "health",
     "idea_catalog",
+    "incoming_diplomatic_actions",
     "intelligence",
     "mio",
+    "naval_topology",
     "navy",
     "paradrop_targets",
     "peace",
@@ -1222,7 +1225,14 @@
           "increase_autonomy",
           "reduce_autonomy",
           "request_puppet_forces",
-          "return_expeditionary_forces"
+          "return_expeditionary_forces",
+          "join_faction",
+          "offer_join_faction",
+          "leave_faction",
+          "assume_faction_leadership",
+          "kick_from_faction",
+          "dismantle_faction",
+          "naval_blockade"
         ]
       }
     },
@@ -1833,6 +1843,30 @@
         "line": "variant_ref",
         "mio": "variant_ref",
         "dry_run": "bool"
+      }
+    },
+    "respond_incoming_diplomatic_action": {
+      "required": [
+        "handle",
+        "decision"
+      ],
+      "optional": [
+        "process_ai_response",
+        "dry_run"
+      ],
+      "types": {
+        "handle": "str",
+        "decision": "str",
+        "process_ai_response": "bool",
+        "dry_run": "bool"
+      },
+      "enums": {
+        "decision": [
+          "accept",
+          "decline",
+          "reject",
+          "refuse"
+        ]
       }
     }
   }

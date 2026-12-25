@@ -539,8 +539,8 @@ class ResolverMixin:
     def queue_unit_action(self, tag=None, **kw):
         return self._sc("CQueueUnitActionCommand", tag, **kw)
 
-    def set_army_leader(self, tag=None, **kw):
-        return self._sc("CSetArmyLeaderCommand", tag, **kw)
+    def set_army_leader(self, tag=None, orders_group=None, leader=None, **kw):
+        import _army_leader, cmdwin; return _army_leader.set_army_leader(self, tag=tag, orders_group=orders_group, leader=leader, cmdwin_mod=cmdwin, **kw)
 
     def learn_trait(self, tag=None, **kw):
         return self._sc("CLearnTraitCommand", tag, **kw)
@@ -579,7 +579,7 @@ class ResolverMixin:
         return self._sc("CArmyGroupCommand", tag, **kw)
 
     def deploy_air_wing(self, tag=None, **kw):
-        return self._sc("CDeployAirWingCommand", tag, **kw)
+        import _air_deploy, cmdwin; return _air_deploy.deploy_air_wing(self, tag=tag, cmdwin_mod=cmdwin, **kw)
 
     def air_set_mission(self, tag=None, **kw):
         return self._sc("CStratAirSetMissionCommand", tag, **kw)
@@ -602,8 +602,8 @@ class ResolverMixin:
     def diplomatic_action(self, tag=None, **kw):
         return self._sc("CDiplomaticActionCommand", tag, **kw)
 
-    def incoming_diplomatic_action(self, tag=None, **kw):
-        return self._sc("CIncomingDiplomaticActionActingCommand", tag, **kw)
+    def incoming_diplomatic_action(self, tag=None, handle=None, decision=None, **kw):
+        import _incoming_diplo, cmdwin; return _incoming_diplo.list_incoming_diplomatic_actions(self, tag=tag) if handle is None else _incoming_diplo.respond_incoming_diplomatic_action(self, handle, decision, tag=tag, cmdwin_mod=cmdwin, **kw)
 
     def create_faction(self, tag=None, **kw):
         return self._sc("CCreateFactionCommand", tag, **kw)

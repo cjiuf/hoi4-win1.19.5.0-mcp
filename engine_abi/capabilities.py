@@ -85,10 +85,10 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         name="military_land",
         tier=0,
-        description="陆军编队、师模板、征兵训练与实时陆战",
+        description="陆军编队、师模板、将领任命、征兵训练与实时陆战",
         required_anchors=("GS_COUNTRIES", "CO_DEPLOYMENT_STATUS"),
         required_rtti=("CArmy", "CUnit"),
-        required_commands=("CUpdateDivisionTemplateCommand",),
+        required_commands=("CUpdateDivisionTemplateCommand", "CSetArmyLeaderCommand"),
     ),
     CapabilitySpec(
         name="battleplan",
@@ -115,9 +115,10 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         name="air_navy",
         tier=1,
-        description="空军联队任务/转场与海军舰队任务",
+        description="空军联队新建/任务/转场与海军舰队任务",
         required_anchors=("VT_AIRWING", "VT_FLEET", "VT_TASKFORCE"),
-        required_commands=("CStratAirSetMissionCommand", "CNavalMissionSetTypeCommand"),
+        required_rtti=("CEquipmentVariantPool",),
+        required_commands=("CStratAirSetMissionCommand", "CDeployAirWingCommand", "CNavalMissionSetTypeCommand"),
     ),
     CapabilitySpec(
         name="assault_amphibious",
@@ -142,9 +143,18 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
     CapabilitySpec(
         name="diplomacy_extended",
         tier=1,
-        description="19 项通用多态外交动作与和会自动化",
+        description="26 项通用多态外交动作、待决来件响应、控州/志愿军与和会自动化",
         required_anchors=("PEACE_DONE_VT", "PEACE_PASS_VT"),
-        required_actions=("CImproveRelationAction", "CNonAggressionPactAction", "CMilitaryAccessAction"),
+        required_commands=("CIncomingDiplomaticActionActingCommand",),
+        required_actions=(
+            "CImproveRelationAction",
+            "CNonAggressionPactAction",
+            "CMilitaryAccessAction",
+            "CJoinFactionAction",
+            "CNavalBlockadeAction",
+            "CAskForStateControlAction",
+            "CSendVolunteerAction",
+        ),
     ),
     # --- 未来预留扩展插槽（按需点亮） ---
     CapabilitySpec(
@@ -195,6 +205,13 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
         description="1.19.5 子学说与轨道精通",
         required_rtti=("CSubDoctrineTemplate",),
         required_commands=("CUnlockSubDoctrineCommand",),
+    ),
+    CapabilitySpec(
+        name="naval_topology",
+        tier=1,
+        description="实时海区制海权（CNavalRegionDominance/CDominanceValues）与轻量海军局势拓扑图",
+        required_anchors=("VT_FLEET", "VT_TASKFORCE"),
+        required_rtti=("CStrategicRegion", "CNavalRegionDominance", "CDominanceValues"),
     ),
 )
 

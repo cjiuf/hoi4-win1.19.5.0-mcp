@@ -62,6 +62,7 @@
   },
   "rtti_bindings": {
     "AIR_STRAT_REGION_VT": "CStrategicRegion",
+    "AIR_VT_DEPLOY_EQ_REQ": "CEquipmentVariantPool",
     "AIR_VT_WING_MAIN": "CAirWing",
     "AIR_VT_WING_SECONDARY": {
       "class": "CAirWing",
@@ -90,6 +91,7 @@
     "INTEL_VT_UPGRADE_DB": "CAgencyUpgradeDatabase",
     "MIO_VT_ORG": "COrganisation",
     "MIO_VT_POLICY": "CPolicy",
+    "NAVAL_DOM_ENTRY_VT": "CDominanceValues",
     "NAVAL_FLEET_VT": "CFleet",
     "NAVAL_TASKFORCE_VT": "CTaskForce",
     "NHQ_VT_ASSIGN": "CAssignAdmiralToNavyHeadquarter",
@@ -1233,6 +1235,54 @@
     "NHQ_EXEC_REMOVE": {
       "class": "CRemoveAdmiralFromNavyHeadquarter",
       "slot": "execute"
+    },
+    "AIR_VT_DEPLOY": {
+      "class": "CDeployAirWingCommand",
+      "slot": "vt"
+    },
+    "AIR_SIZE_DEPLOY": {
+      "class": "CDeployAirWingCommand",
+      "slot": "size"
+    },
+    "AIR_CANEXEC_DEPLOY": {
+      "class": "CDeployAirWingCommand",
+      "slot": "can_execute"
+    },
+    "AIR_EXEC_DEPLOY": {
+      "class": "CDeployAirWingCommand",
+      "slot": "execute"
+    },
+    "DIPLO_VT_INCOMING_ACT": {
+      "class": "CIncomingDiplomaticActionActingCommand",
+      "slot": "vt"
+    },
+    "DIPLO_SIZE_INCOMING_ACT": {
+      "class": "CIncomingDiplomaticActionActingCommand",
+      "slot": "size"
+    },
+    "DIPLO_CANEXEC_INCOMING_ACT": {
+      "class": "CIncomingDiplomaticActionActingCommand",
+      "slot": "can_execute"
+    },
+    "DIPLO_EXEC_INCOMING_ACT": {
+      "class": "CIncomingDiplomaticActionActingCommand",
+      "slot": "execute"
+    },
+    "ARMY_VT_SET_LEADER": {
+      "class": "CSetArmyLeaderCommand",
+      "slot": "vt"
+    },
+    "ARMY_SIZE_SET_LEADER": {
+      "class": "CSetArmyLeaderCommand",
+      "slot": "size"
+    },
+    "ARMY_CANEXEC_SET_LEADER": {
+      "class": "CSetArmyLeaderCommand",
+      "slot": "can_execute"
+    },
+    "ARMY_EXEC_SET_LEADER": {
+      "class": "CSetArmyLeaderCommand",
+      "slot": "execute"
     }
   },
   "action_bindings": {
@@ -1463,6 +1513,146 @@
     "DIPLO_ACT_SEND_ATTACHE_VT": {
       "class": "CSendAttacheAction",
       "slot": "vt"
+    },
+    "DIPLO_INCOMING_VT_MIL_ACCESS": {
+      "class": "CMilitaryAccessAction",
+      "slot": "vt"
+    },
+    "DIPLO_INCOMING_VT_NON_AGGRESSION": {
+      "class": "CNonAggressionPactAction",
+      "slot": "vt"
+    },
+    "DIPLO_INCOMING_VT_LEND_LEASE": {
+      "class": "CLendLeaseAction",
+      "slot": "vt"
+    },
+    "DIPLO_INCOMING_VT_OFFER_JOIN_FACTION": {
+      "class": "COfferJoinFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_INCOMING_VT_DOCKING_RIGHTS": {
+      "class": "CDockingRightsAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_JOIN_FACTION_VT": {
+      "class": "CJoinFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_JOIN_FACTION_CTOR": {
+      "class": "CJoinFactionAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_JOIN_FACTION_SIZE": {
+      "class": "CJoinFactionAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_OFFER_JOIN_FACTION_VT": {
+      "class": "COfferJoinFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_OFFER_JOIN_FACTION_CTOR": {
+      "class": "COfferJoinFactionAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_OFFER_JOIN_FACTION_SIZE": {
+      "class": "COfferJoinFactionAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_LEAVE_FACTION_VT": {
+      "class": "CLeaveFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_LEAVE_FACTION_CTOR": {
+      "class": "CLeaveFactionAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_LEAVE_FACTION_SIZE": {
+      "class": "CLeaveFactionAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_ASSUME_FACTION_LEAD_VT": {
+      "class": "CAssumeFactionLeadershipAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_ASSUME_FACTION_LEAD_CTOR": {
+      "class": "CAssumeFactionLeadershipAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_ASSUME_FACTION_LEAD_SIZE": {
+      "class": "CAssumeFactionLeadershipAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_KICK_FACTION_VT": {
+      "class": "CKickFromFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_KICK_FACTION_CTOR": {
+      "class": "CKickFromFactionAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_KICK_FACTION_SIZE": {
+      "class": "CKickFromFactionAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_DISMANTLE_FACTION_VT": {
+      "class": "CDismantleFactionAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_DISMANTLE_FACTION_CTOR": {
+      "class": "CDismantleFactionAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_DISMANTLE_FACTION_SIZE": {
+      "class": "CDismantleFactionAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_NAVAL_BLOCKADE_VT": {
+      "class": "CNavalBlockadeAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_NAVAL_BLOCKADE_CTOR": {
+      "class": "CNavalBlockadeAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_NAVAL_BLOCKADE_SIZE": {
+      "class": "CNavalBlockadeAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_ASK_STATE_CONTROL_VT": {
+      "class": "CAskForStateControlAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_ASK_STATE_CONTROL_CTOR": {
+      "class": "CAskForStateControlAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_ASK_STATE_CONTROL_SIZE": {
+      "class": "CAskForStateControlAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_GIVE_STATE_CONTROL_VT": {
+      "class": "CGiveStateControlAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_GIVE_STATE_CONTROL_CTOR": {
+      "class": "CGiveStateControlAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_GIVE_STATE_CONTROL_SIZE": {
+      "class": "CGiveStateControlAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_SEND_VOLUNTEER_VT": {
+      "class": "CSendVolunteerAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_SEND_VOLUNTEER_CTOR": {
+      "class": "CSendVolunteerAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_SEND_VOLUNTEER_SIZE": {
+      "class": "CSendVolunteerAction",
+      "slot": "size"
     }
   },
   "fieldmap_bindings": {
@@ -1780,6 +1970,13 @@
       "target_class": "CCountryOccupationStatus",
       "kind": "ptr",
       "scan_end": 5888
+    },
+    {
+      "name": "NAVAL_SR_DOMINANCE_OFF",
+      "owner_class": "CStrategicRegion",
+      "target_class": "CNavalRegionDominance",
+      "kind": "ptr",
+      "scan_end": 512
     }
   ]
 }

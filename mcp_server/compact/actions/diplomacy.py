@@ -62,6 +62,15 @@ def _act_diplomatic_action(g, args, t):
     )
 
 
+@register_action("respond_incoming_diplomatic_action")
+def _act_respond_incoming_diplo(g, args, t):
+    return g.incoming_diplomatic_action(
+        tag=t, handle=args["handle"], decision=args["decision"],
+        process_ai_response=bool(args.get("process_ai_response", False)),
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
 @register_action("justify_wargoal")
 def _act_justify_wargoal(g, args, t):
     return g.justify_wargoal(
