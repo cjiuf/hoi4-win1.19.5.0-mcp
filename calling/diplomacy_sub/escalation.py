@@ -16,7 +16,7 @@ def _quick_division_count(g, tag):
     if isinstance(custom, dict) and tag in custom:
         return int(custom[tag])
     try:
-        from game import _count, CO_ARMIES
+        from domains._shared import _count, CO_ARMIES
         return max(0, int(_count(g.p, g.country(tag).ptr, CO_ARMIES)))
     except Exception:
         try:
@@ -32,7 +32,7 @@ def _quick_majors(g):
         return {str(x).upper() for x in custom}
     out = set()
     try:
-        from game import _arr
+        from domains._shared import _arr
         for ptr in _arr(g.p, g.gamestate, O.GS_MAJORS):
             cc = g.country_by_ptr(ptr)
             if cc and getattr(cc, "tag", None):

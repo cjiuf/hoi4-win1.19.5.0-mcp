@@ -148,7 +148,7 @@ class TestStage2_1938Fixes20261207(unittest.TestCase):
 
     # ================================================================= #4/#5 inspect(templates) 与 design_equipment 默认 dry_run
     def test_2_templates_battalions_alias_and_run_plan_design_dry_run_semantics(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         class _TplG:
             p = None
@@ -343,8 +343,8 @@ class TestStage2_1938Fixes20261207(unittest.TestCase):
         import advisors as ADV
         import events_win as EW
         import offsets as O
-        import reddots as RD
-        import turnengine as TE
+        from autopilot.reddots import engine as RD
+        from mcp_server.compact import runner as TE
         from domains.politics import PoliticsMixin
 
         # #8: ARMY_XP_CAP 在 278 (距下一档 280 仅 2 点) 签收后，涨到 281 不再立刻复燃

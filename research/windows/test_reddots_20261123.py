@@ -33,11 +33,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
-for p in (CALLING, MCP_DIR):
+for p in (ROOT, CALLING, MCP_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import reddots as RD
+from autopilot.reddots import engine as RD
 
 PASS = 0
 FAIL = 0
@@ -447,7 +447,7 @@ def run_tests():
         check("一步 ack_red_dots 签收后顺利放行开表", gate2 is None)
 
         # 闸门 A：TurnLoop.wait() 遇到未处理红点直接拦停返回
-        import turnloop
+        from autopilot.turnloop import loop as turnloop
         g4 = FakeGame(pid=99996, paused=False, focus=None)
         tl = turnloop.TurnLoop(g4, poll=0.05)
         wres = tl.wait(max_days=5, timeout_seconds=5)
@@ -457,7 +457,7 @@ def run_tests():
               str(wres))
 
         # Compact turnengine 集成：ack_red_dot 合法动作 + briefing 置顶 MUST_RESOLVE + resume 被红点拦截
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
         ok_p, errs_p = TE.validate_plan({"actions": [{"op": "ack_red_dot", "args": {"code": "PP_CAP", "reason": "攒钱"}}]})
         check("turnengine Plan DSL 合法支持 ack_red_dot 且不需前台窗口",
               ok_p and "ack_red_dot" in TE._NO_FOREGROUND_NEEDED, str(errs_p))

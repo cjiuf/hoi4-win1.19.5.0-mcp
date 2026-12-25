@@ -54,8 +54,8 @@ class TestRetestFixes20261206(unittest.TestCase):
     # ================================================================= #1 CB_AVAILABLE 过滤傀儡国与同阵营
     def test_1_cb_available_and_turnloop_filter_subjects_and_allies(self):
         import diplomacy as DIP
-        import reddots as RD
-        import turnloop as TL
+        from autopilot.reddots import engine as RD
+        from autopilot.turnloop import loop as TL
 
         class _FakeG:
             def __init__(self):
@@ -345,8 +345,8 @@ class TestRetestFixes20261206(unittest.TestCase):
 
     # ================================================================= #2b advisors limit & PP_CAP 无死锁
     def test_2b_advisors_limit_and_pp_cap_no_clear_spend_exemption(self):
-        import reddots as RD
-        import turnengine as TE
+        from autopilot.reddots import engine as RD
+        from mcp_server.compact import runner as TE
 
         class _CatG:
             def __init__(self, has_actionable=False):
@@ -438,8 +438,8 @@ class TestRetestFixes20261206(unittest.TestCase):
 
     # ================================================================= #3 简报总师/未编师快照原子同步
     def test_3_turn_brief_reconciles_late_deployed_divisions_inside_read_scope(self):
-        import reddots as RD
-        import turnengine as TE
+        from autopilot.reddots import engine as RD
+        from mcp_server.compact import runner as TE
 
         # 模拟停表瞬间：overview 初次读到 207 师 / 0 未编师；随后在 reddots 阶段 CO_ARMIES 变为 220 师 / 13 未编师
         class _FakeProc:
@@ -783,7 +783,7 @@ class TestRetestFixes20261206(unittest.TestCase):
     def test_8_session_rejection_slot_full_and_pp_cap_heavy_conscription(self):
         import advisors as ADV
         import legality as LEG
-        import reddots as RD
+        from autopilot.reddots import engine as RD
         from domains.politics import PoliticsMixin
 
         class _SessPolG(PoliticsMixin):
@@ -925,7 +925,7 @@ class TestRetestFixes20261206(unittest.TestCase):
     def test_9_turnloop_wargoal_snapshot_filters_active_war_enemies(self):
         import combat as CB
         import diplomacy as DIP
-        import turnloop as TL
+        from autopilot.turnloop import loop as TL
 
         g = types.SimpleNamespace(
             date=lambda: {"text": "1941.11.19.01", "raw": 1941 * 365 * 24 + 322 * 24 + 1},
@@ -950,7 +950,7 @@ class TestRetestFixes20261206(unittest.TestCase):
     # ================================================================= #10 P2 战区简报溢出汇总不丢失大正面战线
     def test_10_front_brief_shows_overflow_theatres_within_token_budget(self):
         import front_topology as FT
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         theatres = []
         for idx, (tid, provs, ours, theirs) in enumerate([

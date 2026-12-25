@@ -174,7 +174,7 @@ def test_movemicro_halt_tuple_unpack():
 
 
 def test_turnloop_pp_none_and_until_date():
-    import turnloop
+    from autopilot.turnloop import loop as turnloop
     prev = {"political_power": None}
     cur = {"political_power": 150}
     res = turnloop.wake_reasons(prev, cur, pp_threshold=100)

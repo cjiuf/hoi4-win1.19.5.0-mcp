@@ -186,7 +186,7 @@ def _sync_ack_state_locked(g, st, d, my_tag, cur_base, reason, extend_max_days):
         st["weak_template_warned"] = True
     if any("FRONT_COLLAPSE" in str(x) for x in last_trig):
         try:
-            import reddots as _rd_ack
+            from autopilot.reddots import engine as _rd_ack
             cur_land = _rd_ack._read_controlled_land_count(g, my_tag)
             if cur_land is not None and d.get("raw") is not None:
                 st["territory_ring"] = [[int(d["raw"]) // 24, int(d["raw"]), int(cur_land)]]

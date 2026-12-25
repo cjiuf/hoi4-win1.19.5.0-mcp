@@ -12,9 +12,9 @@ for _p in (CALLING, MCP_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import reddots as RD
-import turnengine as TE
-import turnloop as TL
+from autopilot.reddots import engine as RD
+from mcp_server.compact import runner as TE
+from autopilot.turnloop import loop as TL
 from process import winject as WJ
 import server as MCP
 from tools import core as CORE_TOOLS

@@ -7,7 +7,7 @@ from typing import Any
 
 import session_state as _SS
 
-from .pathing import (
+from ._path_graph import (
     _alloc_errbuf as _orig_alloc_errbuf,
     _reset_errbuf as _orig_reset_errbuf,
 )

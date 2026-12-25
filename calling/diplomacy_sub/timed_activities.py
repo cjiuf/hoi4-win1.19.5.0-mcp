@@ -60,7 +60,7 @@ def track_activity_ptr(g, ptr):
 def _add_game_days(g, days):
     """当前游戏日期 + days 天 -> 'YYYY.MM.DD'。"""
     try:
-        from api import date_to_parts
+        from api_clock_scan import date_to_parts
         y, m, d, _h = date_to_parts(int(g.date_raw() + float(days) * 24))
         return "%04d.%02d.%02d" % (y, m, d)
     except Exception:

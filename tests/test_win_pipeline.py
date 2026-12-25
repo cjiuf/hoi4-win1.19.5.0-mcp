@@ -230,7 +230,7 @@ class TestWinPipelineAndVersionGate(unittest.TestCase):
     def test_turnengine_version_guard_blocks_pe_mismatch_before_actions(self):
         """turnengine.execute_plan 应在首个动作前由精确 PE 版本门禁结构化拦截 version_mismatch。"""
         import profile as _prof
-        import turnengine as _te
+        from mcp_server.compact import runner as _te
 
         class _LiveProc:
             pid = 42429

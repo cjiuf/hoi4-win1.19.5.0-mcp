@@ -93,7 +93,7 @@ def info(g):
     """The session summary to read when connecting."""
     p = g.p
     gs = p.u64(p.base + G_GAMESTATE)
-    from game import _arr
+    from domains._shared import _arr
     tagof = {}
     for t in g.tags():
         try:
@@ -203,8 +203,8 @@ def pause(g, paused=True, who=None):
     import time as _t
 
     if _sys.platform == "win32":
-        import win_pipeline as _wp
-        _wp.ensure_live_version(g, only_if_live=True)
+        from engine_abi.version_gate import ensure_live_version as _ensure_live_version
+        _ensure_live_version(g, only_if_live=True)
         p = g.p
         idler = p.u64(p.base + G_IDLER)
         if not idler:

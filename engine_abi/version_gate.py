@@ -9,7 +9,14 @@ from typing import Any, Dict, Optional
 
 _ALLOW_OVERRIDE_ENV = "HOI4_ALLOW_UNVERIFIED_VERSION"
 _OVERRIDE_WARNED = set()
+_LIVE_PROC_TYPES: list[type] = []
 _CALLING_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "calling")
+
+
+def register_live_proc_type(cls: type) -> None:
+    """由上层平台内存实现（如 `calling.mem.Proc`）注册活体进程类型，保持 L0 零反向依赖。"""
+    if isinstance(cls, type) and cls not in _LIVE_PROC_TYPES:
+        _LIVE_PROC_TYPES.append(cls)
 
 
 def _wp_attr(name: str, default: Any) -> Any:
@@ -65,12 +72,10 @@ def is_live_proc(proc: Any) -> bool:
         return True
     if getattr(proc, "be", None) is not None:
         return True
-    try:
-        import mem as _mem
-        if isinstance(proc, _mem.Proc):
-            return True
-    except Exception:
-        pass
+    if getattr(proc, "_is_live_proc_type", False):
+        return True
+    if _LIVE_PROC_TYPES and isinstance(proc, tuple(_LIVE_PROC_TYPES)):
+        return True
     return False
 
 

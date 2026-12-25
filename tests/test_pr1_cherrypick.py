@@ -34,14 +34,14 @@ class TestA11PeaceBlocking(unittest.TestCase):
     """A11: 和平会议严控红点与推钟前置拦阻。"""
 
     def test_peace_conference_in_strict_and_non_ignorable(self):
-        import reddots as RD
+        from autopilot.reddots import engine as RD
 
         self.assertIn("PEACE_CONFERENCE", RD.STRICT_CODES)
         self.assertIn("PEACE_CONFERENCE", RD.NON_IGNORABLE_CODES)
 
     def test_scan_raw_emits_peace_conference_strict_item(self):
         import peacewin as PW
-        import reddots as RD
+        from autopilot.reddots import engine as RD
 
         class _FakeCountry:
             tag = "GER"
@@ -102,7 +102,7 @@ class TestA11PeaceBlocking(unittest.TestCase):
         self.assertEqual(pc["detail"]["conference_ptr"], "0x12345678")
 
     def test_turnloop_pre_wait_blocks_when_peace_already_open(self):
-        import turnloop as TL
+        from autopilot.turnloop import loop as TL
 
         g = types.SimpleNamespace(
             p=types.SimpleNamespace(pid=1111),
@@ -123,8 +123,8 @@ class TestA11PeaceBlocking(unittest.TestCase):
         self.assertEqual(res["waited_game_days"], 0.0)
 
     def test_wait_and_brief_forwards_peace_and_stall_fields(self):
-        import turnengine as TE
-        import turnloop as TL
+        from mcp_server.compact import runner as TE
+        from autopilot.turnloop import loop as TL
 
         fake_wait = {
             "woke_because": ["peace conference already open"],
@@ -251,7 +251,7 @@ class TestA1StatsAirSnapAndTimings(unittest.TestCase):
             OV._AIR_SNAP.update(old_snap)
 
     def test_build_turn_brief_and_war_readiness_emit_timings_ms(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
         from domains.battleplan_orders import BattleplanOrdersMixin
 
         class _FakeG(BattleplanOrdersMixin):
@@ -338,7 +338,7 @@ class TestA10ClockReceiptAndUnpausedForDrain(unittest.TestCase):
 
     def test_execute_plan_unpaused_for_drain_not_false_positive_when_already_running(self):
         import session as SESS
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         dates = iter([
             {"text": "1936.01.01", "raw": 16970000},

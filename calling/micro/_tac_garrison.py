@@ -14,11 +14,11 @@ from .front_state import (
     _own_or_held as _orig_own_or_held,
     _required_garrison as _orig_required_garrison,
 )
-from .pathing import (
+from ._path_graph import (
     FLAG_SETS as _orig_FLAG_SETS,
     _land_path as _orig_land_path,
-    _run_move as _orig_run_move,
 )
+from ._path_move import _run_move as _orig_run_move
 from .state_io import _date_raw as _orig_date_raw
 
 

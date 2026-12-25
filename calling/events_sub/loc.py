@@ -6,6 +6,7 @@ import glob
 import os
 import re
 
+import full_loc as _full_loc
 import offsets_win as _OW
 
 from . import constants as C
@@ -31,7 +32,7 @@ _LOC_REEXPORTS = (
     _top_level_blocks,
 )
 
-_LOC_LINE_RE = re.compile(r'^\s*([A-Za-z0-9_.\-]+):\d*\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
+_LOC_LINE_RE = _full_loc._LOC_LINE_RE
 _DOLLAR_REF_RE = re.compile(r"\$([A-Za-z0-9_.\-]+)\$")
 
 
@@ -51,40 +52,8 @@ def _extract_event_text_key(raw):
     return ""
 
 
-def _scan_loc_dir(sub, idx):
-    """扫描单个 localisation 目录中的 `.yml` 文件并写入键值表。"""
-    if not os.path.isdir(sub):
-        return
-    for fn in sorted(os.listdir(sub)):
-        if not fn.lower().endswith(".yml"):
-            continue
-        try:
-            with open(os.path.join(sub, fn), encoding="utf-8-sig", errors="replace") as fh:
-                for ln in fh:
-                    m = _LOC_LINE_RE.match(ln)
-                    if m:
-                        idx[m.group(1)] = m.group(2).replace('\\"', '"')
-        except OSError:
-            continue
-
-
-def _load_full_loc(lg):
-    """懒加载游戏目录 localisation/<lang>/*.yml 全量本地化键表（首次约 0.25s，内存常驻）。"""
-    if lg in C._FULL_LOC_CACHE:
-        return C._FULL_LOC_CACHE[lg]
-    idx = {}
-    try:
-        import config as _cfg
-        gd = _cfg.game_dir(required=False)
-        if gd:
-            lsub = "simp_chinese" if lg == "zh" else "english"
-            ldir = os.path.join(gd, "localisation", lsub)
-            for sub in (ldir, os.path.join(ldir, "replace")):
-                _scan_loc_dir(sub, idx)
-    except Exception:
-        idx = {}
-    C._FULL_LOC_CACHE[lg] = idx
-    return idx
+_scan_loc_dir = _full_loc.scan_loc_dir
+_load_full_loc = _full_loc.load_full_loc
 
 
 def _lookup_event_loc_fallback(key, lg):

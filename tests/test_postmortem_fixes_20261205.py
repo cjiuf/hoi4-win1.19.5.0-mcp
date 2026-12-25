@@ -341,7 +341,7 @@ class TestPostmortemFixes20261205(unittest.TestCase):
 
     # ------------------------------------------------------------------ T7 + T10
     def test_t7_ack_budget_force_override_and_t10_front_collapse(self):
-        import reddots as RD
+        from autopilot.reddots import engine as RD
         import autopilot as AP
 
         class _FakeG:

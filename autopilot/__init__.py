@@ -49,3 +49,7 @@ class _AutopilotPackage(types.ModuleType):
 _self = sys.modules[__name__]
 _self.standing_orders = _so  # type: ignore[attr-defined]
 _self.__class__ = _AutopilotPackage
+
+# 主动向 L1 注册槽登记本包，保证 L1 -> L2 零逆向导入
+import autopilot_hooks as _ap_hooks  # noqa: E402
+_ap_hooks.register_autopilot_provider(_self)

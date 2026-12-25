@@ -226,14 +226,14 @@ def state_meta(state_id, buildings=None, slots_bonus=None):
         if resolved_nm == nk:
             # 兜底：若 loc.pkl 缺失（如旧缓存未覆盖带行尾注释的 STATE_152），从全量本地化表即时补查
             try:
-                import events_win as _ew_sm
+                import full_loc as _fl_sm
                 for _lg in ("zh", "en"):
-                    v2 = (_ew_sm._load_full_loc(_lg) or {}).get(nk)
+                    v2 = (_fl_sm.load_full_loc(_lg) or {}).get(nk)
                     if v2:
                         resolved_nm = v2
                         break
             except Exception:
-                pass
+                resolved_nm = resolved_nm
     out["name"] = resolved_nm
     base = _load_categories().get(row["category"])
     if base is None:

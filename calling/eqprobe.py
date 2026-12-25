@@ -49,7 +49,7 @@ def division_equipment(p, div_ptr, off=ARM_EQUIP_OFF):
 
 def army_equipment(g, tag=None):
     """{archetype: count} of equipment held by the country's divisions."""
-    from game import CO_ARMIES, _arr
+    from domains._shared import CO_ARMIES, _arr
     p = g.p
     # The equipment id -> name map is lazy; on a COLD process it is still None,
     # which made total_by_arch silently return {} and the whole answer 0.0.
@@ -145,7 +145,7 @@ def resolve(g, totals, arg):
 
 def total_by_arch(g, pairs):
     """{archetype name: total count} using the game's equipment table."""
-    from game import EV_TYPE_ID
+    from domains._shared import EV_TYPE_ID
     p = g.p
     tot = {}
     for vp, cnt in pairs:

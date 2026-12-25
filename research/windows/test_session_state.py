@@ -9,6 +9,7 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "calling"))
 
 import airops_win as AW  # noqa: E402
@@ -18,7 +19,7 @@ import game as game_mod  # noqa: E402
 import housekeep  # noqa: E402
 import movemicro  # noqa: E402
 import peacewin  # noqa: E402
-import reddots  # noqa: E402
+from autopilot.reddots import engine as reddots  # noqa: E402
 import session_state as SS  # noqa: E402
 import templedit  # noqa: E402
 import trade_win  # noqa: E402
@@ -180,7 +181,7 @@ import consolecmd  # noqa: E402
 import frontd  # noqa: E402
 import mapdata  # noqa: E402
 import staff_supply  # noqa: E402
-import turnengine  # noqa: E402
+from mcp_server.compact import runner as turnengine  # noqa: E402
 from process import winject as WJ  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "mcp"))
 import server as mcp_srv  # noqa: E402

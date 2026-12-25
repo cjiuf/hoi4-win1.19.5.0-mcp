@@ -59,7 +59,7 @@ def _live_army_wing_map(g, armies):
     """2026-11-22 (P3-4): 纯只读遍历每个陆军 COrdersGroup+0x70 (CPdxArray<CAirWing*>)，
     直接从游戏内存建立 {wing_ptr -> army_info} 权威映射，不再依赖易过期的本地缓存。
     """
-    from game import _arr
+    from domains._shared import _arr
     out = {}
     for og in armies:
         try:

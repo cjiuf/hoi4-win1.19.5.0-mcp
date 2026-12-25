@@ -453,8 +453,8 @@ class TestStage2And3Fixes20261206(unittest.TestCase):
     # ------------------------------------------------------------------ #7
     def test_07_reddots_presets_verbs_xp_grace_and_plan_refresh(self):
         import designmeta
-        import reddots
-        import turnengine
+        from autopilot.reddots import engine as reddots
+        from mcp_server.compact import runner as turnengine
 
         reddots.reset_state()
         presets = set(designmeta.PRESETS.keys())
@@ -499,7 +499,7 @@ class TestStage2And3Fixes20261206(unittest.TestCase):
              mock.patch("events_win.pending", return_value=[]), \
              mock.patch("macros._pick_template_for_role", return_value=("Inf", None)), \
              mock.patch("macros._read_template_comp", return_value={"line": {"infantry": 9, "artillery_brigade": 3}}), \
-             mock.patch("reddots._is_at_war", return_value=False):
+             mock.patch("autopilot.reddots.engine._is_at_war", return_value=False):
             ev1 = reddots.evaluate(g, fast=True)
             by_code = {x["code"]: x for x in ev1["blocking"]}
             self.assertIn("set_production(", by_code["IDLE_MIL"]["suggested_actions"][0])
@@ -517,14 +517,14 @@ class TestStage2And3Fixes20261206(unittest.TestCase):
             self.assertNotIn("AIR_XP_CAP", {x["code"] for x in ev2["blocking"]})
 
         # execute_plan 末尾实时刷新 remaining_blocking
-        with mock.patch("turnengine._version_guard", return_value=(True, None)), \
-             mock.patch("turnengine._process_alive", return_value=True), \
-             mock.patch("turnengine._window_guard", return_value=(True, None, {})), \
-             mock.patch("turnengine._dispatch_action", side_effect=[
+        with mock.patch("mcp_server.compact.runner._version_guard", return_value=(True, None)), \
+             mock.patch("mcp_server.compact.runner._process_alive", return_value=True), \
+             mock.patch("mcp_server.compact.runner._window_guard", return_value=(True, None, {})), \
+             mock.patch("mcp_server.compact.runner._dispatch_action", side_effect=[
                  {"ok": True, "remaining_blocking": ["AIR_XP_CAP"]},
                  {"ok": True, "spent": 100},
              ]), \
-             mock.patch("reddots.evaluate", return_value={"ok": True, "blocking": []}):
+             mock.patch("autopilot.reddots.engine.evaluate", return_value={"ok": True, "blocking": []}):
             out_p = turnengine.execute_plan(
                 g,
                 {"actions": [

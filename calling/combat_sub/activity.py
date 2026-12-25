@@ -45,7 +45,7 @@ def _scan(g, tags=None):
 
     返回 `(cur, info, maxorg, resolved_tags)`，其中 `cur[division_ptr] = (killed, str, org)`。
     """
-    from game import CO_ARMIES, _arr, item_name
+    from domains._shared import CO_ARMIES, _arr, item_name
 
     p = g.p
     if tags is None:

@@ -4,9 +4,9 @@ from __future__ import annotations
 import os
 import struct
 
-from api import enter_read_scope, read_scoped
 from explore import cstring
 import offsets as O
+from read_scope import enter_read_scope, read_scoped
 import session_state as _SS
 
 _SHARED_REEXPORTS = (enter_read_scope, read_scoped)
@@ -292,14 +292,6 @@ CH_KEY              = O.LEADER_CH_KEY      # 1.19.5 (was 0x40)
 REL_INDEX           = O.REL_INDEX
 
 FN_DYNAMIC_VAR      = None        # Windows PE 改由 _native_var / _pe_var_names 解析
-
-
-_VERIFIED_NAMES = set()
-try:
-    from commands import COMMANDS as _CMDS
-    _VERIFIED_NAMES = {"C" + k + "Command" for k in _CMDS}
-except Exception:
-    pass
 
 
 ST_PROVINCES        = O.ST_PROVINCES           # CPdxArray<CProvince*>

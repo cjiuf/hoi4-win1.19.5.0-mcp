@@ -134,7 +134,7 @@ def _target_country_exists(g, target_tag, owner_tag=None):
     if p is None or not hasattr(g, "country"):
         return True
     try:
-        from game import _count, CO_STATES
+        from domains._shared import _count, CO_STATES
         if not _ref_country_states_readable(g, p, _count, CO_STATES, owner_tag):
             return True
         c = g.country(target_tag)

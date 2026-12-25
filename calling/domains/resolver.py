@@ -33,10 +33,13 @@ from ._shared import (
     IDEA_NAME,
     NF_KEY,
     TT_NAME,
-    _VERIFIED_NAMES,
     _arr,
     item_name,
 )
+
+from commands import COMMANDS as _CMDS
+
+_VERIFIED_NAMES = {"C" + k + "Command" for k in _CMDS}
 
 class ResolverMixin:
     """名称与句柄解析（含 charhandle/divhandle）、通用命令下发、数据库浏览与底层命令封装 Mixin。"""

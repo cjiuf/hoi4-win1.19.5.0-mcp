@@ -106,8 +106,8 @@ class TestStage1Fixes20261207(unittest.TestCase):
 
     # ================================================================= #2 P1 红点门禁与 Standing Orders 抢跑竞态
     def test_2_turnloop_runs_autopilot_before_blocking_on_solvable_red_dot(self):
-        import reddots as RD
-        import turnloop as TL
+        from autopilot.reddots import engine as RD
+        from autopilot.turnloop import loop as TL
 
         # 模拟 1936.08.08 同日刚跑完 1 次 tick，3 小时后新建船坞完工触发 IDLE_DOCK：
         # 闸门 A 必须先当帧补跑一次 autopilot.run_tick() 消解 IDLE_DOCK，绝不抢跑停表！
@@ -397,7 +397,7 @@ class TestStage1Fixes20261207(unittest.TestCase):
         import autopilot as AP
         import events_win as EW
         import legality as LEG
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         # 1) 6 项动态本地化展开无方括号残留
         class _LocG:

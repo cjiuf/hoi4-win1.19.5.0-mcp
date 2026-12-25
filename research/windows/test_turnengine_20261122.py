@@ -8,11 +8,12 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "calling"))
 sys.path.insert(0, os.path.join(ROOT, "mcp"))
 
-import turnengine as TE
-import orchestrator as ORCH
+from mcp_server.compact import runner as TE
+from mcp_server.compact import orchestrator as ORCH
 
 
 class _DummyProc:
@@ -239,7 +240,7 @@ def test_brief_truncation_counts_and_wait_fields():
     assert res["brief"]["production_total"] == 21
 
     # P3-1: wait_and_brief 必须透传 waited_game_days / waited_real_seconds
-    import turnloop
+    from autopilot.turnloop import loop as turnloop
     orig_wait = turnloop.TurnLoop.wait
     try:
         turnloop.TurnLoop.wait = lambda self, **kw: {

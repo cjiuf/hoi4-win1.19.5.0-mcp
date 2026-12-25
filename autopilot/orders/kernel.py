@@ -143,7 +143,7 @@ def _check_war_cb_floors(g, st, ctx, prev_snap, cur_snap, triggers):
 
     if ctx.get("at_war") and ctx.get("date_raw") is not None:
         try:
-            import reddots as _rd_fc
+            from autopilot.reddots import engine as _rd_fc
             fc = _rd_fc._check_territory_loss(g, tag=ctx["tag"], date_raw=ctx.get("date_raw"), ring=st.setdefault("territory_ring", []))
             if fc and fc.get("triggered"):
                 triggers.append({

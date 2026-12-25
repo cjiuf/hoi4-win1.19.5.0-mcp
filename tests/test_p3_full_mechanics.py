@@ -31,7 +31,7 @@ import intel_win
 import offsets_win as OW
 import paradrop_sm
 import projects_win
-import turnengine
+from mcp_server.compact import runner as turnengine
 from domains.diplomacy_war import DiplomacyWarMixin
 
 
@@ -345,7 +345,7 @@ class TestP3CoastalAssaultSM(unittest.TestCase):
         self.assertFalse(p3["active"])
 
     def test_turnloop_coastal_assault_forces_pause_and_wake_kind(self):
-        import turnloop
+        from autopilot.turnloop import loop as turnloop
 
         paused_calls = []
 

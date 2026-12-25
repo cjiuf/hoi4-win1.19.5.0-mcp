@@ -54,11 +54,12 @@ except Exception as _e:
     _diag.warn("events_win.apply_profile", _e)
 
 # ------------------------------------------------------------- 本地化缓存容器
+from full_loc import _FULL_LOC_CACHE
+
 _EXTRA_LOC_CACHE = {}
-_FULL_LOC_CACHE = {}
 _SCRIPTED_LOC_CACHE = {}
+_LOC_CACHE_REEXPORTS = (_FULL_LOC_CACHE,)
 _SS.register_cache("events_win._EXTRA_LOC_CACHE", container=_EXTRA_LOC_CACHE)
-_SS.register_cache("events_win._FULL_LOC_CACHE", container=_FULL_LOC_CACHE)
 _SS.register_cache("events_win._SCRIPTED_LOC_CACHE", container=_SCRIPTED_LOC_CACHE)
 
 # ------------------------------------------------------------- 本地化与触发器静态表

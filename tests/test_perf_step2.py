@@ -249,8 +249,8 @@ class TestLazyNumpyImport(unittest.TestCase):
     def test_import_game_and_server_does_not_load_numpy(self):
         code = (
             "import sys; "
-            f"sys.path.insert(0, {CALLING!r}); sys.path.insert(0, {MCP_DIR!r}); "
-            "import game, turnengine, server; "
+            f"sys.path.insert(0, {ROOT!r}); sys.path.insert(0, {CALLING!r}); sys.path.insert(0, {MCP_DIR!r}); "
+            "import game, mcp_server.compact.runner, server; "
             "print('HAS_NUMPY=' + str('numpy' in sys.modules))"
         )
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)

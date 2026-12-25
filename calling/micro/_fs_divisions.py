@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 from ._fs_meta import _PEAK_ORG, _PEAK_STR
-from .pathing import A_OOS, A_ORG, A_STR, A_TMPL, _fx
+from ._path_graph import A_OOS, A_ORG, A_STR, A_TMPL, _fx
 
 # CArmy 伤害字段偏移（相对师对象基址，非 PE RVA）
 _OFF_STR_DMG = 0x448
@@ -195,7 +195,7 @@ def _scan_country_locked(g, tag):
     """扫描单个国家的全部陆军师；调用方必须已持有 attach 会话。"""
     import divreserve as _dr
     import unitorders
-    from game import CO_ARMIES, _arr
+    from domains._shared import CO_ARMIES, _arr
 
     p = g.p
     c = g._c(tag)

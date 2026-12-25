@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from predicates import eval_predicate as _eval_predicate
 import session_state as _SS
 
 MAX_ADVISORIES = 3
@@ -220,8 +221,6 @@ def evaluate_milestones(
     imports_override=None,
 ):
     """纯只读评估当前战前/备战窗口提醒，返回最多 3 条去重 `advisories[]`。"""
-    import autopilot as _ap
-
     me = str(tag or (brief_ctx or {}).get("tag") or (g.player_tag() if hasattr(g, "player_tag") else "GER")).upper()
     ctx = _build_eval_ctx(g, me, brief_ctx=brief_ctx)
     advisories = []
@@ -282,7 +281,7 @@ def evaluate_milestones(
 
     # 窗口 2：橡胶/石油高度依赖海运进口，且已进入备战期（1938+ / 有 CB / 造宣称）或已开战
     in_prep_or_war = bool(
-        _ap.eval_predicate(_PRED_WAR_OR_PREP, ctx) or soon_just or wgs
+        _eval_predicate(_PRED_WAR_OR_PREP, ctx) or soon_just or wgs
     )
     if in_prep_or_war:
         d_raw = (brief_ctx or {}).get("date_raw")
@@ -308,7 +307,7 @@ def evaluate_milestones(
             )
 
     # 窗口 3：临近在野人力门槛国策（缺口 <= 30%，和平备战期提示）
-    if _ap.eval_predicate(_PRED_NOT_AT_WAR, ctx):
+    if _eval_predicate(_PRED_NOT_AT_WAR, ctx):
         gate = _find_near_manpower_gate(me, ctx)
         if gate is not None:
             _add(

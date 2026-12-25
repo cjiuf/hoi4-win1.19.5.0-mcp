@@ -63,7 +63,7 @@ def _fast_our_supply_load(g, tag, my_div_ptrs=None):
     try:
         import doctrine as _doc
         import fastmem as _fm
-        from game import CO_ARMIES, _arr
+        from domains._shared import CO_ARMIES, _arr
 
         if my_div_ptrs is None:
             c = g._c(tag) if hasattr(g, "_c") else g.player()

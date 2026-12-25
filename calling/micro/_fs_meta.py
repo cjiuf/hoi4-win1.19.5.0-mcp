@@ -262,7 +262,7 @@ def _enemy_state(st, q):
 
 def _classify_roles(g, st):
     """法则 1：按编制将我方师分为 spearhead（装甲/摩步/机步）与 line_holder（步兵）。"""
-    from game import DT_NAME, item_name
+    from domains._shared import DT_NAME, item_name
     p = g.p
     meta = _fs_hook("_template_meta", _template_meta)(g)
     div_width = _fs_hook("_division_width", _division_width)

@@ -135,7 +135,8 @@ def _fill_status_extras(g, out: dict):
         except Exception as exc:
             out["assets"] = {"error": repr(exc)}
     try:
-        import reddots as _rd
+        from mcp_server.runtime import get_reddots
+        _rd = get_reddots()
         out["red_dots"] = _rd.summary(g)
     except Exception as exc:
         out["red_dots"] = {"error": repr(exc)}

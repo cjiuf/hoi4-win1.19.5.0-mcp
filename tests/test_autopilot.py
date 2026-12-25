@@ -17,10 +17,10 @@ import api as API
 import autopilot as AP
 import diplomacy as DIP
 import events_win as EW
-import reddots as RD
+from autopilot.reddots import engine as RD
 import session as SESS
-import turnengine as TE
-import turnloop as TL
+from mcp_server.compact import runner as TE
+from autopilot.turnloop import loop as TL
 
 
 class _FakeProc:
@@ -1946,8 +1946,8 @@ class TestStandingOrdersAutopilot(unittest.TestCase):
             return {"ok": True, "score": 50, "alerts": []}
 
         with mock.patch.object(_mc, "strategic_health_board", side_effect=_count_hb), \
-             mock.patch("turnengine._window_guard", return_value=(True, None, {"focused": True})), \
-             mock.patch("reddots.evaluate", return_value={"has_blocking": False, "blocking": [], "acked": [], "advisory": []}):
+             mock.patch("mcp_server.compact.runner._window_guard", return_value=(True, None, {"focused": True})), \
+             mock.patch("autopilot.reddots.engine.evaluate", return_value={"has_blocking": False, "blocking": [], "acked": [], "advisory": []}):
             res = TE.build_turn_brief(self.g, include_data=True)
         self.assertEqual(hb_calls[0], 0)
         self.assertIs(res["brief"]["health_board"], hb_sentinel)
@@ -2187,9 +2187,9 @@ class TestStandingOrdersAutopilot(unittest.TestCase):
             g.advance_days(1)
             return {"ok": True}
 
-        with mock.patch("turnengine._process_alive", return_value=True), \
-             mock.patch("turnengine._window_guard", return_value=(True, None, {"focused": True})), \
-             mock.patch("turnengine._dispatch_action", side_effect=_adv_dispatch):
+        with mock.patch("mcp_server.compact.runner._process_alive", return_value=True), \
+             mock.patch("mcp_server.compact.runner._window_guard", return_value=(True, None, {"focused": True})), \
+             mock.patch("mcp_server.compact.runner._dispatch_action", side_effect=_adv_dispatch):
             ep = TE.execute_plan(self.g, {"actions": [{"op": "housekeep", "args": {}}]}, persist_state=False)
         self.assertEqual(ep["clock_advanced_hours"], 24)
         self.assertIn("post_drained", ep.get("clock_note") or "")

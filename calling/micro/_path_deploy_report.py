@@ -35,10 +35,10 @@ def _query_diplomatic_context(g, me_tag, target_tag):
 
 def _apply_directive_keeps(g, target_tag, other_keep):
     """读取其他战区指令（directives），将对应边境省保底驻军写入 other_keep。"""
-    from . import directives as _dir_mod
+    from .state_io import _load_front_state
     border_fn = _path_hook("_border_provinces", _border_provinces)
     try:
-        fstate = _dir_mod._load_front_state()
+        fstate = _load_front_state()
         for otag, odir in (fstate.get("directives") or {}).items():
             otag_u = str(otag).upper()
             if otag_u == target_tag:

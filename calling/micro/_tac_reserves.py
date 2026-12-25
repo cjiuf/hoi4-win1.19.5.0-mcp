@@ -18,12 +18,12 @@ from .front_state import (
     _needed as _orig_needed,
     _required_garrison as _orig_required_garrison,
 )
-from .pathing import (
+from ._path_graph import (
     FLAG_SETS as _orig_FLAG_SETS,
     _allowed_tags as _orig_allowed_tags,
     _land_path as _orig_land_path,
-    _run_move as _orig_run_move,
 )
+from ._path_move import _run_move as _orig_run_move
 from .state_io import _date_raw as _orig_date_raw
 
 

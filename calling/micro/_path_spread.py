@@ -10,7 +10,7 @@ from ._path_graph import _allowed_tags, _live_province_map, _path_hook
 def _collect_friendly_occupancy(g, tag):
     """统计本国（或指定 tag）当前各省驻军师数。"""
     import unitorders as _uo
-    from game import _arr as _arr2
+    from domains._shared import _arr as _arr2
 
     occ = Counter()
     try:
@@ -149,7 +149,7 @@ def _plan_spread_targets(
 def _check_stacking_limit(g, province, divs, tag):
     """检查非分散调兵是否会导致目标省堆叠超过 12 师导致补给崩溃，超限时返回拦截字典。"""
     try:
-        from game import _arr as _arr2
+        from domains._shared import _arr as _arr2
         import unitorders as _uo2
         co = g._c(tag).ptr if tag else g.player().ptr
         here = sum(1 for d_ptr in _arr2(g.p, co, 0x290) if _uo2.province_of(g, d_ptr) == province)

@@ -131,7 +131,7 @@ class TestD17D18D19PeaceConference(unittest.TestCase):
     """D-17 (kinds 校验)、D-18 (0 索赔白和平拦截与 at_war_after)、D-19 (per-loser replace)。"""
 
     def test_d17_peace_demands_kinds_validated_in_plan_and_peacewin(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
         import peacewin as PW
 
         # Plan DSL 静态拦截 kinds=['annex'] 并提示合法值与 'state'
@@ -388,7 +388,7 @@ class TestD21SupplyOverloadWarning(unittest.TestCase):
 
     def test_d21_plan_front_force_overload_sets_warning_and_receipt(self):
         from domains.battleplan import BattleplanMixin
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
         import armyops
         import armyops_win as AW
 
@@ -564,7 +564,7 @@ class TestD25RedDotSelectiveIgnore(unittest.TestCase):
     """D-25: ignore_red_dots 精细静默非严控工业噪声，同时严守严控与危机红线。"""
 
     def test_d25_ignore_codes_filters_industrial_only_and_protects_strict(self):
-        import reddots as RD
+        from autopilot.reddots import engine as RD
 
         fake_raw = {
             "ok": True,
@@ -597,7 +597,7 @@ class TestD26HousekeepReceiptAndDoctrineXP(unittest.TestCase):
 
     def test_d26_housekeep_summary_and_receipt_surface_side_effects(self):
         from housekeep import HousekeepMixin
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         class _FakeHK(HousekeepMixin):
             def date(self):

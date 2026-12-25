@@ -152,7 +152,8 @@ def _pause(a):
     if bad:
         return {"result": dict(bad, hours_requested=hours, posted=0), "date": g.date()}
     try:
-        import reddots as _rd
+        from mcp_server.runtime import get_reddots
+        _rd = get_reddots()
         rd_gate = _rd.check_unpause_gate(g, ensure_paused=True)
         if rd_gate:
             return {"result": dict(rd_gate, hours_requested=hours, posted=0), "date": g.date()}
@@ -244,7 +245,8 @@ def _pause_game(a):
         if bad:
             return bad
         try:
-            import reddots as _rd
+            from mcp_server.runtime import get_reddots
+            _rd = get_reddots()
             gate = _rd.check_unpause_gate(
                 g, ack_red_dots=a.get("ack_red_dots"), ensure_paused=True,
             )
@@ -295,12 +297,14 @@ def _pause_game(a):
 
 
 def _world_snapshot(a):
-    import turnloop
+    from mcp_server.runtime import get_turnloop
+    turnloop = get_turnloop()
     return turnloop._public(turnloop.snapshot(game()))
 
 
 def _wait_for(a):
-    import turnloop
+    from mcp_server.runtime import get_turnloop
+    turnloop = get_turnloop()
     tl = turnloop.TurnLoop(game(), poll=a.get("poll_seconds", 1.5))
     until = a.get("until_date")
     tm = turnloop.resolve_wait_timeout(requested=a.get("timeout_seconds"))
@@ -327,12 +331,14 @@ def _wait_for(a):
 
 
 def _red_dots(a):
-    import reddots as _rd
+    from mcp_server.runtime import get_reddots
+    _rd = get_reddots()
     return _rd.evaluate(game(), fast=bool(a.get("fast", False)))
 
 
 def _ack_red_dot(a):
-    import reddots as _rd
+    from mcp_server.runtime import get_reddots
+    _rd = get_reddots()
     return _rd.ack(
         game(),
         code=a["code"],
@@ -343,7 +349,8 @@ def _ack_red_dot(a):
 
 
 def _red_dot_guard(a):
-    import reddots as _rd
+    from mcp_server.runtime import get_reddots
+    _rd = get_reddots()
     cfg_updates = {
         k: a[k] for k in ("enabled", "guard_enabled", "peace_air_navy_block", "guard_poll_seconds")
         if k in a and a[k] is not None

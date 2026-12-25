@@ -6,7 +6,7 @@ import sys
 
 from combat_sub import constants as C
 from combat_sub._facade import cb_hook
-from combat_sub.war_status import _country_id_map
+from combat_sub.country_map import _country_id_map
 
 
 def _num(d, key, cast=float):
@@ -19,7 +19,7 @@ def _divs(g, combatant, off):
     """读取 CLandCombatant 指定数组偏移中的全部有效 CArmy* 指针。"""
     if not combatant or off is None:
         return []
-    from game import _arr
+    from domains._shared import _arr
 
     p = g.p
     try:
@@ -144,7 +144,7 @@ def _attach_combat_trend(g, rec, us, them, mine, cur_date_raw, pid):
 
 def _build_combat_record(g, p, c, me, only_mine, tagof, cur_date_raw, pid):
     """解码单场 CLandCombat 为结构化战报并合并跨帧趋势。"""
-    from game import item_name
+    from domains._shared import item_name
 
     side_fn = cb_hook("_side", _side)
     try:
@@ -177,7 +177,7 @@ def _build_combat_record(g, p, c, me, only_mine, tagof, cur_date_raw, pid):
 
 def combats(g, only_mine=True, me=None):
     """读取全部活跃陆战并附带胜负与跨帧趋势预测（零注入纯只读）。"""
-    from game import _arr
+    from domains._shared import _arr
 
     p = g.p
     g_gs_off = cb_hook("G_GAMESTATE", C.G_GAMESTATE)

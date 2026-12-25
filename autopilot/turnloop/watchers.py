@@ -135,7 +135,7 @@ def run_pre_wait_gates(g, pause_fn, signals, respect_red_dots, ignore_red_dots, 
 
     if respect_red_dots:
         try:
-            import reddots as _rd
+            from autopilot.reddots import engine as _rd
             try:
                 gate = _rd.check_unpause_gate(g, ensure_paused=True, ignore_red_dots=ignore_red_dots)
             except TypeError:
@@ -184,7 +184,7 @@ def check_stuck_paused(g, cur, st: WaitState, respect_red_dots, ignore_red_dots)
     has_rd = False
     if respect_red_dots:
         try:
-            import reddots as _rd
+            from autopilot.reddots import engine as _rd
             if _rd.CONFIG.get("enabled", True):
                 try:
                     has_rd = bool(_rd.evaluate(g, fast=True, ignore_codes=ignore_red_dots).get("has_blocking"))
@@ -264,7 +264,7 @@ def step_red_dots_and_obsolete(
     obs_acked = False
     if respect_red_dots:
         try:
-            import reddots as _rd
+            from autopilot.reddots import engine as _rd
             if _rd.CONFIG.get("enabled", True):
                 def _eval_once():
                     try:

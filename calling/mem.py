@@ -28,6 +28,8 @@ _ST_QQ = struct.Struct("<QQ")
 class Proc:
     """Typed memory access to a HOI4 process."""
 
+    _is_live_proc_type = True
+
     def __init__(self, pid=None, exe_name=None):
         import config
         self.exe_name = exe_name or config.EXE_NAME
@@ -300,6 +302,13 @@ class Proc:
 
     def scan_ptr(self, value, **kw):
         return self.scan_value(struct.pack("<Q", value), **kw)
+
+
+try:
+    from engine_abi.version_gate import register_live_proc_type as _register_live_proc_type
+    _register_live_proc_type(Proc)
+except ImportError:
+    _register_live_proc_type = None
 
 
 if __name__ == "__main__":

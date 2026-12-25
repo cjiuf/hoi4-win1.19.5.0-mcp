@@ -251,7 +251,7 @@ def test_p1_housekeep_navy_reserve_guard():
 # =====================================================================
 def test_p1_wait_for_pause_and_overshoot():
     print("\n[3] P1 §3.2 wait_for 超时停表、协同取消与 max_days 防超冲")
-    import turnloop
+    from autopilot.turnloop import loop as turnloop
     import session
 
     class FakeClockGame:
@@ -622,18 +622,29 @@ def test_p3_small_fixes():
     check("start_research returns blocked_by='already_researched' for done tech",
           rr["ok"] is False and rr.get("blocked_by") == "already_researched", rr)
 
-    # 14. conveyors 读 PDXARRAY_SIZE (+0x0C) 而非 cap (+0x08)
+    # 14. conveyors 读 PDXARRAY_SIZE (+0x0C) 而非 cap (+0x08)；selectable_focuses 去重返回 key 列表
     import importlib
     import inspect
+    from domains import _foc_select as _fs_mod
     src_game = (
         inspect.getsource(game.Game.conveyors)
         + inspect.getsource(importlib.import_module("domains._ml_conveyors_read"))
-        + inspect.getsource(game.Game.selectable_focuses)
     )
     check("conveyors reads PDXARRAY_SIZE (+0x0C) for lines",
           "p.i32(conv + arr_off + O.PDXARRAY_SIZE)" in src_game)
+    _sel_rows = [
+        {"id": "GER_four_year_plan", "score": 90, "_plan": 0, "reason": "snowball"},
+        {"id": "GER_rhineland", "score": 100, "_plan": 1, "reason": "historic"},
+    ]
+    _sel_res = _fs_mod._build_selectable_response(
+        p=types.SimpleNamespace(), rows=list(_sel_rows), blocked=[],
+        current=0, engine_checked=True, engine_unknown=0, name_fn=lambda _p, _a: None,
+    )
     check("selectable_focuses deduplicates focuses to key list",
-          '"focuses": [r["id"] for r in rows[:60]]' in src_game)
+          _sel_res["focuses"] == ["GER_rhineland", "GER_four_year_plan"]
+          and all(isinstance(r, dict) for r in _sel_res["selectable"])
+          and [r["id"] for r in _sel_res["selectable"]] == _sel_res["focuses"],
+          _sel_res)
 
     # 9. cmdwin.set_game_speed speed_cap_mode & speed_note
     import importlib

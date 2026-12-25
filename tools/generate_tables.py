@@ -10,9 +10,12 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CALLING = os.path.dirname(HERE)
-ROOT = os.path.dirname(CALLING)
-sys.path.insert(0, CALLING)
+ROOT = os.path.dirname(HERE)
+CALLING = os.path.join(ROOT, "calling")
+TABLES_DIR = os.path.join(CALLING, "tables")
+for _p in (ROOT, CALLING):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 def head(title, note):
@@ -59,7 +62,7 @@ def offsets():
                 "Field positions inside game objects. Most were recovered automatically\n"
                 "from the game's own serialize methods, so the field names are the\n"
                 "developers' own rather than guesses.")]
-    mods = ["offsets", "combat", "doctrine", "armyops", "turnloop", "mapdata",
+    mods = ["offsets", "combat", "doctrine", "armyops", "autopilot.turnloop.loop", "mapdata",
             "legality", "unitorders", "session"]
     for name in mods:
         try:
@@ -248,5 +251,5 @@ if __name__ == "__main__":
         except Exception as e:
             print("  HATA %-16s %s" % (fname, e))
             continue
-        open(os.path.join(HERE, fname), "w", encoding="utf-8").write(text + "\n")
+        open(os.path.join(TABLES_DIR, fname), "w", encoding="utf-8").write(text + "\n")
         print("  %-16s %6d bytes" % (fname, len(text)))

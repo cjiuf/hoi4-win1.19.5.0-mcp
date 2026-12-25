@@ -16,53 +16,12 @@ from .state_guards import (
 )
 
 
-def _filter_visible_decisions(g, tag, rows):
-    """统一过滤本国可见决议：剔除脚本 visible=False 及未运行的危机/被动计时任务模板。"""
-    if not rows:
-        return []
-    running_keys = set()
-    try:
-        if hasattr(g, "decisions"):
-            for rd in (g.decisions(tag, which="active", rich=False) or ()):
-                if isinstance(rd, dict) and rd.get("key"):
-                    running_keys.add(rd["key"])
-    except Exception:
-        running_keys = set()
-    leg_d, leg_st_d = _safe_call(_make_legality_loader(g, tag), (None, None))
-    return [d for d in rows if _decision_is_visible(d, running_keys, leg_d, leg_st_d)]
+from decisions_filter import (
+    _decision_is_visible,
+    filter_visible_decisions as _filter_visible_decisions,
+)
 
-
-def _make_legality_loader(g, tag):
-    def _load():
-        import legality as _leg_dec
-        return _leg_dec, _leg_dec._state(g, tag)
-    return _load
-
-
-def _decision_is_visible(d, running_keys, leg_d, leg_st_d):
-    if not isinstance(d, dict):
-        return False
-    dk = d.get("key")
-    if dk in running_keys:
-        return True
-    vis_txt = d.get("visible")
-    if vis_txt and leg_d is not None and leg_st_d is not None:
-        unk_d = []
-        tri_d = leg_d._eval_tristate(vis_txt, leg_st_d, unk_d)
-        if tri_d is False:
-            return False
-        if d.get("days_mission_timeout") and tri_d is None and any("has_country_flag" in str(u) for u in unk_d):
-            return False
-    if d.get("days_mission_timeout") and dk not in running_keys:
-        avail_l = str(d.get("available") or "").lower()
-        if (
-            not avail_l
-            or "always = no" in avail_l
-            or "has_unsupported_economic_law" in avail_l
-            or "has_naval_treaty_trigger" in avail_l
-        ):
-            return False
-    return True
+_BRIEF_COLLECT_REEXPORTS = (_decision_is_visible,)
 
 
 def _collect_events_compact(g, my_tag):
@@ -219,7 +178,7 @@ def _align_army_and_red_dots(g, my_tag, ov):
     try:
         _p_br = getattr(g, "p", None)
         if _p_br is not None and hasattr(_p_br, "u64") and hasattr(g, "_c"):
-            from game import CO_ARMIES as _CO_ARMIES_BR, _count as _cnt_br
+            from domains._shared import CO_ARMIES as _CO_ARMIES_BR, _count as _cnt_br
             _live_div_n = int(_cnt_br(_p_br, g._c(my_tag).ptr, _CO_ARMIES_BR))
             _ov_div_n = army_sum_live.get("total_divisions")
             if _ov_div_n is not None and _live_div_n != int(_ov_div_n):
@@ -234,7 +193,10 @@ def _align_army_and_red_dots(g, my_tag, ov):
     except Exception:
         pass
 
-    rd_eval = _safe_call(lambda: __import__("reddots").evaluate(g, fast=True), None)
+    rd_eval = _safe_call(
+        lambda: __import__("autopilot.reddots.engine", fromlist=["evaluate"]).evaluate(g, fast=True),
+        None,
+    )
     if isinstance(rd_eval, dict):
         for _it in (rd_eval.get("blocking") or []) + (rd_eval.get("acked") or []):
             if _it.get("code") == "UNASSIGNED_DIVS":
@@ -479,7 +441,7 @@ def build_turn_brief(
     include_data=False, reset_state=False,
 ):
     """纯只读构建本回合紧凑简报（复用 enter_read_scope 共享单次只读缓存）。"""
-    from api import enter_read_scope
+    from read_scope import enter_read_scope
     with enter_read_scope(g):
         return _build_turn_brief_body(
             g, tag=tag, memo=memo, last_receipt=last_receipt, extra_inspect=extra_inspect,

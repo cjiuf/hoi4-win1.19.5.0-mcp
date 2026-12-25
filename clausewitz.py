@@ -44,7 +44,7 @@ def cmd_serve(args):
 
 def cmd_brief(args):
     from game import Game
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     g = Game()
     res = TE.build_turn_brief(g)
     sys.stdout.write(res["markdown"] + "\n")
@@ -141,7 +141,7 @@ def cmd_tools(args):
 
 def cmd_tables(args):
     return subprocess.call([sys.executable,
-                            os.path.join(CALLING, "tables", "_generate.py")])
+                            os.path.join(ROOT, "tools", "generate_tables.py")])
 
 
 def cmd_shell(args):
@@ -155,11 +155,16 @@ def cmd_shell(args):
         env["g"].read_only = True
     except Exception as e:
         banner = "Could not connect to the game (%s). No `g`; modules are loaded." % e
-    for m in ("combat", "doctrine", "turnloop", "session", "mapdata"):
+    for m in ("combat", "doctrine", "session", "mapdata"):
         try:
             env[m] = __import__(m)
         except Exception:
             pass
+    try:
+        from autopilot.turnloop import loop as _tl
+        env["turnloop"] = _tl
+    except Exception:
+        pass
     code.interact(banner=banner, local=env)
     return 0
 

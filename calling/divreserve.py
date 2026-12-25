@@ -585,7 +585,7 @@ def template_name(g, tmpl_ptr):
     if key in _TMPL_NAME:
         return _TMPL_NAME[key]
     try:
-        from game import item_name
+        from domains._shared import item_name
         name = item_name(g.p, int(tmpl_ptr) + DT_NAME) or ""
     except Exception:
         name = ""
@@ -761,7 +761,7 @@ def protected_division_ptrs(
 
 def scan(g, tag=None):
     """Every division of `tag` (default: player) with its reservation flag."""
-    from game import _arr
+    from domains._shared import _arr
     p = g.p
     c = g._c(tag)
     out = []

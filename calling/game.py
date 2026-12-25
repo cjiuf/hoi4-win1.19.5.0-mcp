@@ -14,8 +14,10 @@ import time
 from typing import Optional  # noqa: F401
 
 from api import HOI4, Country  # noqa: F401
+import autopilot_hooks as _aph
 from commands import CommandLayer  # noqa: F401
 from explore import cstring  # noqa: F401
+import frontd as _frontd
 from housekeep import HousekeepMixin
 import legality  # noqa: F401
 from objindex import ObjectIndex
@@ -170,7 +172,6 @@ from domains._shared import (
     TT_YEAR as TT_YEAR,
     _AIR_SNAP as _AIR_SNAP,
     _CONV_PROGRESS as _CONV_PROGRESS,
-    _VERIFIED_NAMES as _VERIFIED_NAMES,
     _arr as _arr,
     _count as _count,
     _count_by as _count_by,
@@ -178,6 +179,7 @@ from domains._shared import (
     annotations as annotations,
     item_name as item_name,
 )
+from domains.resolver import _VERIFIED_NAMES as _VERIFIED_NAMES
 
 
 class Game(
@@ -504,41 +506,36 @@ class Game(
     # ------------------------------------------------- Standing Orders v1 薄封装
     def compile_standing_orders(self, profile, tag=None):
         """干跑编译校验 Standing Orders profile（纯只读 0 注入）。"""
-        import autopilot as _ap
-        return _ap.compile_profile(self, profile, tag=tag)
+        return _aph.require_autopilot_provider().compile_profile(self, profile, tag=tag)
 
     def set_standing_orders(self, profile, dry_run=False, replace=True, tag=None):
         """声明、编译并激活 Standing Orders。"""
-        import autopilot as _ap
-        return _ap.set_standing_orders(self, profile, dry_run=dry_run, replace=replace, tag=tag)
+        return _aph.require_autopilot_provider().set_standing_orders(
+            self, profile, dry_run=dry_run, replace=replace, tag=tag
+        )
 
     def clear_standing_orders(self, reason="", tag=None):
         """停用并清空当前会话的 Standing Orders。"""
-        import autopilot as _ap
-        return _ap.clear_standing_orders(self, reason=reason, tag=tag)
+        return _aph.require_autopilot_provider().clear_standing_orders(self, reason=reason, tag=tag)
 
     def autopilot_status(self, tag=None, journal_limit=15):
         """查询当前会话 Standing Orders 状态与执行日志。"""
-        import autopilot as _ap
-        return _ap.status(self, tag=tag, journal_limit=journal_limit)
+        return _aph.require_autopilot_provider().status(self, tag=tag, journal_limit=journal_limit)
 
     def autopilot_tick(self, tag=None, dry_run=False):
         """立即执行一次 Standing Orders 确定性 tick。"""
-        import autopilot as _ap
-        return _ap.run_tick(self, tag=tag, dry_run=dry_run)
+        return _aph.require_autopilot_provider().run_tick(self, tag=tag, dry_run=dry_run)
 
     def ack_autopilot(self, reason="", extend_max_days=False, tag=None):
         """只读签收自动驾驶心跳或熔断唤醒（0 引擎注入、免前台窗口）。"""
-        import autopilot as _ap
-        return _ap.acknowledge_wakeup(
+        return _aph.require_autopilot_provider().acknowledge_wakeup(
             self, tag=tag, reason=reason, extend_max_days=extend_max_days
         )
 
     @staticmethod
     def strategy_catalog(domain=None):
         """列出 Standing Orders Strategy Registry 的全部可审计策略公式与参数。"""
-        import autopilot as _ap
-        return _ap.strategy_catalog(domain=domain)
+        return _aph.require_autopilot_provider().strategy_catalog(domain=domain)
 
 
 # ============================================================================
@@ -742,3 +739,5 @@ _COMPAT_EXPORTS = (
     os, re, struct, sys, time, Optional, cstring, legality, O, R,
     _AIR_SNAP, _CONV_PROGRESS, _VERIFIED_NAMES, _arr, _count, _count_by, _wargoal_gate,
 )
+
+_frontd.register_game_factory(Game)

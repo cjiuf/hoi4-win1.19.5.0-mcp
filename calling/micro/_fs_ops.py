@@ -16,8 +16,9 @@ from ._fs_meta import (
     _terrain_name,
 )
 from ._fs_scan import _front_state
-from . import pathing as _pathing
-from .pathing import DEFAULT_GARRISON, FLAG_SETS
+from . import _path_graph as _pgraph
+from . import _path_move as _pmove
+from ._path_graph import DEFAULT_GARRISON, FLAG_SETS
 
 
 def _adjacent_gap_candidates(st, ep, empty, min_garrison):
@@ -54,7 +55,7 @@ def _depth_gap_candidates(g, st, ep, border):
         idle = [r for r in rows if not r["moving"]]
         if not idle:
             continue
-        if _pathing._land_path(g, src, ep, owners, own_tags) is None:
+        if _pgraph._land_path(g, src, ep, owners, own_tags) is None:
             continue
         for r in idle:
             candidates.append((60.0 + r["org_pct"] * 50.0, src, r))
@@ -95,7 +96,7 @@ def _plug_single_gap(g, st, ep, min_garrison, used, errbuf, dry_run):
             st["incoming"][ep] += 1
             st["staying"][src] -= 1
             continue
-        ok, cmd, planned, err, fb = _pathing._run_move(
+        ok, cmd, planned, err, fb = _pmove._run_move(
             g, r["ptr"], ep, FLAG_SETS["move"], errbuf
         )
         rows.append({
@@ -131,8 +132,8 @@ def plug_border_gaps(
     if own_attach:
         g.attach()
     try:
-        errbuf = _pathing._alloc_errbuf(g)
-        _pathing._reset_errbuf(g.p, errbuf)
+        errbuf = _pgraph._alloc_errbuf(g)
+        _pgraph._reset_errbuf(g.p, errbuf)
         for ep in empty:
             rows.extend(_plug_single_gap(g, st, ep, min_garrison, used, errbuf, dry_run))
     finally:
@@ -325,7 +326,7 @@ def _dispatch_target_attack(g, target, used_global, errbuf):
         if r["ptr"] in used_global:
             continue
         used_global.add(r["ptr"])
-        ok, cmd, _planned, err, fb = _pathing._run_move(
+        ok, cmd, _planned, err, fb = _pmove._run_move(
             g, r["ptr"], q, FLAG_SETS["attack"], errbuf
         )
         rec["divisions"].append(hex(r["ptr"]))
@@ -352,8 +353,8 @@ def _execute_attack_targets(g, st, targets):
     if own_attach:
         g.attach()
     try:
-        errbuf = _pathing._alloc_errbuf(g)
-        _pathing._reset_errbuf(g.p, errbuf)
+        errbuf = _pgraph._alloc_errbuf(g)
+        _pgraph._reset_errbuf(g.p, errbuf)
         try:
             halted, halt_failed = halt_fn(g, st)
         except Exception as exc:

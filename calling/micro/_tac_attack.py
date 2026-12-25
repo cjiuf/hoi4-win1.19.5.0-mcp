@@ -18,10 +18,8 @@ from .front_state import (
     _terrain_width as _orig_terrain_width,
     _vp_ring_bonus as _orig_vp_ring_bonus,
 )
-from .pathing import (
-    FLAG_SETS as _orig_FLAG_SETS,
-    _run_move as _orig_run_move,
-)
+from ._path_graph import FLAG_SETS as _orig_FLAG_SETS
+from ._path_move import _run_move as _orig_run_move
 
 _HARD_TERRAINS = ("mountain", "urban", "city", "marsh", "jungle")
 

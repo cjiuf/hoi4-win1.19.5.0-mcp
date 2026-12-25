@@ -24,11 +24,11 @@ import game as game_mod
 import housekeep as HK
 import macros as MC
 import peacewin as PW
-import reddots as RD
+from autopilot.reddots import engine as RD
 import server as MCP
 import staff_supply as SS
-import turnengine as TE
-import turnloop as TL
+from mcp_server.compact import runner as TE
+from autopilot.turnloop import loop as TL
 
 PASS = 0
 FAIL = 0

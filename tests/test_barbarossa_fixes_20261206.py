@@ -21,7 +21,7 @@ class TestBarbarossaFixes20261206(unittest.TestCase):
     # ------------------------------------------------------------------ #1
     def test_01_combat_accepts_4713_handles_and_reads_front_reserves_all(self):
         import combat as CB
-        import game as GMOD
+        from domains import _shared as SHARED
 
         # 构造模拟 CLandCombatant：+0xE8 (front)=[d1(51), d2(4713), bad(61)], +0x100 (res)=[d3(4713)], +0x20 (all)=front+res
         arr_map = {
@@ -46,7 +46,7 @@ class TestBarbarossaFixes20261206(unittest.TestCase):
                 return int(40.0 * 1e5)
 
         fake_g = mock.MagicMock(p=_FakeP())
-        with mock.patch.object(GMOD, "_arr", side_effect=lambda _p, obj, off: arr_map.get((obj, off), [])):
+        with mock.patch.object(SHARED, "_arr", side_effect=lambda _p, obj, off: arr_map.get((obj, off), [])):
             side = CB._side(fake_g, 0x5000, {3: "SOV"})
         self.assertEqual(side["front"], 2)
         if CB.CB_RESERVES is not None:
@@ -316,7 +316,7 @@ class TestBarbarossaFixes20261206(unittest.TestCase):
     def test_09_10_derived_chassis_conditional_event_title_xp_advice_and_cli_status(self):
         import designmeta as DM
         import events_win as EW
-        import reddots as RD
+        from autopilot.reddots import engine as RD
         import clausewitz as CW
         import session as SESS
 

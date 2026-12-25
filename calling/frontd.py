@@ -47,6 +47,12 @@ _game = [None]
 _game_pid = [None]
 _tick_thread = [None]
 _tick_started = [0.0]
+_game_factory = [None]
+
+
+def register_game_factory(factory):
+    """由上层 `calling.game` 或服务端入口注册 Game 构造器，避免 frontd 反向 import game。"""
+    _game_factory[0] = factory
 
 
 def _log(*a):
@@ -215,7 +221,9 @@ def _live_hoi4_pid():
 
 def _worker_game():
     """A Game handle owned by this thread (never the server's shared one)."""
-    from game import Game
+    factory = _game_factory[0]
+    if factory is None:
+        raise RuntimeError("frontd 尚未注册 Game 构造器：请先导入 calling.game 或传入 game_factory")
     live = _live_hoi4_pid()
     if _game[0] is not None:
         try:
@@ -237,7 +245,7 @@ def _worker_game():
         except Exception:
             pass
     _game[0] = None
-    g = Game()
+    g = factory()
     _game[0] = g
     _game_pid[0] = g.p.pid
     _log("attached to pid %s" % g.p.pid)

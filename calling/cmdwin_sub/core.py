@@ -202,13 +202,12 @@ def _call_done_fn(done_fn):
 
 def post_drained(game, cmd, seconds=2.0, done_fn=None):
     """暂停态先安全入队再短暂解暂停消费命令，随后严格恢复原暂停状态。"""
-    import session as S
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     p = game.p
-    idl = p.u64(p.base + S.G_IDLER)
+    idl = p.u64(p.base + O.G_IDLER)
     if not idl:
         raise RuntimeError("G_IDLER is null; game session not active")
-    was = bool(p.u8(idl + S.IDLER_PAUSED))
+    was = bool(p.u8(idl + O.SESSION_IDLER_PAUSED))
     d0 = _read_date_safe(game, "cmdwin.post_drained.date_before")
     posted = cw_hook("enqueue", enqueue)(game, cmd)
     if not posted:
@@ -216,7 +215,7 @@ def post_drained(game, cmd, seconds=2.0, done_fn=None):
 
     unpaused = False
     if was:
-        p.write(idl + S.IDLER_PAUSED, b"\x00")
+        p.write(idl + O.SESSION_IDLER_PAUSED, b"\x00")
         unpaused = True
     done_hit = False
     try:
@@ -224,7 +223,7 @@ def post_drained(game, cmd, seconds=2.0, done_fn=None):
     finally:
         if was and unpaused:
             try:
-                p.write(idl + S.IDLER_PAUSED, b"\x01")
+                p.write(idl + O.SESSION_IDLER_PAUSED, b"\x01")
                 _t.sleep(0.03)
             except Exception as _pe:
                 import diag as _diag

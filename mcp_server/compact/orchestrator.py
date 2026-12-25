@@ -14,9 +14,9 @@
   HOI4_LLM_MODEL     模型名（如 gemini-2.5-pro / gpt-5 / claude-sonnet-4-5）
 
 用法示例：
-  python calling/orchestrator.py --brief-only
-  python calling/orchestrator.py --dry-run --turns 1
-  python calling/orchestrator.py --turns 5
+  python mcp_server/compact/orchestrator.py --brief-only
+  python mcp_server/compact/orchestrator.py --dry-run --turns 1
+  python mcp_server/compact/orchestrator.py --turns 5
 """
 from __future__ import annotations
 
@@ -29,11 +29,9 @@ import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
+ROOT = os.path.dirname(os.path.dirname(HERE))
 
-import turnengine as TE  # noqa: E402
+from . import runner as TE  # noqa: E402
 
 PROMPT_PATH = os.path.join(ROOT, "docs", "STRATEGY_PROMPT.md")
 

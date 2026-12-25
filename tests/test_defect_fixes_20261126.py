@@ -706,7 +706,7 @@ class TestP2ProductionAndP3Fixes(unittest.TestCase):
 
     def test_p3_peacetime_mode_alias_and_turnengine_specs(self):
         import autopilot as AP
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         # P3-2: fuel.peacetime_mode="save" 归一为 "conserve" 且不报错
         errs, warns = [], []

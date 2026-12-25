@@ -15,11 +15,11 @@ import sys
 import traceback
 
 _MCP_DIR = os.path.dirname(os.path.abspath(__file__))
-_CALLING_DIR = os.path.join(_MCP_DIR, "..", "calling")
-if _MCP_DIR not in sys.path:
-    sys.path.insert(0, _MCP_DIR)
-if _CALLING_DIR not in sys.path:
-    sys.path.insert(0, _CALLING_DIR)
+_ROOT_DIR = os.path.dirname(_MCP_DIR)
+_CALLING_DIR = os.path.join(_ROOT_DIR, "calling")
+for _p in (_ROOT_DIR, _MCP_DIR, _CALLING_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 # 无论通过 `python mcp/server.py` (__main__) 还是 `import server` 加载，均确保全局唯一模块实例
 sys.modules.setdefault("server", sys.modules[__name__])
@@ -467,7 +467,8 @@ def main():
     # 2026-11-23: 启动纯只读后台红点急刹守护线程（仅在游戏已连接且运行态轻扫，
     # 命中新阻塞红点直写 1 字节 idler+0x6C1=1 停表，零引擎注入、不抢窗口焦点）。
     try:
-        import reddots as _rd
+        from mcp_server.runtime import get_reddots
+        _rd = get_reddots()
         if _rd.CONFIG.get("guard_enabled", True):
             def _is_call_busy():
                 th = _CALL.get("thread")

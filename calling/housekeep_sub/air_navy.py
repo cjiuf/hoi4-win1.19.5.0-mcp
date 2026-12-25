@@ -97,8 +97,9 @@ class AirNavyHousekeepMixin:
         """读取 Standing Orders 当前阶段的 fuel.peacetime_mode（默认 conserve）。"""
         mode = "conserve"
         try:
-            import autopilot as _ap
-            st = _ap.get_active_state(self, tag=tag) if hasattr(_ap, "get_active_state") else None
+            import autopilot_hooks as _aph
+            _ap = _aph.get_autopilot_provider()
+            st = _ap.get_active_state(self, tag=tag) if (_ap is not None and hasattr(_ap, "get_active_state")) else None
             if isinstance(st, dict) and st.get("active"):
                 prof = st.get("profile") or {}
                 cur_ph = st.get("current_phase")

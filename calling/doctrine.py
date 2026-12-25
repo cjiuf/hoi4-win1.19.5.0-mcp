@@ -108,7 +108,7 @@ def division_width(g, d):
         return _width_cache[key]
     w = 0.0
     try:
-        from game import _arr
+        from domains._shared import _arr
         for su in _arr(p, tmpl, TMPL_COMBAT_BNS):
             if not su:
                 continue
@@ -155,8 +155,8 @@ class Theatre:
         rivers=None,
         st2p=None,
     ):
-        from api import enter_read_scope
-        from game import _arr
+        from read_scope import enter_read_scope
+        from domains._shared import _arr
         import fastmem as _fm
 
         self.g, self.p = g, g.p

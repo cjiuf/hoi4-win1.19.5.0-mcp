@@ -174,7 +174,7 @@ def province_of(g, division):
 def enemy_presence(g, enemy_tags):
     """province_id -> {'divisions':n,'org':x,'hp':y}: where the enemy divisions are."""
     import fastmem as _fm
-    from game import CO_ARMIES, _arr
+    from domains._shared import CO_ARMIES, _arr
     p = g.p
     div_ptrs = []
     for t in enemy_tags:

@@ -23,8 +23,8 @@ for _d in (CALLING, MCP_DIR, ROOT):
 import divreserve as DR  # noqa: E402
 import macros as MC  # noqa: E402
 import paradrop_sm as PSM  # noqa: E402
-import turnengine as TE  # noqa: E402
-import turnloop as TL  # noqa: E402
+from mcp_server.compact import runner as TE  # noqa: E402
+from autopilot.turnloop import loop as TL  # noqa: E402
 from micro import tactics as MT  # noqa: E402
 
 

@@ -246,7 +246,7 @@ def _quiesce_after_pause(g, tag=None, max_wait_s=0.25):
     if p is None or not hasattr(p, "u64") or not hasattr(g, "_c"):
         return
     try:
-        from game import CO_ARMIES as _CO_ARMIES_Q, _count as _cnt_q
+        from domains._shared import CO_ARMIES as _CO_ARMIES_Q, _count as _cnt_q
         import session as _sess_q
         c = g._c(tag)
         gs = p.u64(p.base + _sess_q.G_GAMESTATE) if getattr(p, "base", None) else 0

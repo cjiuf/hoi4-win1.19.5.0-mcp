@@ -32,7 +32,7 @@ import mapdata  # noqa: E402
 import milestones as MS  # noqa: E402
 import offsets as O  # noqa: E402
 import session_state as SS  # noqa: E402
-import turnengine as TE  # noqa: E402
+from mcp_server.compact import runner as TE  # noqa: E402
 
 
 class _FakeMemProc:

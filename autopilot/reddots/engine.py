@@ -134,7 +134,7 @@ def configure(**kwargs: Any) -> Dict[str, Any]:
 
 
 def _scan_raw(g: Any, fast: bool = False) -> Dict[str, Any]:
-    from api import enter_read_scope
+    from read_scope import enter_read_scope
 
     with enter_read_scope(g):
         return _scan_raw_body(g, fast=fast)

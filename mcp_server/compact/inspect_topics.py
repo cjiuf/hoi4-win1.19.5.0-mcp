@@ -380,7 +380,7 @@ def _count_template_divisions(g, tag):
     try:
         import armyops_win as _aw_t
         import divreserve as _dr_t
-        from game import CO_ARMIES as _CO_ARMIES, _arr as _arr_t
+        from domains._shared import CO_ARMIES as _CO_ARMIES, _arr as _arr_t
         co_t = g._c(tag) if hasattr(g, "_c") else g.country(tag)
         p_t = getattr(g, "p", None)
         if co_t is not None and p_t is not None:

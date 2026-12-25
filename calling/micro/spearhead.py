@@ -8,14 +8,14 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Set
 
 from .front_state import _own_or_held
-from .pathing import (
+from ._path_graph import (
     FLAG_SETS,
     _alloc_errbuf,
     _border_distances,
     _land_path as _orig_land_path,
     _reset_errbuf,
-    _run_move as _orig_run_move,
 )
+from ._path_move import _run_move as _orig_run_move
 
 
 def _tactics_hook(name: str, default: Any) -> Any:

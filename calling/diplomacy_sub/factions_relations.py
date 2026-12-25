@@ -48,7 +48,7 @@ def _fast_faction_ptrs(g):
     """O(1) 读取所有存活 CFaction* 指针；仅在无法读取 CFactionSystem 时退回旧路径。"""
     if sys.platform == "win32":
         try:
-            from game import _arr
+            from domains._shared import _arr
             p = g.p
             gs = g.gamestate
             if gs:
@@ -119,7 +119,7 @@ def all_factions(g):
     if isinstance(custom, list):
         return list(custom)
 
-    from game import _arr, item_name
+    from domains._shared import _arr, item_name
     p = g.p
     out = []
     for f in dip_hook("_fast_faction_ptrs", _fast_faction_ptrs)(g):
@@ -224,7 +224,7 @@ def _read_relation_endpoints(p, addr, id2tag):
 
 def _populate_win_relations(g, tag, id2tag, out):
     """在 Windows PE 上直读 CDiplomacyStatus+0x20 关系数组并填充到 out。"""
-    from game import _arr
+    from domains._shared import _arr
     import combat
     p = g.p
     try:

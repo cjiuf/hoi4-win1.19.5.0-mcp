@@ -6,7 +6,7 @@ from collections import Counter, deque
 
 from ._fs_divisions import _scan_country_locked
 from ._fs_meta import _capital_province, _fs_hook, _vp_provinces
-from . import pathing as _pathing
+from . import _path_graph as _pgraph
 from .state_io import _load_front_state
 
 
@@ -153,7 +153,7 @@ def _compute_other_front_zone(g, target_tag, border_set, home, adj, ptype):
         for ot in dirs:
             if str(ot).upper() == target_tag:
                 continue
-            ob = set(_pathing._border_provinces(g, ot))
+            ob = set(_pgraph._border_provinces(g, ot))
             if not ob:
                 continue
             other_front |= ob
@@ -219,7 +219,7 @@ def _front_state(g, target_tag):
     adj = mapdata.build_adjacency()
     _, ptype = mapdata.load_definitions()
     terrain = mapdata.load_terrain()
-    own = _pathing._allowed_tags(g)
+    own = _pgraph._allowed_tags(g)
 
     ours_raw, theirs = _scan_both_sides(g, target_tag)
     (

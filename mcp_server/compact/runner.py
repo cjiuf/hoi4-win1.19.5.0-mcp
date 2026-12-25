@@ -214,7 +214,7 @@ def _refresh_post_plan_reddots(g, results, plan_out):
     if not (ops_in_plan & _REDDOT_REFRESH_OPS):
         return
     try:
-        import reddots as _rd_post
+        from autopilot.reddots import engine as _rd_post
         ev_post = _rd_post.evaluate(g, fast=True)
         if isinstance(ev_post, dict) and ev_post.get("ok"):
             rem_after = [x["code"] for x in (ev_post.get("blocking") or [])]
@@ -284,7 +284,7 @@ def wait_and_brief(
     autopilot=None, fast_forward=False, ignore_red_dots=None,
 ):
     """睡到下一个唤醒信号（并自动暂停），醒来后立即附带新一回合紧凑简报。"""
-    import turnloop
+    from autopilot.turnloop import loop as turnloop
     tl = turnloop.TurnLoop(g, poll=1.5)
     tm = turnloop.resolve_wait_timeout(requested=timeout_seconds)
     eff_total = int(tm["effective"])

@@ -76,7 +76,7 @@ def _read_state_ptrs_batched(p, valid_countries, hdr_batch):
 def _read_country_state_ptrs(p, valid_countries):
     """读取各国持有州指针映射 `{state_ptr: tag}`，批读不可用时回落逐国读取。"""
     import fastmem as _fm
-    from game import _arr
+    from domains._shared import _arr
 
     hdr_reqs = [(cptr + CO_STATES, 16) for _, cptr in valid_countries]
     hdr_batch = _fm.read_batch(p, hdr_reqs) if hdr_reqs else None

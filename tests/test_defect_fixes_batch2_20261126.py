@@ -207,8 +207,8 @@ class TestBatch2DefectFixes(unittest.TestCase):
     # ------------------------------------------------------------------ P1-3
     def test_p1_3_cancel_training_and_deficit_streak_reset(self):
         import cmdwin
-        import reddots
-        import turnengine as TE
+        from autopilot.reddots import engine as reddots
+        from mcp_server.compact import runner as TE
         from domains.military_land import MilitaryLandMixin
 
         self.assertIn("CRemoveConveyorLineCommand", cmdwin.WIN_SAFE)
@@ -298,7 +298,7 @@ class TestBatch2DefectFixes(unittest.TestCase):
 
     # ------------------------------------------------------------------ P1-4
     def test_p1_4_unlock_doctrine_in_turnengine(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         self.assertIn("unlock_doctrine", TE.ALLOWED_ACTIONS)
         ok_v, errs_v = TE.validate_plan({"actions": [{"op": "unlock_doctrine", "args": {"key": "fleet_in_being"}}]})
@@ -484,7 +484,7 @@ class TestBatch2DefectFixes(unittest.TestCase):
 
     # ------------------------------------------------------------------ P2-9
     def test_p2_9_naval_max_dockyards_and_brief_format(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         md = TE._render_brief_markdown({
             "meta": {"date": "1937.05.26.08", "tag": "GER", "paused": True},
@@ -579,7 +579,7 @@ class TestBatch2DefectFixes(unittest.TestCase):
 
     # ------------------------------------------------------------------ P3-12
     def test_p3_12_select_event_option_alias(self):
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         ok_v, errs_v = TE.validate_plan({"actions": [{"op": "select_event", "args": {"option": 3}}]})
         self.assertTrue(ok_v, errs_v)
@@ -591,7 +591,7 @@ class TestBatch2DefectFixes(unittest.TestCase):
     def test_air_transfer_layout_guards_and_dsl(self):
         import airops_win as AW
         import cmdwin
-        import turnengine as TE
+        from mcp_server.compact import runner as TE
 
         # 1. 白名单与 DSL 校验（含别名字段）
         self.assertIn("CStratAirTransferCommand", cmdwin.WIN_SAFE)

@@ -19,7 +19,7 @@ def _act_pause(g, args, t):
 
 @register_action("ack_red_dot")
 def _act_ack_red_dot(g, args, t):
-    import reddots as _rd
+    from autopilot.reddots import engine as _rd
     return _rd.ack(
         g, code=args["code"], reason=args["reason"],
         snooze_days=args.get("snooze_days"), force=bool(args.get("force", False)),
@@ -77,7 +77,7 @@ def _act_resume(g, args, t):
             "error": "存在 0 师订单，拒绝解除暂停（请先执行 purge_orders）",
         }
     try:
-        import reddots as _rd
+        from autopilot.reddots import engine as _rd
         gate = _rd.check_unpause_gate(g, ensure_paused=True)
         if gate:
             return gate

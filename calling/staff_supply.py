@@ -321,7 +321,7 @@ def hub_distance(max_depth=12):
 def state_infrastructure(g, tag=None):
     """state_id -> {"infra": level, "buildings": {name: level}} for owned states."""
     import struct
-    from game import (_arr, CO_STATES, ST_ID, ST_BUILDINGS, BG_TYPE_ID, BG_LEVEL)
+    from domains._shared import (_arr, CO_STATES, ST_ID, ST_BUILDINGS, BG_TYPE_ID, BG_LEVEL)
     p = g.p
     g._load_buildings()
     byid = getattr(g, "_bld_by_id", {}) or {}
@@ -821,8 +821,12 @@ def front_budget(g, enemy_tag, tag=None, margin=0.9):
     """
     c_cfg = cfg()
     try:
-        import movemicro
-        border = movemicro._border_provinces(g, str(enemy_tag).upper())
+        import sys as _sys_ss
+        _mm = _sys_ss.modules.get("movemicro") or _sys_ss.modules.get("calling.movemicro")
+        _bp_fn = getattr(_mm, "_border_provinces", None) if _mm is not None else None
+        if _bp_fn is None:
+            from micro._path_graph import _border_provinces as _bp_fn
+        border = _bp_fn(g, str(enemy_tag).upper())
     except Exception:
         border = []
     caps = capacity(g, tag)

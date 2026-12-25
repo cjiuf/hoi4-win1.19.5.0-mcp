@@ -48,10 +48,11 @@ check("1c capacity no longer used as count", "cnt = p.i32(cm + self.CM_COUNT)" n
 
 import game as _game_mod
 import offsets_win as _ow
+import types as _types
+from unittest import mock as _mock
+from domains import _eb_queue as _eb_q
+
 _Game = _game_mod.Game
-_src_cq = inspect.getsource(_Game.construction_queue)
-_src_sf = inspect.getsource(_Game.focuses) + inspect.getsource(_Game.selectable_focuses)
-_src_setf = inspect.getsource(_Game.set_focus)
 _src_air = inspect.getsource(_Game.attach_air_wings_to_armies)
 _src_tech = (
     inspect.getsource(_Game._load_tech_db)
@@ -62,11 +63,77 @@ _src_tech = (
 )
 check("2a BL_PROGRESS is +0x38", _game_mod.BL_PROGRESS == 0x38 and _ow.BL_PROGRESS == 0x38)
 check("2b BL_RATE is +0x30", _game_mod.BL_RATE == 0x30 and _ow.BL_RATE == 0x30)
-check("2c construction exposes ETA", '"days_left"' in _src_cq and '"ic_per_day"' in _src_cq)
-check("3a startable uses completed set", "completed = set(self.completed_focuses(tag))" in _src_sf)
-check("3b startable uses focusplan groups", "prereq_groups" in _src_sf and "focusplan" in _src_sf)
-check("4a set_focus explains failure", "focus_block_reason" in _src_setf)
-check("4b reason text present", "did not switch the focus" in _src_setf)
+
+# 2c 行为断言：真实构造 CBuildingProductionLine 内存对象经由 _build_building_line_row 验证暴露 ic_per_day 与 days_left
+_row_2c = {"index": 0, "class": "CBuildingProductionLine", "factories": 10}
+_p_2c = _types.SimpleNamespace(
+    i64=lambda addr: {
+        0x5000 + _game_mod.BL_PROGRESS: int(3600.0 * 1e5),
+        0x5000 + _game_mod.BL_COST: int(10800.0 * 1e5),
+        0x5000 + _game_mod.BL_RATE: int(120.0 * 1e5),
+    }.get(addr, 0),
+    u64=lambda addr: 0x6000 if addr == 0x5000 + _game_mod.BL_BUILDING else 0,
+    i32=lambda addr: 1,
+)
+_ctx_2c = {
+    "bld_by_id": {0: "industrial_complex"},
+    "bld_to_state": {0x6000: 64},
+    "state_blds": {},
+    "line_bld_type_map": {0x6000: 0},
+    "sm_mod": None,
+    "slot_buildings": set(),
+    "slot_bonus": 0.0,
+    "meta_cache": {},
+    "prev_funded_total": 0,
+}
+_eb_q._build_building_line_row(_types.SimpleNamespace(p=_p_2c), _p_2c, 0x5000, None, _row_2c, 10, _ctx_2c)
+check("2c construction exposes ETA",
+      _row_2c.get("ic_per_day") == 120.0 and _row_2c.get("days_left") == 60.0,
+      repr(_row_2c))
+
+# 3a/3b 行为断言：真实调用 Game.focuses(only_startable=True)，确认按 completed + focusplan.prereq_groups 过滤
+_g_foc = object.__new__(_Game)
+_g_foc.completed_focuses = lambda tag=None: ["GER_rhineland"]
+_g_foc.focus_tree = lambda tag=None: [0x10, 0x20, 0x30, 0x40]
+_g_foc._focus_info = lambda ptr: {
+    0x10: {"key": "GER_rhineland", "id": "GER_rhineland", "ptr": "0x10"},
+    0x20: {"key": "GER_four_year_plan", "id": "GER_four_year_plan", "ptr": "0x20"},
+    0x30: {"key": "GER_autarky", "id": "GER_autarky", "ptr": "0x30"},
+    0x40: {"key": "GER_oppose_hitler", "id": "GER_oppose_hitler", "ptr": "0x40"},
+}[ptr]
+_g_foc._c = lambda tag=None: _types.SimpleNamespace(ptr=0x1000, tag="GER", tag_id=1)
+_g_foc.p = _types.SimpleNamespace(u64=lambda addr: 0)
+_fake_fplan = {
+    "focuses": {
+        "GER_four_year_plan": {"prereq_groups": [["GER_rhineland"]], "mutex": []},
+        "GER_autarky": {"prereq_groups": [["GER_four_year_plan"]], "mutex": []},
+        "GER_oppose_hitler": {"prereq_groups": [], "mutex": ["GER_rhineland"]},
+    }
+}
+with _mock.patch("focusplan.load", return_value=_fake_fplan):
+    _startable_rows = _g_foc.focuses("GER", only_startable=True)
+_startable_keys = [r["key"] for r in _startable_rows]
+check("3a startable uses completed set", "GER_rhineland" not in _startable_keys, repr(_startable_keys))
+check("3b startable uses focusplan groups", _startable_keys == ["GER_four_year_plan"], repr(_startable_keys))
+
+# 4a/4b 行为断言：真实调用 Game.set_focus 模拟静默未切换，同时验证静态阻因与默认兜底文案
+_g_sf = object.__new__(_Game)
+_g_sf._c = lambda tag=None: _types.SimpleNamespace(ptr=0x1000, tag="GER", tag_id=1)
+_g_sf.find_focus = lambda k, tag=None: 0x9999
+_g_sf.focus_block_reason = lambda k, tag=None: "prerequisite GER_rhineland not completed"
+_g_sf._settle = lambda s=0.0: None
+_g_sf.p = _types.SimpleNamespace(u64=lambda addr: 0)
+with _mock.patch("cmdwin.set_national_focus", return_value={"ok": True, "posted": 1}):
+    _sf_res_known = _g_sf.set_focus("GER_autarky", tag="GER")
+_g_sf.focus_block_reason = lambda k, tag=None: None
+with _mock.patch("cmdwin.set_national_focus", return_value={"ok": True, "posted": 1}):
+    _sf_res_silent = _g_sf.set_focus("GER_autarky", tag="GER")
+check("4a set_focus explains failure",
+      _sf_res_known.get("ok") is False and "prerequisite GER_rhineland" in str(_sf_res_known.get("reason") or ""),
+      repr(_sf_res_known))
+check("4b reason text present",
+      _sf_res_silent.get("ok") is False and "did not switch the focus" in str(_sf_res_silent.get("reason") or ""),
+      repr(_sf_res_silent))
 check("8a air attach dedupe", "_air_attached" in _src_air and "already_attached" in _src_air)
 
 _mcp_dir = os.path.join(ROOT, "mcp")

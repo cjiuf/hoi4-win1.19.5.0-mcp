@@ -19,7 +19,7 @@ from .common import TAG_DEFAULT, _BOOL, _INT, _STR, game, tool
     [],
 )
 def _turn_brief(a):
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     return TE.build_turn_brief(
         game(),
         tag=a.get("tag"),
@@ -82,7 +82,7 @@ def _turn_brief(a):
     ["queries"],
 )
 def _turn_inspect(a):
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     return TE.inspect_topics(game(), a.get("queries") or [], tag=a.get("tag"))
 
 
@@ -110,7 +110,7 @@ def _turn_inspect(a):
     ["actions"],
 )
 def _turn_execute_plan(a):
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     plan = {"actions": a.get("actions") or []}
     if "memo" in a:
         plan["memo"] = a.get("memo")
@@ -163,7 +163,7 @@ def _turn_execute_plan(a):
     [],
 )
 def _turn_wait_and_brief(a):
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     return TE.wait_and_brief(
         game(),
         max_days=a.get("max_days", 14),

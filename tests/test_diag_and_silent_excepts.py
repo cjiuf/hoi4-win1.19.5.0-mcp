@@ -13,7 +13,7 @@ if CALLING not in sys.path:
 
 import diag as _diag
 import events_win as _events
-import turnengine as _te
+from mcp_server.compact import runner as _te
 
 
 class TestDiagAndSilentExceptGovernance(unittest.TestCase):

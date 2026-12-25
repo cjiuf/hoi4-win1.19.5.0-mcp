@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from ._tac_common import _div_strength_score, _prepare_errbuf, _tac_hook
 from .front_state import _own_or_held as _orig_own_or_held
-from .pathing import (
+from ._path_graph import (
     FLAG_SETS as _orig_FLAG_SETS,
     _border_distances as _orig_border_distances,
     _land_path as _orig_land_path,
     _nearest_border_path as _orig_nearest_border_path,
-    _run_move as _orig_run_move,
 )
+from ._path_move import _run_move as _orig_run_move
 
 
 def _is_movable_rear_div(row: dict) -> bool:

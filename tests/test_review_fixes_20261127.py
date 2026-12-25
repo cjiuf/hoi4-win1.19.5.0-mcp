@@ -36,7 +36,7 @@ import divreserve as DR
 import offsets as O
 import offsets_win as OW
 import templedit as TE_MOD
-import turnengine as TE
+from mcp_server.compact import runner as TE
 from domains.air_navy import AirNavyMixin
 
 

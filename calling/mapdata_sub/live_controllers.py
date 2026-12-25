@@ -107,7 +107,7 @@ def _read_controller_areas_batched(p, valid_countries, hdr_batch, cfg):
 
 def _read_controller_areas_scalar(p, valid_countries, cfg):
     """纯 Python 回落：当 fastmem 关闭或 mock 进程不支持批读时逐块读取逐省控制权。"""
-    from game import _arr as _arr_ctrl
+    from domains._shared import _arr as _arr_ctrl
 
     co_ctrl_areas = cfg["co_ctrl_areas"]
     ca_provs = cfg["ca_provs"]

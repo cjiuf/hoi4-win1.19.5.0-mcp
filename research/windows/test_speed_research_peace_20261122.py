@@ -9,6 +9,7 @@ import sys
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "calling"))
 sys.path.insert(0, os.path.join(ROOT, "mcp"))
 
@@ -16,7 +17,7 @@ import offsets_win as OW
 import cmdwin
 import game as game_mod
 import peacewin as PW
-import turnengine as TE
+from mcp_server.compact import runner as TE
 
 PASS = 0
 FAIL = 0

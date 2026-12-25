@@ -27,7 +27,7 @@ def _raw_date_to_str(raw_val):
         # 1930..2020 合理游戏小时范围；无效哨兵为 0 或极大负数
         if not (16_000_000 <= rv <= 18_500_000):
             return None
-        from api import date_to_parts
+        from api_clock_scan import date_to_parts
         y, m, d, _h = date_to_parts(rv)
         if 1930 <= y <= 2020:
             return "%04d.%02d.%02d" % (y, m, d)

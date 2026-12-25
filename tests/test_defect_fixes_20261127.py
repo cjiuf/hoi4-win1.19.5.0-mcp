@@ -42,7 +42,7 @@ import combat
 import offsets as O
 import offsets_win as OW
 import server as MCP_SERVER
-import turnengine as TE
+from mcp_server.compact import runner as TE
 import windowstate
 from domains.economy import EconomyMixin
 from domains.focus import FocusMixin
@@ -247,7 +247,7 @@ class TestD03D04TimeoutAndErrorSerialization(unittest.TestCase):
                 return {"ok": True, "woke_because": "timeout", "waited_game_days": 5, "waited_real_seconds": 44.0, "paused": True}
 
         with mock.patch.dict(os.environ, {"HOI4_WAIT_MAX_S": "120"}), \
-             mock.patch("turnloop.TurnLoop", _FakeTL), \
+             mock.patch("autopilot.turnloop.loop.TurnLoop", _FakeTL), \
              mock.patch.object(TE, "build_turn_brief", return_value={"markdown": "# brief", "approx_tokens": 100}):
             r50 = TE.wait_and_brief(object(), timeout_seconds=50)
             r100 = TE.wait_and_brief(object(), timeout_seconds=100)

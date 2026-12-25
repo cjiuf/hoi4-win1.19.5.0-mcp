@@ -21,7 +21,7 @@ def test_retest10_all_fixes():
     import events_win as EW
     import templedit as TE
     import macros as MC
-    import reddots as RD
+    from autopilot.reddots import engine as RD
     import housekeep as HK
     import movemicro as MM
     import frontd as FD
@@ -814,7 +814,7 @@ def test_retest11_all_fixes():
 def test_security_and_hard_bugs():
     print("\n== 15. 公开仓安全审计与硬 Bug 回归验证 ==")
     import diplomacy as DP
-    import turnengine as TE
+    from mcp_server.compact import runner as TE
     import macros as MC
     import server as MCP
     from process import winject as WJ

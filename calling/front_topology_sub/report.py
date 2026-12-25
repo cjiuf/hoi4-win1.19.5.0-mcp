@@ -191,7 +191,7 @@ def inspect_front_topology(
     cut_time_budget_ms=120,
 ):
     """纯只读全量战区态势详查（供 `hoi4_inspect(topic="front_topology")` 调用）。"""
-    from api import enter_read_scope
+    from read_scope import enter_read_scope
     import combat
 
     t0 = time.perf_counter()

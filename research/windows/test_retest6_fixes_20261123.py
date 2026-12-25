@@ -309,8 +309,8 @@ def test_p0_2_deploy_to_border_risk():
 # ====================================================================== 3. P1-1 & 11. reddots
 def test_p1_1_factory_allocation_and_reddots():
     print("\n=== 3. P1-1 引擎工厂船坞账本与消除假 IDLE_DOCK & ARMY_NO_GENERAL 过滤元帅 ===")
-    import turnloop as tl
-    import reddots as rd
+    from autopilot.turnloop import loop as tl
+    from autopilot.reddots import engine as rd
 
     tmp_dir = tempfile.mkdtemp(prefix="hoi4_retest6_")
     orig_state_path = rd.STATE_PATH
@@ -476,7 +476,7 @@ def test_p1_2_recruit_unit_leader():
 # ====================================================================== 5. P1-3
 def test_p1_3_wait_for_signals_and_battle():
     print("\n=== 5. P1-3 wait_for(signals=[]) 与 wake_on_battle 默认关闭 ===")
-    import turnloop as tl
+    from autopilot.turnloop import loop as tl
 
     import inspect
     if MCP_DIR not in sys.path:

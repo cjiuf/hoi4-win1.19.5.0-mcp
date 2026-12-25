@@ -77,7 +77,7 @@ class _EvalCtx:
             else:
                 try:
                     import offsets as _O
-                    from game import CO_STATES, _arr
+                    from domains._shared import CO_STATES, _arr
                     p = self.g.p
                     for c in self.g.countries():
                         ct = str(c.tag).upper()

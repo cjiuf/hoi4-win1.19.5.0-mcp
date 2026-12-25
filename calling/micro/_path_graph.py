@@ -299,7 +299,7 @@ def _resolve(g, divisions=None, orders_group=None, tag=None):
         resolve_og = _path_hook("_resolve_orders_group_ptr", _resolve_orders_group_ptr)
         og_ptr = resolve_og(g, orders_group, tag=tag)
         return list(armyops.group_divisions(g, og_ptr))
-    from game import CO_ARMIES, _arr
+    from domains._shared import CO_ARMIES, _arr
     c = g._c(tag)
     return list(_arr(g.p, c.ptr, CO_ARMIES))
 
