@@ -101,7 +101,7 @@ All three unchecked items on the upstream Roadmap are complete: the **Windows po
 ### Code-Enforced Guardrails & Safety Nets
 - **Anti-blunder macro guardrails**: Alert/red-dot gates (`autopilot.reddots`, including hard peace-conference blocking, live `RESOURCE_SHORTAGE`, and tiered `HOSTILE_LANDING` homeland/ally breach alerts), `Standing Orders v1` phase autopilot (`autopilot.orders`), automated `housekeep`, `rebalance_production` with live efficiency smooth-transition protection, `upgrade_template_preset`, and `strategic_health` diagnostics.
 - **Battle-plan & crash protection**: Native `CompletePlan` / `COrderNewFrontCommand` (`0xD57D90` connected enemy-area matching), single-arrow or whole-army halt (`hoi4_execute_plan(executing=false)`), per-enemy & per-role front isolation, `hoi4_move_divisions(spread=true)` BFS anti-stacking retreat, zero-division order cleanup (preventing `0xB2E62E` crashes), dual-page W^X injection (`_winject_{asm,state,win32}`), and `fake_vtable` (full 70-slot `0x230`) cross-heap CRT free protection.
-- **7-Ratchet Architecture Guard**: **0 circular dependency cycles** (down from a 204-node SCC) and **0 layer violations** (strict L0→L4 unidirectional layering); see [AGENTS.md](AGENTS.md).
+- **7-Ratchet Architecture Guard**: **0 circular dependency cycles** (down from a 204-node SCC) and **0 layer violations** (strict L0→L4 unidirectional layering); see [tests/test_architecture_guard.py](tests/test_architecture_guard.py).
 
 ---
 

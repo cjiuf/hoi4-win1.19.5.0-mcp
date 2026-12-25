@@ -73,5 +73,6 @@ calling/hoi4_fastmem.pyd
 tools/win/hoi4_recalc.exe
 calling/profiles/
 
-# 2026-11-20: 编辑器/工具状态目录
+# 2026-11-20: 编辑器/工具状态目录与本地 Agent 规范文件（不入库）
 .mimosa/
+AGENTS.md

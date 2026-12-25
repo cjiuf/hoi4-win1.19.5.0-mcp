@@ -101,7 +101,7 @@
 ### 已实现的兜底与工程护栏
 - **代码级运营兜底**：内置红点门禁（`autopilot.reddots`，含和会强阻塞、实时资源缺额 `RESOURCE_SHORTAGE` 与本土/盟友登陆失守 `HOSTILE_LANDING` 分级告警）、`Standing Orders v1` 自动驾驶阶段机（`autopilot.orders`）、`housekeep` 常规管家、`rebalance_production` 产能配平与实时效率平滑换线、`upgrade_template_preset` 换编挪厂联动与 `strategic_health` 战略体检，防止模型空转或摆烂。
 - **战斗计划与安全防崩**：支持原生 `CompletePlan` / `COrderNewFrontCommand`（`0xD57D90` 敌对连通区匹配）、单条/整军转守（`hoi4_execute_plan(executing=false)`）、按敌国与集团军角色隔离前线、`hoi4_move_divisions(spread=true)` 自动分散撤军、0 师空订单清理（防 `0xB2E62E` 崩溃）、`winject` 双页 W^X 隔离（拆分为 `_winject_{asm,state,win32}`）与跨堆释放防护（`fake_vtable` 0x230 完整 70 槽）。
-- **7 重架构棘轮守卫**：全仓已达成 **0 循环依赖环（原 204 节点 SCC 清零）** 与 **0 跨层逆向依赖（严格 L0→L4 单向分层）**，见 [AGENTS.md](AGENTS.md)。
+- **7 重架构棘轮守卫**：全仓已达成 **0 循环依赖环（原 204 节点 SCC 清零）** 与 **0 跨层逆向依赖（严格 L0→L4 单向分层）**，见 [tests/test_architecture_guard.py](tests/test_architecture_guard.py)。
 
 ---
 
