@@ -13,9 +13,10 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 class FakeProcess:
     """基于地址段稀疏映射的内存读写假进程，支持结构体/数组/MSVC std::string 构造。"""
 
-    def __init__(self, base: int = 0x140000000, pid: int = 42424):
+    def __init__(self, base: int = 0x140000000, pid: int = 42424, default_zero: bool = False):
         self.base = int(base)
         self.pid = int(pid)
+        self.default_zero = bool(default_zero)
         self._mem: Dict[int, bytearray] = {}
         self.writes: List[Tuple[int, bytes]] = []
         self._alloc_cursor = 0x20000000
@@ -39,20 +40,67 @@ class FakeProcess:
         return None
 
     def read(self, addr: int, n: int) -> bytes:
+        addr = int(addr)
+        n = int(n)
         hit = self._locate(addr, n)
-        if hit is None:
-            raise OSError(f"FakeProcess 未映射地址读: {addr:#x}+{n}")
-        buf, off = hit
-        return bytes(buf[off : off + n])
-
-    def write(self, addr: int, data: bytes) -> None:
-        self.writes.append((int(addr), bytes(data)))
-        hit = self._locate(addr, len(data))
         if hit is not None:
             buf, off = hit
-            buf[off : off + len(data)] = data
+            return bytes(buf[off : off + n])
+        if not self.default_zero:
+            raise OSError(f"FakeProcess 未映射地址读: {addr:#x}+{n}")
+        # default_zero 模式：逐字节聚合跨稀疏段读取，未映射区域补零
+        out = bytearray(n)
+        for seg_base, buf in self._mem.items():
+            seg_end = seg_base + len(buf)
+            lo = max(addr, seg_base)
+            hi = min(addr + n, seg_end)
+            if lo < hi:
+                out[lo - addr : hi - addr] = buf[lo - seg_base : hi - seg_base]
+        return bytes(out)
+
+    def try_read(self, addr: int, n: int) -> Optional[bytes]:
+        try:
+            return self.read(addr, n)
+        except OSError:
+            return None
+
+    def put_bytes(self, addr: int, data: bytes) -> None:
+        """与 `write` 等价的语义化写入别名（兼容旧版 `_MemProc.put_bytes`）。"""
+        self.write(addr, data)
+
+    def write(self, addr: int, data: bytes) -> None:
+        addr = int(addr)
+        blob = bytes(data)
+        self.writes.append((addr, blob))
+        end = addr + len(blob)
+        hit = self._locate(addr, len(blob))
+        if hit is not None:
+            buf, off = hit
+            buf[off : off + len(blob)] = blob
+            if self.default_zero:
+                # 同步刷新其他与 [addr, end) 重叠的段，避免跨段读取回落到旧字节
+                for seg_base, other in list(self._mem.items()):
+                    if other is buf:
+                        continue
+                    lo = max(addr, seg_base)
+                    hi = min(end, seg_base + len(other))
+                    if lo < hi:
+                        other[lo - seg_base : hi - seg_base] = blob[lo - addr : hi - addr]
+            return
+        # 若新写入与已有段重叠，直接逐字节覆盖到重叠段并补齐未覆盖部分
+        if self.default_zero:
+            self._mem[addr] = bytearray(blob)
+            # 覆盖已被现有段包含的子范围，防止后续 _locate 读到旧值
+            for seg_base, buf in list(self._mem.items()):
+                if seg_base == addr:
+                    continue
+                seg_end = seg_base + len(buf)
+                lo = max(addr, seg_base)
+                hi = min(end, seg_end)
+                if lo < hi:
+                    buf[lo - seg_base : hi - seg_base] = blob[lo - addr : hi - addr]
         else:
-            self._mem[int(addr)] = bytearray(data)
+            self._mem[addr] = bytearray(blob)
 
     def u8(self, addr: int) -> int:
         return self.read(addr, 1)[0]
@@ -121,6 +169,97 @@ class FakeProcess:
             return ""
         src = addr if cap < 16 else self.u64(addr)
         return self.read(src, length).decode("utf-8", errors="replace")
+
+
+class FakeCountry:
+    """共享轻量国家句柄模型，统一替代各测试中重复手搓的 `_FakeCountry`。"""
+
+    def __init__(
+        self,
+        tag: str = "GER",
+        tag_id: int = 1,
+        ptr: int = 0x100000,
+        *,
+        pp: float = 100.0,
+        pp_daily: float = 2.0,
+        stability: float = 0.75,
+        war_support: float = 0.55,
+        civ: int = 32,
+        mil: int = 28,
+        dock: int = 10,
+        manpower: float = 500000.0,
+        fuel: float = 50000.0,
+        xp: Optional[Dict[str, float]] = None,
+    ):
+        self.tag = str(tag).upper()
+        self.tag_id = int(tag_id)
+        self.ptr = int(ptr)
+        self.pp = float(pp)
+        self.pp_daily = float(pp_daily)
+        self.stability = float(stability)
+        self.war_support = float(war_support)
+        self.civ = int(civ)
+        self.mil = int(mil)
+        self.dock = int(dock)
+        self.manpower_val = float(manpower)
+        self.fuel = float(fuel)
+        self.xp = dict(xp or {"army": 20.0, "navy": 10.0, "air": 10.0})
+
+    @property
+    def political_power(self) -> float:
+        return self.pp
+
+    @property
+    def civilian_factories(self) -> int:
+        return self.civ
+
+    @property
+    def military_factories(self) -> int:
+        return self.mil
+
+    @property
+    def naval_dockyards(self) -> int:
+        return self.dock
+
+    def manpower(self) -> float:
+        return self.manpower_val
+
+    @property
+    def experience(self) -> Dict[str, float]:
+        return dict(self.xp)
+
+    def summary(self) -> Dict[str, Any]:
+        return {
+            "tag": self.tag,
+            "political_power": self.pp,
+            "political_power_daily": self.pp_daily,
+            "stability": self.stability,
+            "war_support": self.war_support,
+            "civilian_factories": self.civ,
+            "military_factories": self.mil,
+            "naval_dockyards": self.dock,
+            "manpower": self.manpower_val,
+            "fuel": self.fuel,
+            "experience": dict(self.xp),
+        }
+
+
+class FakeInjector:
+    """共享离线注入器桩，记录远程调用与内存分配并支持自定义返回值分派。"""
+
+    def __init__(self, handler: Optional[Any] = None):
+        self.calls: List[Tuple[int, tuple]] = []
+        self.attached = True
+        self._handler = handler
+
+    def call(self, addr: int, args: tuple = (), **_kwargs: Any) -> int:
+        self.calls.append((int(addr), tuple(args)))
+        if callable(self._handler):
+            return int(self._handler(int(addr), tuple(args)))
+        return 1
+
+    def close(self) -> None:
+        self.attached = False
 
 
 class FakeGame:

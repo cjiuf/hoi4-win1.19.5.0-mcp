@@ -13,13 +13,16 @@ research/WINDOWS_1.19.5.md §101/§102.
 import io
 import os
 import re
-import struct
 import sys
+import types
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CALLING = os.path.abspath(os.path.join(HERE, "..", "..", "calling"))
-sys.path.insert(0, CALLING)
-sys.path.insert(0, HERE)
+ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+CALLING = os.path.join(ROOT, "calling")
+for _p in (ROOT, CALLING, HERE):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 FAILS = []
 
@@ -129,19 +132,53 @@ def test_air_ownership():
     check("SA_OWNER constant is 0x90", AW.SA_OWNER == 0x90)
     check("CAirWing vtable is 0x29F7748", AW.VT_AIRWING_MAIN == 0x29F7748)
     check("CAirWingPool vtable is 0x29F77D8", AW.VT_AIRWINGPOOL == 0x29F77D8)
-    import pedis
     check("vtable 0x29F7748 is CAirWing",
           vt_class(AW.VT_AIRWING_MAIN) == "CAirWing", str(vt_class(AW.VT_AIRWING_MAIN)))
     check("vtable 0x29F77D8 is CAirWingPool",
           vt_class(AW.VT_AIRWINGPOOL) == "CAirWingPool",
           str(vt_class(AW.VT_AIRWINGPOOL)))
 
-    # The old heuristic must be gone: german_wings takes a tag and delegates.
-    check("german_wings accepts an explicit tag", "tag" in AW.german_wings.__code__.co_varnames)
-    check("country_wings exists", callable(getattr(AW, "country_wings", None)))
-    check("no 'id-1 block' guessing left in the source",
-          "contiguous run 1..k" not in AW.german_wings.__doc__.replace("\n", " ")
-          or "heuristic" in AW.german_wings.__doc__)
+    # 离线行为验证：german_wings 接受显式 tag 并委托 country_wings，
+    # 严格按 CStrategicAir+0x90 == tag_id 过滤，绝不按 id-1 连续段猜测。
+    sa_ger, sa_eng = 0x30000000, 0x31000000
+    u32_mem = {
+        sa_ger + AW.SA_OWNER: 1,
+        sa_eng + AW.SA_OWNER: 2,
+    }
+
+    class _FakeProc:
+        def u32(self, addr):
+            return u32_mem[addr]
+
+    class _FakeAirGame:
+        def __init__(self):
+            self.p = _FakeProc()
+
+        def _c(self, tag=None):
+            t = str(tag or "GER").upper()
+            return types.SimpleNamespace(tag=t, tag_id=(2 if t == "ENG" else 1))
+
+    fake_wings = [
+        {"ptr": 0x40000010, "handle": (1 << 32) | 69, "pool": 0x41000010, "sa": sa_ger, "type": "fighter"},
+        {"ptr": 0x40000020, "handle": (100 << 32) | 69, "pool": 0x41000020, "sa": sa_eng, "type": "fighter"},
+        {"ptr": 0x40000030, "handle": (250 << 32) | 69, "pool": 0x41000030, "sa": sa_eng, "type": "cas"},
+    ]
+    fake_state = {"planes": 100, "mission": 0, "mission_name": "none", "mission_on": False}
+    fg = _FakeAirGame()
+    with mock.patch.object(AW, "all_wings", return_value=fake_wings), \
+         mock.patch.object(AW, "airbase_wings", return_value={}), \
+         mock.patch.object(AW, "wing_state", return_value=fake_state):
+        eng_res = AW.german_wings(fg, tag="ENG")
+        ger_res = AW.german_wings(fg)
+
+    eng_ids = [w["id"] for w in eng_res.get("wings", [])]
+    ger_ids = [w["id"] for w in ger_res.get("wings", [])]
+    check("german_wings accepts explicit tag and delegates to country_wings",
+          eng_res.get("ok") is True and eng_res.get("tag") == "ENG" and eng_res.get("owner_tag_id") == 2,
+          repr(eng_res))
+    check("ownership filters non-contiguous ids strictly via CStrategicAir+0x90 (no id-1 heuristic)",
+          eng_ids == [100, 250] and ger_ids == [1],
+          "eng=%r ger=%r" % (eng_ids, ger_ids))
 
     # CAirWing ctor (0xFDDCE0) clears the pool slot at +0x38 (`mov [rdi+0x38],r13`)
     check("CAirWing ctor touches the pool slot at +0x38",
@@ -154,17 +191,35 @@ def test_air_ownership():
 # ------------------------------------------------------------------- attach
 def test_attach_wiring():
     print("\n[attach]  hoi4_attach_air_wings no longer refuses")
-    import inspect
     mcp_dir = os.path.abspath(os.path.join(CALLING, "..", "mcp"))
     if mcp_dir not in sys.path:
         sys.path.insert(0, mcp_dir)
     import server as _srv
-    blk = inspect.getsource(_srv._attach_air)
+
+    air_mod = sys.modules[_srv._attach_air.__module__]
+    captured = []
+
+    def _fake_air_ger_attach(args):
+        captured.append(dict(args))
+        return {"ok": True, "attached": 3, "tag": args.get("tag"), "via": "verified_pe"}
+
+    # 在 win32 下不传 allow_unverified 以及显式传 allow_unverified=False 均必须直接放行至 _air_ger_attach
+    with mock.patch.object(sys, "platform", "win32"), \
+         mock.patch.object(air_mod, "_air_ger_attach", side_effect=_fake_air_ger_attach):
+        res_default = _srv._attach_air({"tag": "GER"})
+        res_false = _srv.HANDLERS["hoi4_attach_air_wings"]({"tag": "ENG", "allow_unverified": False})
+
     desc = next(t["description"] for t in _srv.TOOLS if t["name"] == "hoi4_attach_air_wings")
-    check("the win32 refusal gate is gone", "win32 and not a.get" not in blk)
-    check("it always routes to the verified attach path",
-          "_air_ger_attach(a)" in blk)
-    check("the docstring no longer claims it refuses", "Refuses by default" not in desc)
+    check("win32 default call is not refused and routes to _air_ger_attach",
+          res_default == {"ok": True, "attached": 3, "tag": "GER", "via": "verified_pe"}
+          and captured[0] == {"tag": "GER"},
+          repr(res_default))
+    check("win32 allow_unverified=False via handler routes to _air_ger_attach",
+          res_false == {"ok": True, "attached": 3, "tag": "ENG", "via": "verified_pe"}
+          and captured[1] == {"tag": "ENG", "allow_unverified": False},
+          repr(res_false))
+    check("MCP tool schema description no longer claims it refuses",
+          "Refuses by default" not in desc)
 
 
 if __name__ == "__main__":

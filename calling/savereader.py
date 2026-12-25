@@ -7,7 +7,8 @@ be resolved exactly rather than guessed.
 Entirely file-based: it never touches the running game, apart from reading the
 token table from memory once. After that it works from the cache file alone.
 """
-import os, pickle, struct
+import os
+import struct
 
 MAGIC = b"HOI4bin"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -151,7 +152,8 @@ def decode_date(raw, epoch_offset=0):
 
 
 def meta(path, tokens):
-    d = open(path, "rb").read(512)
+    with open(path, "rb") as _fh:
+        d = _fh.read(512)
     r = Reader(d, tokens)
     out = {}
     while r.i < len(d) - 8:
@@ -238,7 +240,8 @@ def industry_by_country(path, tokens=None, states_offset=None):
     """Per-country factory, dockyard and manpower totals, from the states section."""
     tokens = tokens or load_tokens()
     rev = {v: k for k, v in tokens.items()}
-    d = open(path, "rb").read()
+    with open(path, "rb") as _fh:
+        d = _fh.read()
     if states_offset is None:
         # pick the `states = {` block with the most states in it
         pat = struct.pack("<HHH", rev["states"], EQ, OPEN)
@@ -299,7 +302,8 @@ def compare(path, tags, tokens=None):
     """
     tokens = tokens or load_tokens()
     rev = {v: k for k, v in tokens.items()}
-    d = open(path, "rb").read()
+    with open(path, "rb") as _fh:
+        d = _fh.read()
     j = d.find(struct.pack("<HHH", rev["states"], EQ, OPEN))
     states, _ = parse_block(d, j + 6, tokens)
     res = {}

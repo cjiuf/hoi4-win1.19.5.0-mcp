@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+"""复测 10、复测 11 与公开仓安全审计离线回归测试。"""
 import os
 import sys
 import unittest
@@ -7,71 +8,19 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from tests.retest7._common import (  # noqa: F401
-    AW, DIP, HK, MC, MCP, PW, RD, ROOT, SS, TE, TL,
-    _MemProc, check, cmdwin, counts, FAILURES, game_mod,
-    json, mock, reset_counts, struct, tempfile, time, types,
+from tests.retest7._common import (
+    AW, DIP, FAILURES, HK, MC, MCP, RD, TE,
+    _MemProc, check, counts, game_mod, reset_counts, types,
 )
 
 
 # ===================================================================== 13. 复测 10 全 12 项专测 (A-1~A-4, B-1~B-8)
-def test_retest10_all_fixes():
-    print("\n== 13. 复测 10 (A-1~A-4, B-1~B-8): 倒挂删单拆弹 / 进攻线敌区匹配 / 敌国前线隔离 / B组全部缺陷 ==")
-    import armyops_win as AW
-    import events_win as EW
-    import templedit as TE
-    import macros as MC
-    from autopilot.reddots import engine as RD
-    import housekeep as HK
-    import movemicro as MM
-    import frontd as FD
-    from process import winject as WJ
-    import server as MCP
-    import game as GM
-
-    class _MemProc10:
-        def __init__(self, base=0x7FF600000000):
-            self.base = base
-            self.pid = 32488
-            self.mem = {}
-
-        def va(self, rva):
-            return self.base + rva
-
-        def put(self, addr, raw):
-            for i, b in enumerate(raw):
-                self.mem[addr + i] = b
-
-        def put_u64(self, addr, v):
-            self.put(addr, struct.pack("<Q", v))
-
-        def put_i32(self, addr, v):
-            self.put(addr, struct.pack("<i", v))
-
-        def read(self, addr, n):
-            return bytes(self.mem.get(addr + i, 0) for i in range(n))
-
-        def write(self, addr, raw):
-            self.put(addr, raw)
-
-        def u64(self, addr):
-            return struct.unpack("<Q", self.read(addr, 8))[0]
-
-        def i32(self, addr):
-            return struct.unpack("<i", self.read(addr, 4))[0]
-
-        def i64(self, addr):
-            return struct.unpack("<q", self.read(addr, 8))[0]
-
-        def u8(self, addr):
-            return self.read(addr, 1)[0]
-
-    # --- A-2: manual_offensive 参数顺序 (root, child) + 倒挂孤儿识别与 0x10B5D50 安全拆弹 ---
-    p = _MemProc10()
+def _retest10_a2_order_children_and_delete():
+    # A-2: manual_offensive 参数顺序 (root, child) + 倒挂孤儿识别与 0x10B5D50 安全拆弹
+    p = _MemProc(base=0x7FF600000000, pid=32488)
     og = 0x15d10000000
     root_ptr = 0x15d10001000
     kid_ptr = 0x15d10002000
-    # 构造 og+0x98 -> [root_ptr]
     og_ord_arr = 0x15d10003000
     p.put_u64(og_ord_arr, root_ptr)
     p.put_u64(og + AW.OG_ORDERS, og_ord_arr)
@@ -91,7 +40,7 @@ def test_retest10_all_fixes():
     p.put_i32(kid_ptr + AW.OI_TYPE, 1)
     p.put_i32(kid_ptr + AW.OI_ID, 40)
     p.put_i32(kid_ptr + AW.OI_ASSIGNED + 0xC, 0)
-    p.put(kid_ptr + AW.OI_EXECUTING, b"\x01")
+    p.put_bytes(kid_ptr + AW.OI_EXECUTING, b"\x01")
 
     g_a2 = types.SimpleNamespace(p=p, _inj=object())
     kids_read = AW.order_children(g_a2, og)
@@ -101,24 +50,25 @@ def test_retest10_all_fixes():
 
     # 验证 delete_order 删父订单 39 时调用 0x10B5D50 解绑倒挂孤儿 40，然后原生删 39 成功
     a2_calls = []
+
     def _fake_call_a2(addr, args=(), **kw):
         a2_calls.append((addr - p.base, args))
         if addr == p.base + AW.FN_ORDER_DETACH_ALL:
-            # 模拟 0x10B5D50 清空 root+0x1E0 链接
             p.put_i32(root_ptr + 0x1E0 + 12, 0)
             return 0
         return 1
+
     g_a2.call = _fake_call_a2
-    orig_post_del = AW._post_delete_order_cmd
-    orig_set_exe = AW.set_order_executing
+    orig_post_del, orig_set_exe = AW._post_delete_order_cmd, AW.set_order_executing
     try:
         def _mock_post_del(g_, og_, oid_):
             if oid_ == 39:
                 p.put_i32(og + AW.OG_ORDERS + 12, 0)
                 return True, ""
             return False, "COrderDeleteCommand::CanExecute refused (no such order %d)" % oid_
+
         AW._post_delete_order_cmd = _mock_post_del
-        AW.set_order_executing = lambda g_, c_, on=False: p.put(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
+        AW.set_order_executing = lambda g_, c_, on=False: p.put_bytes(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
         r_del39 = AW.delete_order(g_a2, og, 39)
         check("A-2 delete_order 遇倒挂孤儿 40 自动 0x10B5D50 解绑并成功删除父订单 39",
               r_del39["ok"] and 40 in r_del39.get("deleted_children", [])
@@ -126,24 +76,23 @@ def test_retest10_all_fixes():
               and any(rva == AW.FN_ORDER_DETACH_ALL and a == (kid_ptr,) for rva, a in a2_calls),
               (r_del39, a2_calls))
     finally:
-        AW._post_delete_order_cmd = orig_post_del
-        AW.set_order_executing = orig_set_exe
+        AW._post_delete_order_cmd, AW.set_order_executing = orig_post_del, orig_set_exe
 
     # 验证 manual_offensive 调用 0x10B4EC0 时实参顺序已修正为 (parent=root, child=o)
     p.put_i32(og + AW.OG_ORDERS + 12, 1)
     mo_calls = []
     new_kid = 0x15d10002500
     p.put_u64(new_kid, p.base + AW.VT_ORDER_INSTANCE)
+
     def _fake_call_mo(addr, args=(), **kw):
         mo_calls.append((addr - p.base, args))
-        if addr == p.base + AW.FN_ORDER_FACTORY:
-            return new_kid
-        return 0
+        return new_kid if addr == p.base + AW.FN_ORDER_FACTORY else 0
+
     g_mo = types.SimpleNamespace(p=p, _inj=object(), call=_fake_call_mo)
     orig_mkint = AW._mkintarray
     try:
         AW._mkintarray = lambda g_, vs: 0x15d10009000
-        mok, merr, moptr = AW.manual_offensive(g_mo, og, 39, [68, 391])
+        mok, merr, _moptr = AW.manual_offensive(g_mo, og, 39, [68, 391])
         sp_call = [a for rva, a in mo_calls if rva == AW.FN_ORDER_SETPARENT]
         check("A-2 manual_offensive 以正确顺序 (root, child) 调用 0x10B4EC0",
               mok and sp_call == [(root_ptr, new_kid)],
@@ -151,7 +100,11 @@ def test_retest10_all_fixes():
     finally:
         AW._mkintarray = orig_mkint
 
-    # --- A-1 & A-3: area_matches_front (0xD57D90 连通敌区) + offensive_line 严禁 0 师假阳性 ---
+
+def _retest10_a1_a3_offensive_line():
+    # A-1 & A-3: area_matches_front (0xD57D90 连通敌区) + offensive_line 严禁 0 师假阳性
+    p = _MemProc(base=0x7FF600000000, pid=32488)
+    og = 0x15d10000000
     th = 0x15d10004000
     p.put_u64(og + AW.OG_THEATRE, th)
     p.put_i32(th + 0x48, 1)  # GER idx=1
@@ -183,7 +136,7 @@ def test_retest10_all_fixes():
             True, "", {"children": [{"id": 99, "root": 39, "type": 1, "assigned": 0, "executing": 1}]}
         )
         AW.assigned_of = lambda g_, og_, oid_: 22
-        g_off = object.__new__(GM.Game)
+        g_off = object.__new__(game_mod.Game)
         r_zero = g_off.offensive_line(og, 39, [68], enemy_tag="HOL")
         check("A-1 Game.offensive_line 子命令 assigned==0 时强制返回 ok=False",
               r_zero["ok"] is False and r_zero.get("blocked_by") == "zero_assigned_offensive_child",
@@ -199,21 +152,24 @@ def test_retest10_all_fixes():
         AW.engine_offensive = orig_eng_off
         AW.assigned_of = orig_asg_of
 
-    # --- A-4: plan_front 按敌国子区间切片 + 严禁动马奇诺方向集团军 ---
+
+def _retest10_a4_plan_front_hol():
+    # A-4: plan_front 按敌国子区间切片 + 严禁动马奇诺方向集团军
+    import armyops as AO
+    p = _MemProc(base=0x7FF600000000, pid=32488)
     og_hol = 0x15d10010000
     og_fra = 0x15d10010200
     ord_hol_p = 0x15d10011000
     ord_fra_p = 0x15d10011200
-    p.put(og_hol + AW.OG_IS_GROUP, b"\x00")
-    p.put(og_fra + AW.OG_IS_GROUP, b"\x00")
-    # ord_hol 面向 HOL 省 3444, 6622, 11346; ord_fra 面向 FRA 省 11640, 6712, 6542
+    p.put_bytes(og_hol + AW.OG_IS_GROUP, b"\x00")
+    p.put_bytes(og_fra + AW.OG_IS_GROUP, b"\x00")
     for op_p, pvs in ((ord_hol_p, [3444, 6622, 11346]), (ord_fra_p, [11640, 6712, 6542])):
         buf = op_p + 0x100
         for i_, pv_ in enumerate(pvs):
             p.put_i32(buf + 4 * i_, pv_)
         p.put_u64(op_p + 0x70, buf)
         p.put_i32(op_p + 0x7C, len(pvs))
-    import armyops as AO
+
     orig_ao_ogs = AO.orders_groups
     orig_ft = AW.fronts_towards
     orig_tp = AW.target_provinces
@@ -234,7 +190,7 @@ def test_retest10_all_fixes():
             [{"id": 46, "type": 2, "ptr": hex(ord_fra_p), "root_front": [66, 10], "root_section": 1, "from": 0, "to": 50000}]
         )
         AW.divisions_of = lambda g_, o_: [0x1] * 12
-        g_pf = object.__new__(GM.Game)
+        g_pf = object.__new__(game_mod.Game)
         g_pf.p = p
         g_pf._c = lambda tag=None: types.SimpleNamespace(tag="GER")
         g_pf.wars = lambda tag=None: {"enemies": ["HOL", "FRA"]}
@@ -254,7 +210,9 @@ def test_retest10_all_fixes():
         AW.orders = orig_aw_ords
         AW.divisions_of = orig_aw_divs
 
-    # --- B-1: hoi4_combat_report 默认 compact=True 无 deprecated 副本且 top-10 ---
+
+def _retest10_b1_combat_report_compact():
+    # B-1: hoi4_combat_report 默认 compact=True 无 deprecated 副本且 top-10
     import combat as CB
     orig_cb_c, orig_cb_a, orig_cb_adc, orig_mcp_g = CB.combats, CB.activity, CB.active_division_combats, MCP.game
     try:
@@ -275,19 +233,22 @@ def test_retest10_all_fixes():
     finally:
         CB.combats, CB.activity, CB.active_division_combats, MCP.game = orig_cb_c, orig_cb_a, orig_cb_adc, orig_mcp_g
 
-    # --- B-2: set_production_amount 遇单舰船坞上限缩步打满 9->10 并报 hit_line_cap ---
+
+def _retest10_b2_dockyard_line_cap():
+    # B-2: set_production_amount 遇单舰船坞上限缩步打满 9->10 并报 hit_line_cap
+    p = _MemProc(base=0x7FF600000000, pid=32488)
     line_ptr = 0x15d10020000
     prod_ptr = 0x15d10021000
     lines_arr = 0x15d10022000
     c_ptr = 0x15d10023000
-    p.put_u64(c_ptr + GM.CO_PRODUCTION, prod_ptr)
+    p.put_u64(c_ptr + game_mod.CO_PRODUCTION, prod_ptr)
     p.put_u64(lines_arr, line_ptr)
-    p.put_u64(prod_ptr + GM.PS_MIL_LINES, lines_arr)
-    p.put_i32(prod_ptr + GM.PS_MIL_LINES + 8, 1)
-    p.put_i32(prod_ptr + GM.PS_MIL_LINES + 12, 1)
-    p.put_i32(line_ptr + GM.ML_FACTORIES, 9)
+    p.put_u64(prod_ptr + game_mod.PS_MIL_LINES, lines_arr)
+    p.put_i32(prod_ptr + game_mod.PS_MIL_LINES + 8, 1)
+    p.put_i32(prod_ptr + game_mod.PS_MIL_LINES + 12, 1)
+    p.put_i32(line_ptr + game_mod.ML_FACTORIES, 9)
     p.put_i32(line_ptr + 0xE8, 9)
-    g_b2 = object.__new__(GM.Game)
+    g_b2 = object.__new__(game_mod.Game)
     g_b2.p = p
     g_b2._c = lambda tag=None: types.SimpleNamespace(tag="GER", ptr=c_ptr)
     g_b2.handle_of = lambda ptr_: {"type": 57, "id": 196}
@@ -298,6 +259,7 @@ def test_retest10_all_fixes():
     }
     g_b2.production_lines = lambda tag=None, include_obsolete=True: [{"index": 0, "equipment": "ship_hull_light_2"}]
     g_b2._settle = lambda s=0.1: None
+
     def _mock_send_b2(cmd_name, fields, tag=None):
         st = int(fields["amount"])
         if st >= 0x80000000:
@@ -306,8 +268,9 @@ def test_retest10_all_fixes():
         # 模拟引擎 CanExecute: 驱逐舰最大单线船坞 = 10
         if 0 <= cur_r + st <= 10:
             p.put_i32(line_ptr + 0xE8, cur_r + st)
-            p.put_i32(line_ptr + GM.ML_FACTORIES, cur_r + st)
+            p.put_i32(line_ptr + game_mod.ML_FACTORIES, cur_r + st)
         return {"ok": True}
+
     g_b2.send_command = _mock_send_b2
     r_b2 = g_b2.set_production_amount(0, 12)
     check("B-2 驱逐舰线 9->12 自动缩步打满到 10，并明确报 hit_line_cap=True（非暂停误报）",
@@ -316,7 +279,9 @@ def test_retest10_all_fixes():
           and "PAUSED" not in r_b2["note"],
           r_b2)
 
-    # --- B-3: rebalance_production 战斗机权重优先（不被腰斩到 7 厂）---
+
+def _retest10_b3_rebalance_fighter_priority():
+    # B-3: rebalance_production 战斗机权重优先（不被腰斩到 7 厂）
     g_b3 = types.SimpleNamespace(
         player_tag=lambda: "GER",
         production_lines=lambda tag=None, include_obsolete=False: [
@@ -343,25 +308,49 @@ def test_retest10_all_fixes():
           ft_tgt >= 12 and ft_tgt > cas_tgt,
           (ft_tgt, cas_tgt, b3_after))
 
-    # --- B-4: housekeep_divisions 所有军已有 type-2 订单时不触发 activate_army_battleplans ---
+
+def _retest10_b4_housekeep_skip_ordered_fronts():
+    # B-4: housekeep_divisions 所有军已有 type-2 订单时不触发 activate_army_battleplans
+    p = _MemProc(base=0x7FF600000000, pid=32488)
+    og = 0x15d10000000
+    root_ptr = 0x15d10001000
+    og_ord_arr = 0x15d10003000
+    p.put_u64(og_ord_arr, root_ptr)
+    p.put_u64(og + AW.OG_ORDERS, og_ord_arr)
+    p.put_i32(og + AW.OG_ORDERS + 8, 1)
+    p.put_i32(og + AW.OG_ORDERS + 12, 1)
+    p.put_u64(root_ptr, p.base + AW.VT_ORDER_INSTANCE)
+    p.put_i32(root_ptr + AW.OI_TYPE, 2)
+    p.put_i32(root_ptr + AW.OI_ID, 39)
+
     class _FakeHKAllOrdered(HK.HousekeepMixin):
         def __init__(self):
             self.bp_called = 0
             self.p = p
-        def unassigned_divisions(self, tag=None): return []
+
+        def unassigned_divisions(self, tag=None):
+            return []
+
         def order_groups(self, tag=None):
             return {"groups": [{"ptr": hex(og), "is_army_group": False, "divisions": 20, "leader_ptr": "0x1"}]}
-        def available_generals(self, tag=None): return {"generals": []}
+
+        def available_generals(self, tag=None):
+            return {"generals": []}
+
         def activate_army_battleplans(self, enemy, tag=None, **kw):
             self.bp_called += 1
             return {"ok": True}
+
     hk_ao = _FakeHKAllOrdered()
     r_hk_ao = hk_ao.housekeep_divisions()
     check("B-4 housekeep_divisions 所有军已有前线时跳过重画前线（bp_called==0）",
           hk_ao.bp_called == 0 and (r_hk_ao.get("battleplans") or {}).get("skipped") == "all_armies_already_have_front_orders",
           (hk_ao.bp_called, r_hk_ao))
 
-    # --- B-5: Clausewitz NOT=NOR + ruling_ideology + _positive_tag 不误匹配 NOT ---
+
+def _retest10_b5_clausewitz_not_and_ctx_triggers():
+    # B-5: Clausewitz NOT=NOR + ruling_ideology + _positive_tag 不误匹配 NOT
+    import events_win as EW
     not_node = [("NOT", [("TAG", "GER"), ("TAG", "ITA"), ("TAG", "FRA")])]
     check("B-5 NOT={TAG=GER TAG=ITA TAG=FRA} 对 GER 求值为 False（NOR 语义）且 _positive_tag 为 False",
           EW._trig(not_node, "GER") is False
@@ -381,33 +370,39 @@ def test_retest10_all_fixes():
           (EW._trig([("NOT", [("TAG", "HUN")]), ("has_government", "fascism")], "GER", ctx=ctx_gov),
            EW._trig([("has_capitulated", "no")], "GER", ctx=ctx_gov)))
 
-    # --- B-6: templedit 无效支援连必须返回 ok=False，dry_run 返回 applied=False，合法 key 校验 ---
+
+def _retest10_b6_templedit_support_validation():
+    # B-6: templedit 无效支援连必须返回 ok=False，dry_run 返回 applied=False，合法 key 校验
+    import templedit as TEDIT
+    p = _MemProc(base=0x7FF600000000, pid=32488)
     tptr = 0x15d10030000
     p.put_u64(tptr, p.base + 0x29CC350)
-    orig_ta, orig_plan = TE._pe_template_arrays, TE._pe_plan
+    orig_ta, orig_plan = TEDIT._pe_template_arrays, TEDIT._pe_plan
     try:
-        TE._pe_template_arrays = lambda g_, t_: {
+        TEDIT._pe_template_arrays = lambda g_, t_: {
             "line": {"ptrs": [0x1], "names": ["infantry"], "size": 1},
             "support": {"ptrs": [0x2], "names": ["engineer"], "size": 1},
         }
-        TE._pe_plan = lambda g_, arr_, cnts_, lbl_: (
+        TEDIT._pe_plan = lambda g_, arr_, cnts_, lbl_: (
             (None, "no subunit named 'bogus_company'") if lbl_ == "support" else (None, None)
         )
         g_te = types.SimpleNamespace(p=p, player=lambda: types.SimpleNamespace(tag_id=1))
-        r_te_bad = TE._pe_edit_template(g_te, tptr, None, False, {"bogus_company": 1})
+        r_te_bad = TEDIT._pe_edit_template(g_te, tptr, None, False, {"bogus_company": 1})
         check("B-6 无效支援连返回 ok=False, applied=False, stage='support'（不再假阳性）",
               r_te_bad["ok"] is False and r_te_bad.get("applied") is False
               and r_te_bad.get("stage") == "support" and "bogus_company" in r_te_bad.get("error", ""),
               r_te_bad)
     finally:
-        TE._pe_template_arrays, TE._pe_plan = orig_ta, orig_plan
+        TEDIT._pe_template_arrays, TEDIT._pe_plan = orig_ta, orig_plan
     check("B-6 _is_valid_subunit_key 过滤乱码与 '---'，放行 logistics_company",
-          TE._is_valid_subunit_key("logistics_company") is True
-          and TE._is_valid_subunit_key("---") is False
-          and TE._is_valid_subunit_key("p]]\x01\x00") is False,
+          TEDIT._is_valid_subunit_key("logistics_company") is True
+          and TEDIT._is_valid_subunit_key("---") is False
+          and TEDIT._is_valid_subunit_key("p]]\x01\x00") is False,
           None)
 
-    # --- B-7: ARMY_XP_CAP 首档 150 + 实际消耗 >=10 XP 自动清零 ack_streaks ---
+
+def _retest10_b7_army_xp_tier_and_streak_reset():
+    # B-7: ARMY_XP_CAP 首档 150 + 实际消耗 >=10 XP 自动清零 ack_streaks
     check("B-7 xp_tiers 首档已校准为 150",
           RD.DEFAULT_CONFIG["xp_tiers"][0] == 150,
           RD.DEFAULT_CONFIG["xp_tiers"])
@@ -434,7 +429,11 @@ def test_retest10_all_fixes():
         RD._scan_raw = orig_scan
         RD._STATES.clear()
 
-    # --- B-8: hoi4_clear_dirty_injector 与 hoi4_debug_eval 访问 winject ---
+
+def _retest10_b8_debug_eval_and_clear_dirty():
+    # B-8: hoi4_clear_dirty_injector 与 hoi4_debug_eval 访问 winject
+    from process import winject as WJ
+    p = _MemProc(base=0x7FF600000000, pid=32488)
     WJ._DIRTY_PIDS.add(32488)
     fake_inj = types.SimpleNamespace(pid=32488, dirty=True)
     orig_mcp_g2, orig_alive2 = MCP.game, MCP._is_pid_alive
@@ -454,52 +453,30 @@ def test_retest10_all_fixes():
         MCP.game, MCP._is_pid_alive = orig_mcp_g2, orig_alive2
 
 
-def test_retest11_all_fixes():
-    print("\n== 14. 复测 11 (P0-1/P0-2/P1-2/P2-1/P2-2/lar_news.1) 回归验证 ==")
-    import armyops_win as AW
-    import armyops as AO
-    import events_win as EW
-    import movemicro as MM
-    import mapdata as MD
-    import unitorders as UO
-    import game as G_MOD
-    import server as MCP
+def test_retest10_all_fixes():
+    print("\n== 13. 复测 10 (A-1~A-4, B-1~B-8): 倒挂删单拆弹 / 进攻线敌区匹配 / 敌国前线隔离 / B组全部缺陷 ==")
+    _retest10_a2_order_children_and_delete()
+    _retest10_a1_a3_offensive_line()
+    _retest10_a4_plan_front_hol()
+    _retest10_b1_combat_report_compact()
+    _retest10_b2_dockyard_line_cap()
+    _retest10_b3_rebalance_fighter_priority()
+    _retest10_b4_housekeep_skip_ordered_fronts()
+    _retest10_b5_clausewitz_not_and_ctx_triggers()
+    _retest10_b6_templedit_support_validation()
+    _retest10_b7_army_xp_tier_and_streak_reset()
+    _retest10_b8_debug_eval_and_clear_dirty()
 
-    class _Mem:
-        def __init__(self, base=0x140000000):
-            self.base = base
-            self.pid = 32488
-            self.buf = {}
-        def put(self, addr, data: bytes):
-            for i, b in enumerate(data):
-                self.buf[addr + i] = b
-        def put_u64(self, addr, v):
-            self.put(addr, struct.pack("<Q", v))
-        def put_i32(self, addr, v):
-            self.put(addr, struct.pack("<i", v))
-        def put_i64(self, addr, v):
-            self.put(addr, struct.pack("<q", v))
-        def read(self, addr, n):
-            return bytes(self.buf.get(addr + i, 0) for i in range(n))
-        def u64(self, addr):
-            return struct.unpack("<Q", self.read(addr, 8))[0]
-        def i32(self, addr):
-            return struct.unpack("<i", self.read(addr, 4))[0]
-        def i64(self, addr):
-            return struct.unpack("<q", self.read(addr, 8))[0]
-        def u8(self, addr):
-            return self.read(addr, 1)[0]
-        def write(self, addr, data: bytes):
-            self.put(addr, data)
 
-    # --- P0-1: order_children 移除 0..0x3C0 盲扫（不再误抓 +0x2B8 里的 195 卡死 delete_order(37)） ---
-    p = _Mem()
+# ===================================================================== 14. 复测 11 (P0-1/P0-2/P1-2/P2-1/P2-2/lar_news.1)
+def _retest11_p0_1_order_children_and_delete():
+    # P0-1: order_children 移除 0..0x3C0 盲扫（不再误抓 +0x2B8 里的 195 卡死 delete_order(37)）
+    p = _MemProc(base=0x140000000, pid=32488)
     og = 0x15e10001000
     other_og = 0x15e10001800
     root37 = 0x15e10002000
-    ext195 = 0x15e10002400    # 落在 root+0x2B8 的外部/反向关联订单（非 +0x1F8 / +0x2D0）
+    ext195 = 0x15e10002400       # 落在 root+0x2B8 的外部/反向关联订单（非 +0x1F8 / +0x2D0）
     foreign_kid = 0x15e10002800  # 落在 +0x1F8 但属于别的集团军 (owner_group != og)
-    real_kid55 = 0x15e10002C00   # 真实本军子订单 (+0x1F8)
 
     ord_arr = 0x15e10003000
     p.put_u64(ord_arr, root37)
@@ -549,14 +526,16 @@ def test_retest11_all_fixes():
     orig_set_exe = AW.set_order_executing
     try:
         posted_del_ids = []
+
         def _mock_del37(g_, og_, oid_):
             posted_del_ids.append(oid_)
             if oid_ == 37:
                 p.put_i32(og + AW.OG_ORDERS + 12, 0)
                 return True, ""
             return False, "COrderDeleteCommand::CanExecute refused (no such order %d)" % oid_
+
         AW._post_delete_order_cmd = _mock_del37
-        AW.set_order_executing = lambda g_, c_, on=False: p.put(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
+        AW.set_order_executing = lambda g_, c_, on=False: p.put_bytes(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
         r_del37 = AW.delete_order(g_p01, og, 37)
         check("P0-1 delete_order(37) 不再被 +0x2B8 外部订单或跨军节点死锁，一次删除成功",
               r_del37["ok"] is True and posted_del_ids == [37] and r_del37["remaining_orders"] == 0,
@@ -565,31 +544,50 @@ def test_retest11_all_fixes():
         AW._post_delete_order_cmd = orig_post_del
         AW.set_order_executing = orig_set_exe
 
-    # --- P0-2: 单条 type-1 进攻线 / 前线 / 整军转守开关 ---
+
+def _retest11_p0_2_halt_offensive_and_execute_plan():
+    # P0-2: 单条 type-1 进攻线 / 前线 / 整军转守开关
+    p = _MemProc(base=0x140000000, pid=32488)
+    og = 0x15e10001000
+    root37 = 0x15e10002000
+    real_kid55 = 0x15e10002C00
+    ord_arr = 0x15e10003000
+    arr_1f8 = 0x15e10003400
+    p.put_u64(ord_arr, root37)
+    p.put_u64(og + AW.OG_ORDERS, ord_arr)
+    p.put_i32(og + AW.OG_ORDERS + 8, 1)
     p.put_i32(og + AW.OG_ORDERS + 12, 1)
+    p.put_u64(root37, p.base + AW.VT_ORDER_INSTANCE)
+    p.put_i32(root37 + AW.OI_TYPE, 2)
+    p.put_i32(root37 + AW.OI_ID, 37)
+    p.put_u64(root37 + 0x38, og)
+    p.put_i32(root37 + AW.OI_ASSIGNED + 0xC, 25)
     p.put_u64(arr_1f8, real_kid55)
+    p.put_u64(root37 + 0x1F8, arr_1f8)
+    p.put_i32(root37 + 0x1F8 + 8, 2)
     p.put_i32(root37 + 0x1F8 + 12, 1)
     p.put_u64(real_kid55, p.base + AW.VT_ORDER_INSTANCE)
     p.put_i32(real_kid55 + AW.OI_TYPE, 1)
     p.put_i32(real_kid55 + AW.OI_ID, 55)
     p.put_i32(real_kid55 + AW.OI_ASSIGNED + 0xC, 22)
     p.put_u64(real_kid55 + 0x38, og)
-    p.put(real_kid55 + AW.OI_EXECUTING, b"\x01")
+    p.put_bytes(real_kid55 + AW.OI_EXECUTING, b"\x01")
 
-    orig_exec_plan = AW.execute_plan
-    orig_set_exe2 = AW.set_order_executing
+    g_p02 = types.SimpleNamespace(p=p, _inj=object())
+    orig_exec_plan, orig_set_exe2 = AW.execute_plan, AW.set_order_executing
     try:
         exec_calls = []
+
         def _fake_exec_plan(g_, og_, oid_=0, flag_=0):
             exec_calls.append((oid_, flag_))
             if oid_ in (55, 37, 0):
-                p.put(real_kid55 + AW.OI_EXECUTING, b"\x01" if flag_ else b"\x00")
+                p.put_bytes(real_kid55 + AW.OI_EXECUTING, b"\x01" if flag_ else b"\x00")
             return True, "", 0x9999
-        AW.execute_plan = _fake_exec_plan
-        AW.set_order_executing = lambda g_, c_, on=False: p.put(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
 
-        # 1) 单条 type-1 子订单 55 关停 (executing=False)
-        r_halt55 = AW.set_plan_executing(g_p01, og, order_id=55, executing=False)
+        AW.execute_plan = _fake_exec_plan
+        AW.set_order_executing = lambda g_, c_, on=False: p.put_bytes(c_ + AW.OI_EXECUTING, b"\x01" if on else b"\x00")
+
+        r_halt55 = AW.set_plan_executing(g_p02, og, order_id=55, executing=False)
         check("P0-2 单条 type-1 进攻线 55 可精准转守 (executing=0)，父前线与 22 师完全不动",
               r_halt55["ok"] is True and r_halt55["scope"] == "child"
               and r_halt55["executing"] is False and r_halt55["root_intact"] is True
@@ -597,9 +595,8 @@ def test_retest11_all_fixes():
               and exec_calls[-1] == (55, 0),
               (r_halt55, exec_calls))
 
-        # 2) 重新开启再测 hoi4_offensive_line(enabled=False) 与 order_id=0 全军转守
-        p.put(real_kid55 + AW.OI_EXECUTING, b"\x01")
-        g_mock_p02 = G_MOD.Game.__new__(G_MOD.Game)
+        p.put_bytes(real_kid55 + AW.OI_EXECUTING, b"\x01")
+        g_mock_p02 = game_mod.Game.__new__(game_mod.Game)
         g_mock_p02.p = p
         g_mock_p02._inj = object()
         r_off_dis = g_mock_p02.offensive_line(og, 37, enabled=False)
@@ -608,14 +605,13 @@ def test_retest11_all_fixes():
               and r_off_dis["children_executing"] == [] and r_off_dis["root_intact"] is True,
               r_off_dis)
 
-        p.put(real_kid55 + AW.OI_EXECUTING, b"\x01")
+        p.put_bytes(real_kid55 + AW.OI_EXECUTING, b"\x01")
         r_army_halt = g_mock_p02.execute_plan(og, order_id=0, executing=False)
         check("P0-2 Game.execute_plan(order_id=0, executing=False) 走原生 order_id=0 全军转守",
               r_army_halt["ok"] is True and r_army_halt["scope"] == "army"
               and exec_calls[-1] == (0, 0) and r_army_halt["children_executing"] == [],
               (r_army_halt, exec_calls))
 
-        # 3) hoi4_orders 返回的 children 必须带 id 字段
         orig_mcp_g = MCP.game
         try:
             MCP.game = lambda: g_mock_p02
@@ -626,19 +622,23 @@ def test_retest11_all_fixes():
         finally:
             MCP.game = orig_mcp_g
     finally:
-        AW.execute_plan = orig_exec_plan
-        AW.set_order_executing = orig_set_exe2
+        AW.execute_plan, AW.set_order_executing = orig_exec_plan, orig_set_exe2
 
-    # --- P1-2: plan_front 拒绝抽调驻防在 FRA 马奇诺的无订单 free 军，且只用 HOL/后方军 ---
+
+def _retest11_p1_2_plan_front_guard_other_borders():
+    # P1-2: plan_front 拒绝抽调驻防在 FRA 马奇诺的无订单 free 军，且只用 HOL/后方军
+    import armyops as AO
+    import mapdata as MD
+    import unitorders as UO
     og_maginot = 0x15e20001000
     og_hol = 0x15e20002000
     div_fra = 0x15e20003000
     div_hol = 0x15e20003400
-    p2 = _Mem()
-    p2.put(og_maginot + AW.OG_IS_GROUP, b"\x00")
-    p2.put(og_hol + AW.OG_IS_GROUP, b"\x00")
+    p2 = _MemProc(base=0x140000000, pid=32488)
+    p2.put_bytes(og_maginot + AW.OG_IS_GROUP, b"\x00")
+    p2.put_bytes(og_hol + AW.OG_IS_GROUP, b"\x00")
 
-    g_p12 = G_MOD.Game.__new__(G_MOD.Game)
+    g_p12 = game_mod.Game.__new__(game_mod.Game)
     g_p12.p = p2
     g_p12._inj = object()
     g_p12._c = lambda tag=None: types.SimpleNamespace(ptr=0x15e20000100, tag="GER", tag_id=1)
@@ -646,15 +646,9 @@ def test_retest11_all_fixes():
     g_p12._supply_front_guard = lambda enemy, tag=None: {"capacity": 40}
     g_p12.divisions = lambda tag=None: {"divisions": []}
 
-    orig_ft = AW.fronts_towards
-    orig_tp = AW.target_provinces
-    orig_ogs = AO.orders_groups
-    orig_ords = AW.orders
-    orig_divs = AW.divisions_of
-    orig_pom = MD.province_owner_map
-    orig_adj = MD.build_adjacency
-    orig_ld = MD.load_definitions
-    orig_po = UO.province_of
+    orig_ft, orig_tp = AW.fronts_towards, AW.target_provinces
+    orig_ogs, orig_ords, orig_divs = AO.orders_groups, AW.orders, AW.divisions_of
+    orig_pom, orig_adj, orig_ld, orig_po = MD.province_owner_map, MD.build_adjacency, MD.load_definitions, UO.province_of
     try:
         AW.fronts_towards = lambda g_, e_, o_=None: [{
             "front": 0x15e20009000, "front_handle": [66, 10], "section": 0,
@@ -662,9 +656,8 @@ def test_retest11_all_fixes():
         }]
         AW.target_provinces = lambda g_, e_, depth=1, own_tag=None: [201]
         AO.orders_groups = lambda g_, co_: [og_maginot, og_hol]
-        AW.orders = lambda g_, og_: []   # 两个军都无订单 (free!)
+        AW.orders = lambda g_, og_: []
         AW.divisions_of = lambda g_, og_: [div_fra] if og_ == og_maginot else [div_hol]
-        # 101 贴 HOL(201); 102 贴 FRA(301)
         MD.province_owner_map = lambda g_: ({101: "GER", 102: "GER", 201: "HOL", 301: "FRA"}, {})
         MD.build_adjacency = lambda: {101: [201], 201: [101], 102: [301], 301: [102]}
         MD.load_definitions = lambda: ({}, {101: "land", 102: "land", 201: "land", 301: "land"})
@@ -678,25 +671,23 @@ def test_retest11_all_fixes():
               and len(guarded) == 1 and guarded[0]["army"] == hex(og_maginot),
               (r_p12.get("ok"), planned_armies, guarded))
 
-        # 若仅有马奇诺军时必须明确拒绝而非硬抽
         AO.orders_groups = lambda g_, co_: [og_maginot]
         r_p12_blk = g_p12.plan_front("HOL", dry_run=True)
         check("P1-2 全空闲军均在守 FRA 边境时 plan_front('HOL') 拒抽并返回 free_armies_guarding_other_borders",
               r_p12_blk["ok"] is False and r_p12_blk.get("blocked_by") == "free_armies_guarding_other_borders",
               r_p12_blk)
     finally:
-        AW.fronts_towards = orig_ft
-        AW.target_provinces = orig_tp
-        AO.orders_groups = orig_ogs
-        AW.orders = orig_ords
-        AW.divisions_of = orig_divs
-        MD.province_owner_map = orig_pom
-        MD.build_adjacency = orig_adj
-        MD.load_definitions = orig_ld
-        UO.province_of = orig_po
+        AW.fronts_towards, AW.target_provinces = orig_ft, orig_tp
+        AO.orders_groups, AW.orders, AW.divisions_of = orig_ogs, orig_ords, orig_divs
+        MD.province_owner_map, MD.build_adjacency, MD.load_definitions, UO.province_of = orig_pom, orig_adj, orig_ld, orig_po
 
-    # --- P2-2: move_divisions(spread=True) 自动把 20 个师分散到周边多省 ---
-    p3 = _Mem()
+
+def _retest11_p2_2_move_divisions_spread():
+    # P2-2: move_divisions(spread=True) 自动把 20 个师分散到周边多省
+    import mapdata as MD
+    import movemicro as MM
+    import unitorders as UO
+    p3 = _MemProc(base=0x140000000, pid=32488)
     co3 = 0x15e30000100
     divs_20 = [0x15e30001000 + i * 0x100 for i in range(20)]
     d_arr3 = 0x15e30005000
@@ -731,14 +722,12 @@ def test_retest11_all_fixes():
         UO.province_of = lambda g_, d_: 9001
         UO.build_move = lambda g_, d_, dst_, flags_, path=None: (0xABC0, "")
 
-        # 1) 不开 spread 时撞 stacking 保护，且错误提示推荐 spread=true
         r_stk = MM.move_divisions(g_p22, divisions=divs_20, province=6549, post=False)
         check("P2-2 move_divisions 默认撞 stacking 时明确推荐 spread=true",
               r_stk["ok"] is False and r_stk.get("blocked_by") == "stacking"
               and "spread=true" in r_stk.get("error", ""),
               r_stk)
 
-        # 2) 开 spread=True, max_per_province=6 时 20 师按 6/6/6/2 自动分散到 4 省
         r_spr = MM.move_divisions(
             g_p22, divisions=divs_20, province=6549, post=False,
             spread=True, max_per_province=6,
@@ -755,8 +744,12 @@ def test_retest11_all_fixes():
         UO.province_of = orig_po2
         UO.build_move = orig_bm
 
-    # --- P2-1: add_divisions_to_army 默认标明 positions_moved=False，传 move_to_province 一步移位 ---
-    g_p21 = G_MOD.Game.__new__(G_MOD.Game)
+
+def _retest11_p2_1_add_to_army_move_link():
+    # P2-1: add_divisions_to_army 默认标明 positions_moved=False，传 move_to_province 一步移位
+    p3 = _MemProc(base=0x140000000, pid=32488)
+    divs_3 = [0x15e30001000 + i * 0x100 for i in range(3)]
+    g_p21 = game_mod.Game.__new__(game_mod.Game)
     g_p21.p = p3
     g_p21._inj = object()
     orig_aw_add = AW.add_divisions_to_army
@@ -772,9 +765,9 @@ def test_retest11_all_fixes():
             "spread_plan": {str(kw["province"]): len(kw["divisions"])},
             "ordered": len(kw["divisions"]), "accepted": len(kw["divisions"]), "moving": 0,
         })
-        r_no_mv = g_p21.add_divisions_to_army(0x15e40001000, divisions=divs_20[:3])
+        r_no_mv = g_p21.add_divisions_to_army(0x15e40001000, divisions=divs_3)
         r_with_mv = g_p21.add_divisions_to_army(
-            0x15e40001000, divisions=divs_20[:3], move_to_province=6549, spread=True
+            0x15e40001000, divisions=divs_3, move_to_province=6549, spread=True
         )
         check("P2-1 add_divisions_to_army 默认返回 positions_moved=False，传 move_to_province 一步联动 move_divisions",
               r_no_mv["ok"] is True and r_no_mv.get("positions_moved") is False
@@ -784,16 +777,17 @@ def test_retest11_all_fixes():
     finally:
         AW.add_divisions_to_army = orig_aw_add
 
-    # --- P2-3: lar_news.1 在 SPA/SPB 动态别名暂不可解时仍精准推荐德国法西斯选项 3 ---
+
+def _retest11_p2_3_lar_news_1_recommendation():
+    # P2-3: lar_news.1 在 SPA/SPB 动态别名暂不可解时仍精准推荐德国法西斯选项 3
+    import events_win as EW
     g_lar = types.SimpleNamespace(
-        p=_Mem(),
+        p=_MemProc(base=0x140000000, pid=32488),
         _mock_exists={"GER": True},
         politics=lambda tag=None: {"ruling_ideology": "fascism"},
         country=lambda tag: (_ for _ in ()).throw(KeyError(tag)),
     )
-    orig_pend = EW.pending
-    orig_make = EW.make_select_option
-    orig_ce = EW.can_execute
+    orig_pend, orig_make, orig_ce = EW.pending, EW.make_select_option, EW.can_execute
     try:
         EW.pending = lambda g_: [{"slot": 1, "event_id": "lar_news.1", "event_ptr": "0x15e50001000"}]
         EW.make_select_option = lambda g_, slot_, eptr_, idx_, name_: 0x15e50002000
@@ -806,22 +800,27 @@ def test_retest11_all_fixes():
               (r_lar.get("recommended"), r_lar.get("recommendation_basis"),
                [(o["index"], o["applicable"]) for o in r_lar.get("options", [])]))
     finally:
-        EW.pending = orig_pend
-        EW.make_select_option = orig_make
-        EW.can_execute = orig_ce
+        EW.pending, EW.make_select_option, EW.can_execute = orig_pend, orig_make, orig_ce
 
 
+def test_retest11_all_fixes():
+    print("\n== 14. 复测 11 (P0-1/P0-2/P1-2/P2-1/P2-2/lar_news.1) 回归验证 ==")
+    _retest11_p0_1_order_children_and_delete()
+    _retest11_p0_2_halt_offensive_and_execute_plan()
+    _retest11_p1_2_plan_front_guard_other_borders()
+    _retest11_p2_2_move_divisions_spread()
+    _retest11_p2_1_add_to_army_move_link()
+    _retest11_p2_3_lar_news_1_recommendation()
+
+
+# ===================================================================== 15. 公开仓安全审计与硬 Bug 回归
 def test_security_and_hard_bugs():
     print("\n== 15. 公开仓安全审计与硬 Bug 回归验证 ==")
-    import diplomacy as DP
-    from mcp_server.compact import runner as TE
-    import macros as MC
-    import server as MCP
     from process import winject as WJ
 
     # 1. diplomacy.justify_wargoal / declare_war 在 Windows 上干净返回提示，不抛 NameError
-    ok_jw, msg_jw = DP.justify_wargoal(None, "POL")
-    ok_dw, msg_dw = DP.declare_war(None, "POL")
+    ok_jw, msg_jw = DIP.justify_wargoal(None, "POL")
+    ok_dw, msg_dw = DIP.declare_war(None, "POL")
     check("diplomacy.justify_wargoal/declare_war 不再因缺 import sys 抛 NameError",
           (ok_jw is False and "cmdwin" in msg_jw)
           and (ok_dw is False and "cmdwin" in msg_dw),
@@ -897,25 +896,67 @@ def test_security_and_hard_bugs():
           (WJ.FROZEN_FILE, src_dir))
 
 
-
 class TestRetest10And11Security(unittest.TestCase):
-    def test_retest10_all_fixes(self):
+    def _run_case(self, fn):
         reset_counts()
-        globals()["test_retest10_all_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest10_all_fixes failed: {FAILURES}")
+        fn()
+        passed, failed = counts()
+        self.assertGreater(passed, 0, f"{fn.__name__} 未执行任何断言")
+        self.assertEqual(failed, 0, f"{fn.__name__} failed: {FAILURES}")
 
-    def test_retest11_all_fixes(self):
-        reset_counts()
-        globals()["test_retest11_all_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest11_all_fixes failed: {FAILURES}")
+    def test_retest10_a2_order_children_and_delete(self):
+        self._run_case(_retest10_a2_order_children_and_delete)
+
+    def test_retest10_a1_a3_offensive_line(self):
+        self._run_case(_retest10_a1_a3_offensive_line)
+
+    def test_retest10_a4_plan_front_hol(self):
+        self._run_case(_retest10_a4_plan_front_hol)
+
+    def test_retest10_b1_combat_report_compact(self):
+        self._run_case(_retest10_b1_combat_report_compact)
+
+    def test_retest10_b2_dockyard_line_cap(self):
+        self._run_case(_retest10_b2_dockyard_line_cap)
+
+    def test_retest10_b3_rebalance_fighter_priority(self):
+        self._run_case(_retest10_b3_rebalance_fighter_priority)
+
+    def test_retest10_b4_housekeep_skip_ordered_fronts(self):
+        self._run_case(_retest10_b4_housekeep_skip_ordered_fronts)
+
+    def test_retest10_b5_clausewitz_not_and_ctx_triggers(self):
+        self._run_case(_retest10_b5_clausewitz_not_and_ctx_triggers)
+
+    def test_retest10_b6_templedit_support_validation(self):
+        self._run_case(_retest10_b6_templedit_support_validation)
+
+    def test_retest10_b7_army_xp_tier_and_streak_reset(self):
+        self._run_case(_retest10_b7_army_xp_tier_and_streak_reset)
+
+    def test_retest10_b8_debug_eval_and_clear_dirty(self):
+        self._run_case(_retest10_b8_debug_eval_and_clear_dirty)
+
+    def test_retest11_p0_1_order_children_and_delete(self):
+        self._run_case(_retest11_p0_1_order_children_and_delete)
+
+    def test_retest11_p0_2_halt_offensive_and_execute_plan(self):
+        self._run_case(_retest11_p0_2_halt_offensive_and_execute_plan)
+
+    def test_retest11_p1_2_plan_front_guard_other_borders(self):
+        self._run_case(_retest11_p1_2_plan_front_guard_other_borders)
+
+    def test_retest11_p2_2_move_divisions_spread(self):
+        self._run_case(_retest11_p2_2_move_divisions_spread)
+
+    def test_retest11_p2_1_add_to_army_move_link(self):
+        self._run_case(_retest11_p2_1_add_to_army_move_link)
+
+    def test_retest11_p2_3_lar_news_1_recommendation(self):
+        self._run_case(_retest11_p2_3_lar_news_1_recommendation)
 
     def test_security_and_hard_bugs(self):
-        reset_counts()
-        globals()["test_security_and_hard_bugs"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_security_and_hard_bugs failed: {FAILURES}")
+        self._run_case(test_security_and_hard_bugs)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,11 @@ import time
 
 import session_state as _SS
 
+# 确保 `import frontd` 与 `from calling import frontd` 共享同一模块对象，避免 _game_factory/_started 分裂
+_SELF_MOD = sys.modules[__name__]
+sys.modules.setdefault("frontd", _SELF_MOD)
+sys.modules.setdefault("calling.frontd", _SELF_MOD)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEAT_PATH = _SS.state_path(_SS.FRONT_WORKER_BEAT_NAME)
 LOCK_PATH = _SS.state_path(_SS.FRONT_WORKER_LOCK_NAME)
@@ -364,9 +369,11 @@ def _loop():
         time.sleep(POLL)
 
 
-def start():
+def start(game_factory=None):
     """Start the single owner thread (idempotent)."""
     global _started
+    if game_factory is not None:
+        register_game_factory(game_factory)
     if _started:
         return status()
     _started = True

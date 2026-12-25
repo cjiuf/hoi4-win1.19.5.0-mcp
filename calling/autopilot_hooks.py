@@ -2,7 +2,14 @@
 """L1 Autopilot 依赖倒置注册槽（供 L2 `autopilot` 主动注册，消除 L1 -> L2 逆向导入）。"""
 from __future__ import annotations
 
+import sys
 from typing import Any
+
+# 确保 `import autopilot_hooks` 与 `from calling import autopilot_hooks` 共享同一模块对象，
+# 避免 L1 依赖倒置注册槽因双模块实例导致状态分裂。
+_SELF_MOD = sys.modules[__name__]
+sys.modules.setdefault("autopilot_hooks", _SELF_MOD)
+sys.modules.setdefault("calling.autopilot_hooks", _SELF_MOD)
 
 _AUTOPILOT_PROVIDER: Any = None
 

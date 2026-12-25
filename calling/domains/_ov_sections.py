@@ -182,7 +182,7 @@ def record_overview_hb(g, tag, hb_box):
 def invalidate_unassigned_read_scope(g):
     """总师数在读取窗口内变化时，失效 read_scope 中的未编师缓存条目。"""
     try:
-        rs = getattr(g, "_read_scope", None)
+        rs = getattr(g, "_rs_cache", None)
         if not isinstance(rs, dict):
             return
         for rk in list(rs.keys()):

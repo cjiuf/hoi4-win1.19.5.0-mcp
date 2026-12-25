@@ -61,10 +61,14 @@ def _collect_completed_focuses(g):
         raw_focuses = g.completed_focuses() or []
         if isinstance(raw_focuses, dict):
             raw_focuses = raw_focuses.get("focuses", [])
-        focuses = set(raw_focuses)
+        out = set()
+        for f in raw_focuses:
+            key = f if isinstance(f, str) else (f.get("key") if isinstance(f, dict) else None)
+            if key:
+                out.add(key)
+        return out
     except Exception:
         return set()
-    return {f if isinstance(f, str) else f.get("key") for f in focuses}
 
 
 def _resolve_active_ideas(g, my_tag, active_ideas):

@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 
+def get_autopilot():
+    """返回并注册 L2 `autopilot` 包，确保 Game 门面与 housekeep 的 L1 钩子就绪。"""
+    import autopilot as _ap
+    return _ap
+
+
 def get_reddots():
     """返回权威红点引擎模块（`autopilot.reddots.engine`）。"""
     from autopilot.reddots import engine as _rd

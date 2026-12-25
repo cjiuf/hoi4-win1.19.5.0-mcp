@@ -182,7 +182,7 @@ def _align_army_and_red_dots(g, my_tag, ov):
             _live_div_n = int(_cnt_br(_p_br, g._c(my_tag).ptr, _CO_ARMIES_BR))
             _ov_div_n = army_sum_live.get("total_divisions")
             if _ov_div_n is not None and _live_div_n != int(_ov_div_n):
-                rs = getattr(g, "_read_scope", None)
+                rs = getattr(g, "_rs_cache", None)
                 if isinstance(rs, dict):
                     for rk in list(rs.keys()):
                         if isinstance(rk, tuple) and rk and rk[0] in ("unassigned_divisions", "divisions"):

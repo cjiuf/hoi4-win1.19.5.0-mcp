@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -433,35 +434,52 @@ def find_hostile_landings(
     return hits
 
 
+def _read_hostile_landings_throttled(ctx: RedDotContext) -> List[Dict[str, Any]]:
+    """快扫路径下同游戏日内复用短期缓存，避免 1.5s 后台急刹线程高频全图扫描内存。"""
+    interval = float((ctx.config or CONFIG).get("hostile_landing_fast_interval_s", 15.0))
+    now_ts = time.monotonic()
+    cache = ctx.state.get("hostile_landing_cache") if isinstance(ctx.state, dict) else None
+    if (ctx.fast and interval > 0.0 and isinstance(cache, dict)
+            and cache.get("date_raw") == ctx.date_raw
+            and (now_ts - float(cache.get("ts") or 0.0)) < interval):
+        return list(cache.get("hits") or ())
+    hits = find_hostile_landings(ctx.g, ctx.tag)
+    if isinstance(ctx.state, dict):
+        ctx.state["hostile_landing_cache"] = {"date_raw": ctx.date_raw, "ts": now_ts, "hits": hits}
+    return hits
+
+
 def detect_hostile_landing(ctx: RedDotContext) -> List[Dict[str, Any]]:
-    """红点检测：战时我方或盟友法理州出现敌方实时控制省时触发 HOSTILE_LANDING 停表。"""
+    """红点检测：战时本土州失守触发 HOSTILE_LANDING 严控停表，仅盟友州失地降级为 advisory 提醒。"""
     if not ctx.at_war:
         return []
     try:
-        hits = find_hostile_landings(ctx.g, ctx.tag)
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+        hits = _read_hostile_landings_throttled(ctx)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, ImportError):
         return []
     if not hits:
         return []
     mine_hits = [h for h in hits if h["is_mine"]]
+    ally_hits = [h for h in hits if not h["is_mine"]]
     total_provs = sum(h["enemy_prov_count"] for h in hits)
     scope_label = "本土 %d 州" % len(mine_hits) if mine_hits else "盟友 %d 州" % len(hits)
     top = hits[:5]
     summary = ", ".join("%d(%s:%d省)" % (h["state_id"], "/".join(h["enemy_tags"]), h["enemy_prov_count"]) for h in top)
-    sig = "HOSTILE_LANDING:%d:%d:%s" % (
-        len(mine_hits),
-        total_provs,
-        ",".join("%d=%d" % (h["state_id"], h["enemy_prov_count"]) for h in top),
+    # 签名仅绑定失守州 ID 集合（不绑逐省数），避免常规战线单省拉锯反复作废 ack 引发停表风暴
+    sig = "HOSTILE_LANDING:M=%s:A=%s" % (
+        ",".join(str(h["state_id"]) for h in mine_hits[:12]),
+        ",".join(str(h["state_id"]) for h in ally_hits[:8]),
     )
     return [_make_item(
         "HOSTILE_LANDING",
         "敌军登陆/失守告警：%s出现敌方实时控制省（共 %d 省：%s）" % (scope_label, total_provs, summary),
-        {"mine_states_count": len(mine_hits), "states_count": len(hits), "total_enemy_provs": total_provs, "states": hits[:12]},
+        {"mine_states_count": len(mine_hits), "ally_states_count": len(ally_hits),
+         "states_count": len(hits), "total_enemy_provs": total_provs, "states": hits[:12]},
         [
             "核查该州邻近我方驻军（避免登陆师锁死港口干看）",
             "撤销失效登陆单并派兵反推或挂载区域防卫订单",
         ],
-        severity="strict",
-        tier=len(mine_hits) * 10 + len(hits),
+        severity="strict" if mine_hits else "advisory",
+        tier=len(mine_hits) * 10 + min(len(hits), 9),
         signature=sig,
     )]

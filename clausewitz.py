@@ -161,7 +161,9 @@ def cmd_shell(args):
         except Exception:
             pass
     try:
+        import autopilot as _ap
         from autopilot.turnloop import loop as _tl
+        env["autopilot"] = _ap
         env["turnloop"] = _tl
     except Exception:
         pass

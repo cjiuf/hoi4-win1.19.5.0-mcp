@@ -9,7 +9,6 @@
     "calling/doctrine.py": 659,
     "calling/domains/air_navy.py": 635,
     "calling/domains/diplomacy_war.py": 964,
-    "calling/domains/military_leaders.py": 714,
     "calling/domains/resolver.py": 678,
     "calling/equipmeta.py": 933,
     "calling/game.py": 743,
@@ -18,7 +17,6 @@
     "calling/objindex.py": 902,
     "calling/playbooks.py": 522,
     "calling/process/windows.py": 552,
-    "calling/process/winject.py": 935,
     "calling/projects_win.py": 522,
     "calling/staff_supply.py": 891,
     "calling/templedit.py": 639,
@@ -69,14 +67,6 @@
       "loc": 190,
       "branches": 33
     },
-    "calling/domains/military_leaders.py::generals": {
-      "loc": 134,
-      "branches": 29
-    },
-    "calling/domains/military_leaders.py::recruit_unit_leader": {
-      "loc": 238,
-      "branches": 42
-    },
     "calling/domains/resolver.py::resolve": {
       "loc": 122,
       "branches": 51
@@ -119,10 +109,6 @@
     },
     "calling/pecmd.py::ctor_layout": {
       "loc": 100,
-      "branches": 28
-    },
-    "calling/process/winject.py::call": {
-      "loc": 231,
       "branches": 28
     },
     "calling/profile.py::load": {
@@ -280,7 +266,6 @@
     "calling/domains/_res_start.py": 3,
     "calling/domains/air_navy.py": 4,
     "calling/domains/diplomacy_war.py": 9,
-    "calling/domains/military_leaders.py": 5,
     "calling/equipmeta.py": 3,
     "calling/events_sub/loc.py": 2,
     "calling/events_sub/loc_resolve.py": 1,
@@ -332,7 +317,6 @@
     "calling/peacewin_sub/reader.py": 3,
     "calling/pecmd.py": 1,
     "calling/process/windows.py": 2,
-    "calling/process/winject.py": 3,
     "calling/projects_win.py": 4,
     "calling/rtti_win.py": 2,
     "calling/safe_cache.py": 4,

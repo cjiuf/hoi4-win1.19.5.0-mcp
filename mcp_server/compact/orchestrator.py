@@ -14,9 +14,9 @@
   HOI4_LLM_MODEL     模型名（如 gemini-2.5-pro / gpt-5 / claude-sonnet-4-5）
 
 用法示例：
-  python mcp_server/compact/orchestrator.py --brief-only
-  python mcp_server/compact/orchestrator.py --dry-run --turns 1
-  python mcp_server/compact/orchestrator.py --turns 5
+  python -m mcp_server.compact.orchestrator --brief-only
+  python -m mcp_server.compact.orchestrator --dry-run --turns 1
+  python -m mcp_server.compact.orchestrator --turns 5
 """
 from __future__ import annotations
 
@@ -30,6 +30,12 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+
+if not __package__:
+    raise SystemExit(
+        "请以模块方式运行编排器（避免相对导入失败）："
+        "python -m mcp_server.compact.orchestrator --brief-only"
+    )
 
 from . import runner as TE  # noqa: E402
 

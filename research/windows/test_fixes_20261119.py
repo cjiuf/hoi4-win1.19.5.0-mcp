@@ -15,10 +15,13 @@ Covers:
 import os
 import struct
 import sys
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-sys.path.insert(0, os.path.join(ROOT, "calling"))
+for _p in (ROOT, os.path.join(ROOT, "calling")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 FAILED = []
 
@@ -115,16 +118,94 @@ def test_scope_copy():
 
 # ---------------------------------------------------------- event ok criterion
 def test_event_ok_semantics():
-    sub_dir = os.path.join(ROOT, "calling", "events_sub")
-    src = (
-        open(os.path.join(sub_dir, "select_cmd.py"), encoding="utf-8").read()
-        + "\n"
-        + open(os.path.join(sub_dir, "select_exec.py"), encoding="utf-8").read()
+    """离线行为验证：按 event_id 判定事件消除（不靠 pending 总数），且投递前复制作用域、事后还原。"""
+    import cmdwin
+    import events_win as ew
+
+    def _run_case(before_ids, after_ids):
+        p = FakeP()
+        src = 0x200000
+        cmd = 0x300000
+        sc = cmd + ew.SEL_SCOPE_OFF
+
+        # 构造待决记录里的合法 CEventScope（带自指针与外部堆指针）
+        p.write(src, struct.pack("<Q", p.base + ew.SCOPE_VT))
+        for off in (0x18, 0x20, 0x28):
+            p.write(src + off, struct.pack("<Q", src))
+        p.write(src + 0x40, struct.pack("<Q", 0xCAFEBABE00))
+
+        # 构造命令工厂初始内联作用域字节
+        p.write(sc, struct.pack("<Q", p.base + ew.SCOPE_VT))
+        p.write(sc + 0x18, struct.pack("<Q", sc))
+        p.write(sc + 0x40, struct.pack("<Q", 0x1111111111))
+        orig_scope = p.read(sc, ew.SEL_SCOPE_SIZE)
+
+        def _rows(ids):
+            return [
+                {
+                    "slot": i + 1,
+                    "event_id": eid,
+                    "event_ptr": hex(0x400000 + i * 0x100),
+                    "scope": hex(src),
+                    "owner_tag": "GER",
+                }
+                for i, eid in enumerate(ids)
+            ]
+
+        state = {"posted": False, "scope_at_post": None}
+
+        def _fake_pending(_g):
+            return _rows(after_ids if state["posted"] else before_ids)
+
+        def _fake_post_drained(_g, c, seconds=2.0):
+            # 在投递瞬间抓拍命令内联作用域，验证 scope_copy_in 确已于 post 前生效
+            state["scope_at_post"] = p.read(int(c) + ew.SEL_SCOPE_OFF, ew.SEL_SCOPE_SIZE)
+            state["posted"] = True
+            return {"posted": 1, "drained": True}
+
+        g = FakeG(p)
+        g._inj = object()
+        opts = [{"index": 1, "applicable": True, "trigger": "", "name_key": "germany.1.a"}]
+        with mock.patch.object(ew, "pending", side_effect=_fake_pending), \
+             mock.patch.object(ew, "applicable_options", return_value=opts), \
+             mock.patch.object(ew, "info", return_value=None), \
+             mock.patch.object(ew, "make_select_option", return_value=cmd), \
+             mock.patch.object(ew, "can_execute", return_value=True), \
+             mock.patch.object(cmdwin, "fake_vtable", return_value=p.base + ew.SEL_VT), \
+             mock.patch.object(cmdwin, "post_drained", side_effect=_fake_post_drained):
+            res = ew.select_option(g, index=1, event_id="germany.1", tag="GER", write=True)
+        return res, state["scope_at_post"], p.read(sc, ew.SEL_SCOPE_SIZE), orig_scope, sc
+
+    # 场景 A：链式后续事件立即入队导致总数 1->1 不变，但目标 event_id 已消失 -> 应判成功
+    res_chain, scope_at_post, scope_after, orig_scope, sc = _run_case(["germany.1"], ["germany.2"])
+    check("event success judged by event id even when pending count stays equal (1->1)",
+          res_chain.get("ok") is True
+          and res_chain.get("event_still_pending") is False
+          and res_chain.get("pending_before") == 1
+          and res_chain.get("pending_after") == 1,
+          repr(res_chain))
+
+    rebased_ptrs = (
+        [struct.unpack_from("<Q", scope_at_post, off)[0] for off in (0x18, 0x20, 0x28)]
+        if scope_at_post else []
     )
-    check("event success judged by event id, not pending count",
-          "event_still_pending" in src and "out[\"ok\"] = not still" in src)
-    check("event command copies the record scope before post",
-          "scope_copy_in" in src)
+    copied_payload = struct.unpack_from("<Q", scope_at_post, 0x40)[0] if scope_at_post else 0
+    check("event command copies & rebases record scope before post",
+          res_chain.get("scope_copied") is True
+          and rebased_ptrs == [sc, sc, sc]
+          and copied_payload == 0xCAFEBABE00,
+          "rebased=%r payload=%#x" % ([hex(x) for x in rebased_ptrs], copied_payload))
+    check("event command restores factory scope bytes after post",
+          scope_after == orig_scope)
+
+    # 场景 B：其他事件消失导致总数 2->1 减少，但目标 event_id 仍在队列中 -> 必须判失败
+    res_still, _, _, _, _ = _run_case(["germany.1", "news.1"], ["germany.1"])
+    check("event failure detected when same event id remains despite pending count drop (2->1)",
+          res_still.get("ok") is False
+          and res_still.get("event_still_pending") is True
+          and res_still.get("pending_before") == 2
+          and res_still.get("pending_after") == 1,
+          repr(res_still))
 
 
 def main():

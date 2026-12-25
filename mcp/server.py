@@ -403,6 +403,8 @@ def _active_tools():
 # 注册全部 10 个领域的 175 个 MCP 工具（160 默认 + 15 debug），并同步暴露少量历史测试直接访问的运行期常量
 from tools import register_all as _register_all_tools  # noqa: E402
 _register_all_tools()
+from mcp_server.runtime import get_autopilot as _preload_autopilot  # noqa: E402
+_preload_autopilot()
 from tools.air_navy import (  # noqa: E402
     _AIR_DONE_PATH,
     _air_done_load,
@@ -460,7 +462,7 @@ def main():
     # machine in standby.
     try:
         import frontd
-        _st = frontd.start()
+        _st = frontd.start(game_factory=Game)
         _stderr("[frontd] %s" % (_st,))
     except Exception as _e:
         _stderr("[frontd] start failed: %r" % (_e,))

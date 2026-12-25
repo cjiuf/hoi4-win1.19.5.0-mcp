@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+"""复测 8 与复测 9（B-11~B-16、C-1~C-9、D-1~D-6、E-1~E-6）离线回归测试。"""
+import inspect
 import os
 import sys
 import unittest
@@ -7,35 +9,16 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from tests.retest7._common import (  # noqa: F401
-    AW, DIP, HK, MC, MCP, PW, RD, ROOT, SS, TE, TL,
-    _MemProc, check, cmdwin, counts, FAILURES, game_mod,
-    json, mock, reset_counts, struct, tempfile, time, types,
+from tests.retest7._common import (
+    AW, DIP, FAILURES, HK, MC, MCP, RD, SS, TE,
+    _MemProc, check, cmdwin, counts, game_mod,
+    mock, reset_counts, struct, types,
 )
 
 
 # ===================================================================== 9. 复测 8 (B-11 ~ B-16)
-def test_retest8_fixes():
-    print("\n== 9. 复测 8 (B-11~B-16): 修理船坞list索引 / +0xB8前线交集 / 训练幂等 / AI事件过滤 / 空军自愈 ==")
-
-    # B-14a: order+0x210 存放的是 CArmy* + 0xB8 子对象指针 -> 交集必须等于 6（绝不归 0 误删！）
-    p = _MemProc()
-    og_ptr = 0x600000
-    ord_ptr = 0x610000
-    arr_ptr = 0x620000
-    my_6 = [0x700000 + i * 0x200 for i in range(6)]
-    p.put_u64(ord_ptr + 0x210, arr_ptr)
-    p.put_i32(ord_ptr + 0x210 + 0xC, 6)
-    for i, d in enumerate(my_6):
-        p.put_u64(arr_ptr + 8 * i, d + AW.ORDER_DIV_SUBOBJ_OFF)  # +0xB8!
-    g_b14 = types.SimpleNamespace(p=p)
-    with mock.patch.object(AW, "divisions_of", return_value=my_6), \
-         mock.patch.object(AW, "orders", return_value=[{"id": 5, "ptr": hex(ord_ptr)}]):
-        br = AW.assigned_breakdown(g_b14, og_ptr, 5)
-    check("B-14 order+0x210 子对象(+0xB8) 精确匹配本军 6/6 师（不再归 0 误删前线）",
-          br["army_assigned"] == 6 and br["front_total_assigned"] == 6, br)
-
-    # B-12a: factory_allocation 兼容 self._tag2idx 为 list，准确读出 sn[1]+0x1A4 = 3 座修理船坞 -> idle = 0
+def _make_retest8_factory_env():
+    """构造 B-11/B-12 共用的假工厂内存布局与 Game 子类。"""
     p2 = _MemProc()
     gs = 0x500000
     snm = 0x510000
@@ -47,7 +30,7 @@ def test_retest8_fixes():
     p2.put_u64(snm + 0x08, sn_arr)
     p2.put_i32(snm + 0x14, 10)
     p2.put_u64(sn_arr + 1 * 8, sn_ger)
-    p2.put_i32(sn_ger + 0x1A4, 3)  # 德国 3 座修理船坞!
+    p2.put_i32(sn_ger + 0x1A4, 3)  # 德国 3 座修理船坞
     p2.put_u64(c_ptr + game_mod.CO_PRODUCTION, prod_ptr)
     p2.put_bytes(prod_ptr + 0x2D0, struct.pack("<q", 28 * 100000))
     p2.put_i32(prod_ptr + 0x2F0, 28)
@@ -57,7 +40,7 @@ def test_retest8_fixes():
     class _FakeFA(game_mod.Game):
         def __init__(self):
             self.p = p2
-            self._tag2idx = [0, 1, 2, 3]  # 真实类型为 list!
+            self._tag2idx = [0, 1, 2, 3]  # 真实类型为 list
 
         @property
         def gamestate(self):
@@ -75,12 +58,43 @@ def test_retest8_fixes():
         def production_lines(self, tag=None, include_obsolete=False):
             return []
 
+    return p2, prod_ptr, _FakeFA
+
+
+def _retest8_b14_order_subobj_assigned():
+    # B-14a: order+0x210 存放的是 CArmy* + 0xB8 子对象指针 -> 交集必须等于 6（绝不归 0 误删！）
+    p = _MemProc()
+    og_ptr = 0x600000
+    ord_ptr = 0x610000
+    arr_ptr = 0x620000
+    my_6 = [0x700000 + i * 0x200 for i in range(6)]
+    p.put_u64(ord_ptr + 0x210, arr_ptr)
+    p.put_i32(ord_ptr + 0x210 + 0xC, 6)
+    for i, d in enumerate(my_6):
+        p.put_u64(arr_ptr + 8 * i, d + AW.ORDER_DIV_SUBOBJ_OFF)  # +0xB8!
+    g_b14 = types.SimpleNamespace(p=p)
+    with mock.patch.object(AW, "divisions_of", return_value=my_6), \
+         mock.patch.object(AW, "orders", return_value=[{"id": 5, "ptr": hex(ord_ptr)}]):
+        br = AW.assigned_breakdown(g_b14, og_ptr, 5)
+    check("B-14 order+0x210 子对象(+0xB8) 精确匹配本军 6/6 师（不再归 0 误删前线）",
+          br["army_assigned"] == 6 and br["front_total_assigned"] == 6, br)
+
+
+def _retest8_b12_repair_dockyard_and_reddot():
+    # B-12a: factory_allocation 兼容 self._tag2idx 为 list，准确读出 sn[1]+0x1A4 = 3 座修理船坞 -> idle = 0
+    _p2, _prod_ptr, _FakeFA = _make_retest8_factory_env()
     fa = _FakeFA().factory_allocation("GER")
     check("B-12 factory_allocation 兼容 list _tag2idx 精准读出 3 修理船坞 -> naval_available=7, naval_idle=0",
           fa["naval_repair_dockyards"] == 3 and fa["naval_available"] == 7 and fa["naval_idle"] == 0,
           fa)
+    # B-12b: IDLE_DOCK 已移出 AUTO_SOLVABLE_CODES，普通理由可直接 ack 不再自锁
+    check("B-12 IDLE_DOCK 不在 AUTO_SOLVABLE_CODES（杜绝船坞自锁）",
+          "IDLE_DOCK" not in RD.AUTO_SOLVABLE_CODES)
 
+
+def _retest8_b11_paused_zero_idle_production():
     # B-11: paused=True 且 idle=0 时，set_production_amount 绝不误报 "game is PAUSED"
+    p2, prod_ptr, _FakeFA = _make_retest8_factory_env()
     arr_l = 0x560000
     l0 = 0x570000
     p2.put_u64(prod_ptr + game_mod.PS_MIL_LINES, arr_l)
@@ -107,10 +121,8 @@ def test_retest8_fixes():
           and "PAUSED" not in r_b11["note"] and r_b11["idle_factories"] == 0,
           r_b11)
 
-    # B-12b: IDLE_DOCK 已移出 AUTO_SOLVABLE_CODES，普通理由可直接 ack 不再自锁
-    check("B-12 IDLE_DOCK 不在 AUTO_SOLVABLE_CODES（杜绝船坞自锁）",
-          "IDLE_DOCK" not in RD.AUTO_SOLVABLE_CODES)
 
+def _retest8_b13_recruitment_idempotent():
     # B-13: housekeep_recruitment 步枪归 0 且已有 1 条 2 线 conveyor 时幂等跳过，绝不再开第 2 条
     class _FakeRec(HK.HousekeepMixin):
         def __init__(self):
@@ -154,6 +166,8 @@ def test_retest8_fixes():
           and rr1["conveyors_after"] == 1,
           (frec.opened, rr1))
 
+
+def _retest8_b14_housekeep_battleplans_honest():
     # B-14b: housekeep_divisions 在 battleplans.ok=False 时如实返回 ok=False
     class _FakeDivHK(HK.HousekeepMixin):
         def unassigned_divisions(self, tag=None):
@@ -177,6 +191,8 @@ def test_retest8_fixes():
     check("B-14 housekeep_divisions 在 battleplans.ok=False 时诚实报 ok=False",
           d_res["ok"] is False and "battleplans failed" in (d_res.get("warning") or ""), d_res)
 
+
+def _retest8_b16_events_filter_player():
     # B-16: events_win.pending(only_player=True) 按 CEventScope+0x08 过滤掉 AI 国家事件（如 TUR）
     import events_win as EW
     p3 = _MemProc()
@@ -219,10 +235,71 @@ def test_retest8_fixes():
           (mine, all_ev))
 
 
-# ===================================================================== 10. 复测 9 (C-1 ~ C-9)
-def test_retest9_c1_to_c9_fixes():
-    print("\n== 10. 复测 9 (C-1~C-9): CompletePlan句柄 / MEFO防死锁 / 动态将领 / 科技空缓存 / 并军 / 贸易 / 口径 ==")
+def test_retest8_fixes():
+    print("\n== 9. 复测 8 (B-11~B-16): 修理船坞list索引 / +0xB8前线交集 / 训练幂等 / AI事件过滤 / 空军自愈 ==")
+    _retest8_b14_order_subobj_assigned()
+    _retest8_b12_repair_dockyard_and_reddot()
+    _retest8_b11_paused_zero_idle_production()
+    _retest8_b13_recruitment_idempotent()
+    _retest8_b14_housekeep_battleplans_honest()
+    _retest8_b16_events_filter_player()
 
+
+# ===================================================================== 10. 复测 9 (C-1 ~ C-9)
+class _FakeMissionGame:
+    """C-4 / C-9 共用的离线任务决议假 Game，按 pid 隔离红点状态。"""
+
+    def __init__(self, pid, active_decisions):
+        self.p = types.SimpleNamespace(pid=pid)
+        self._date_raw = 16960000
+        self._active_decisions = list(active_decisions)
+
+    def player_tag(self):
+        return "GER"
+
+    def player(self):
+        return types.SimpleNamespace(
+            tag="GER", tag_id=1, civilian_factories=35, military_factories=28,
+            naval_dockyards=10, political_power=100.0, experience={"army": 10, "navy": 5, "air": 5},
+            fuel=50000.0, manpower=lambda: 500000,
+        )
+
+    def date(self):
+        return {"text": "1936.06.01.01", "raw": self._date_raw}
+
+    def current_focus(self):
+        return {"key": "GER_four_year_plan"}
+
+    def research_slots(self):
+        return [{"slot": 0, "slot_busy": True}]
+
+    def production_lines(self, tag=None, include_obsolete=False):
+        return []
+
+    def construction_queue(self, tag=None):
+        return [{"factories": 15}]
+
+    def factory_allocation(self, tag=None):
+        return {
+            "source": "engine_production_status",
+            "military_available": 28, "military_used": 28, "military_idle": 0,
+            "naval_available": 7, "naval_used": 7, "naval_idle": 0,
+        }
+
+    def unassigned_divisions(self, tag=None):
+        return []
+
+    def equipment_stockpile(self, tag=None):
+        return {"totals_by_equipment": {"infantry_equipment_1": 2000.0}}
+
+    def conveyors(self, tag=None):
+        return [{"lines": 2}]
+
+    def decisions(self, tag=None, which="visible", rich=True):
+        return list(self._active_decisions) if which == "active" else []
+
+
+def _retest9_c1_complete_plan_handles():
     # C-1 & D-1: complete_plan 必须往 +0x30 写入 8 字节 CArmy 句柄（兼容开局 type=51 与新训 type=4713），
     # 绝不能写 4 字节省份 ID，且拦截空句柄与错误虚表（含 +0xB8 子对象指针）
     p_c1 = _MemProc()
@@ -248,93 +325,36 @@ def test_retest9_c1_to_c9_fixes():
           (not ok_bad) and "no usable divisions" in err_bad and len(info_bad.get("rejected") or []) == 1,
           (ok_bad, err_bad, info_bad))
 
-    # C-9 & C-4: GER_mefo_bills_mission 降级为 PASSIVE_MISSION (advisory)；
-    # 真正限时危机 ACTIVE_MISSION 默认覆盖完整倒计时周期，且不触发 ack_streak_exceeded 死锁
+
+def _retest9_c9_mefo_passive_mission():
+    # C-9: GER_mefo_bills_mission 降级为 PASSIVE_MISSION (advisory)，绝不阻塞停表
     RD.reset_state()
-
-    class _FakeMefoGame:
-        p = types.SimpleNamespace(pid=9981)
-        _date_raw = 16960000
-
-        def player_tag(self):
-            return "GER"
-
-        def player(self):
-            return types.SimpleNamespace(
-                tag="GER", tag_id=1, civilian_factories=35, military_factories=28,
-                naval_dockyards=10, political_power=100.0, experience={"army": 10, "navy": 5, "air": 5},
-                fuel=50000.0, manpower=lambda: 500000,
-            )
-
-        def date(self):
-            return {"text": "1936.06.01.01", "raw": self._date_raw}
-
-        def current_focus(self):
-            return {"key": "GER_four_year_plan"}
-
-        def research_slots(self):
-            return [{"slot": 0, "slot_busy": True}]
-
-        def production_lines(self, tag=None, include_obsolete=False):
-            return []
-
-        def construction_queue(self, tag=None):
-            return [{"factories": 15}]
-
-        def factory_allocation(self, tag=None):
-            return {
-                "source": "engine_production_status",
-                "military_available": 28, "military_used": 28, "military_idle": 0,
-                "naval_available": 7, "naval_used": 7, "naval_idle": 0,
-            }
-
-        def unassigned_divisions(self, tag=None):
-            return []
-
-        def equipment_stockpile(self, tag=None):
-            return {"totals_by_equipment": {"infantry_equipment_1": 2000.0}}
-
-        def conveyors(self, tag=None):
-            return [{"lines": 2}]
-
-        def decisions(self, tag=None, which="visible", rich=True):
-            if which == "active":
-                return [
-                    {
-                        "key": "GER_mefo_bills_mission",
-                        "title": "MEFO Bills Due",
-                        "days_mission_timeout": 180,
-                        "is_good": True,
-                        "available": "has_political_power > 0 hidden_trigger = { always = no }",
-                        "mine": True,
-                    },
-                ]
-            return []
-
-    gm = _FakeMefoGame()
+    gm = _FakeMissionGame(9981, [{
+        "key": "GER_mefo_bills_mission",
+        "title": "MEFO Bills Due",
+        "days_mission_timeout": 180,
+        "is_good": True,
+        "available": "has_political_power > 0 hidden_trigger = { always = no }",
+        "mine": True,
+    }])
     ev_mefo = RD.evaluate(gm, fast=True)
     b_codes = [x["code"] for x in ev_mefo["blocking"]]
     a_codes = [x["code"] for x in ev_mefo["advisory"]]
     check("C-9 德国 GER_mefo_bills_mission 降为 PASSIVE_MISSION (advisory)，绝不阻塞停表",
           "ACTIVE_MISSION" not in b_codes and "PASSIVE_MISSION" in a_codes, (b_codes, a_codes))
 
-    # C-4: 真正可处理的 120 天限时危机，签收默认覆盖 120 天（不再 30 天一拦），且连续签收 3 次不触发死锁
-    class _FakeCrisisGame(_FakeMefoGame):
-        p = types.SimpleNamespace(pid=9982)
 
-        def decisions(self, tag=None, which="visible", rich=True):
-            if which == "active":
-                return [{
-                    "key": "demob_economic_mission",
-                    "title": "Demobilize Our Economy",
-                    "days_mission_timeout": 120,
-                    "is_good": False,
-                    "available": "OR = { has_unsupported_economic_law = no has_war = yes }",
-                    "mine": True,
-                }]
-            return []
-
-    gc = _FakeCrisisGame()
+def _retest9_c4_c9_active_mission_snooze_and_streak():
+    # C-4 & C-9: 真正可处理的 120 天限时危机，签收默认覆盖 120 天，且连续签收 3 次不触发死锁
+    RD.reset_state()
+    gc = _FakeMissionGame(9982, [{
+        "key": "demob_economic_mission",
+        "title": "Demobilize Our Economy",
+        "days_mission_timeout": 120,
+        "is_good": False,
+        "available": "OR = { has_unsupported_economic_law = no has_war = yes }",
+        "mine": True,
+    }])
     ev_c = RD.evaluate(gc, fast=True)
     check("C-4 恶性可解危机 demob_economic_mission 仍进入 ACTIVE_MISSION 阻塞项",
           any(x["code"] == "ACTIVE_MISSION" for x in ev_c["blocking"]), ev_c["blocking"])
@@ -349,6 +369,8 @@ def test_retest9_c1_to_c9_fixes():
     check("C-9 ACTIVE_MISSION 不受 max_consecutive_acks=2 死锁封杀（第3次仍可正常签收）",
           ack2["ok"] and ack3["ok"], (ack2, ack3))
 
+
+def _retest9_c2_win_scan_empty_cache():
     # C-2: win_scan_class 扫出 [] 时绝不把空列表永久写入 Game._VT_SCAN
     class _FakeScanGame(game_mod.Game):
         def __init__(self):
@@ -361,19 +383,23 @@ def test_retest9_c1_to_c9_fixes():
     game_mod.Game._VT_SCAN.pop((77654, "CTechnologyTemplate"), None)
     getattr(game_mod.Game, "_VT_SCAN_EMPTY_AT", {}).pop((77654, "CTechnologyTemplate"), None)
     import objindex as OI
-    with mock.patch.object(OI, "_scan_regions_for_vptrs", return_value=[]):
-        h0 = fsg.win_scan_class("CTechnologyTemplate", use_cache=True)
-    check("C-2 win_scan_class 扫出空列表时绝不写入 _VT_SCAN，_win_vt_cache 保持 None 允许重试",
-          h0 == [] and (77654, "CTechnologyTemplate") not in game_mod.Game._VT_SCAN
-          and fsg._win_vt_cache("CTechnologyTemplate") is None,
-          (h0, fsg._win_vt_cache("CTechnologyTemplate")))
-    with mock.patch.object(OI, "_scan_regions_for_vptrs", return_value=[0x20500001000]):
-        h1 = fsg.win_scan_class("CTechnologyTemplate", use_cache=False)
-    check("C-2 重启加载完成后再次扫描立刻恢复非空并缓存（无需 mcp_load）",
-          h1 == [0x20500001000] and fsg._win_vt_cache("CTechnologyTemplate") == [0x20500001000],
-          h1)
-    game_mod.Game._VT_SCAN.pop((77654, "CTechnologyTemplate"), None)
+    try:
+        with mock.patch.object(OI, "_scan_regions_for_vptrs", return_value=[]):
+            h0 = fsg.win_scan_class("CTechnologyTemplate", use_cache=True)
+        check("C-2 win_scan_class 扫出空列表时绝不写入 _VT_SCAN，_win_vt_cache 保持 None 允许重试",
+              h0 == [] and (77654, "CTechnologyTemplate") not in game_mod.Game._VT_SCAN
+              and fsg._win_vt_cache("CTechnologyTemplate") is None,
+              (h0, fsg._win_vt_cache("CTechnologyTemplate")))
+        with mock.patch.object(OI, "_scan_regions_for_vptrs", return_value=[0x20500001000]):
+            h1 = fsg.win_scan_class("CTechnologyTemplate", use_cache=False)
+        check("C-2 重启加载完成后再次扫描立刻恢复非空并缓存（无需 mcp_load）",
+              h1 == [0x20500001000] and fsg._win_vt_cache("CTechnologyTemplate") == [0x20500001000],
+              h1)
+    finally:
+        game_mod.Game._VT_SCAN.pop((77654, "CTechnologyTemplate"), None)
 
+
+def _retest9_c8_dynamic_generals():
     # C-8: generals() 直读 CCountryCharacters+0x70，动态招募无 GER_ 前缀将领 100% 可见且 available=True
     p_c8 = _MemProc()
     co_ptr = 0x15a00001000
@@ -388,30 +414,17 @@ def test_retest9_c1_to_c9_fixes():
     p_c8.put_u64(arr70 + 0, al_hist)
     p_c8.put_u64(arr70 + 8, al_dyn)
 
-    def _put_sso(mp, addr, text):
-        b = text.encode("utf-8")
-        if len(b) <= 15:
-            mp.put_bytes(addr, b + b"\0" * (16 - len(b)))
-            mp.put_u64(addr + 0x10, len(b))
-            mp.put_u64(addr + 0x18, 15)
-        else:
-            heap_s = addr + 0x1800
-            mp.put_bytes(heap_s, b + b"\0")
-            mp.put_u64(addr, heap_s)
-            mp.put_u64(addr + 0x10, len(b))
-            mp.put_u64(addr + 0x18, max(31, len(b)))
-
     import legality as LEG
-    _put_sso(p_c8, al_hist + 0x20, "GER_heinz_guderian")
-    _put_sso(p_c8, al_hist + 0x40, "Guderian")
+    p_c8.put_msvc_string(al_hist + 0x20, "GER_heinz_guderian")
+    p_c8.put_msvc_string(al_hist + 0x40, "Guderian")
     p_c8.put_i32(al_hist + LEG.AL_RANK, 1)
     p_c8.put_i32(al_hist + game_mod.Game.AL_ATTACK, 4)
     p_c8.put_i32(al_hist + game_mod.Game.AL_DEFENSE, 4)
     p_c8.put_i32(al_hist + game_mod.Game.AL_PLANNING, 4)
     p_c8.put_i32(al_hist + game_mod.Game.AL_LOGISTICS, 3)
 
-    _put_sso(p_c8, al_dyn + 0x20, "Emil Pickelhaubt")
-    _put_sso(p_c8, al_dyn + 0x40, "Emil Pickelhaubt")
+    p_c8.put_msvc_string(al_dyn + 0x20, "Emil Pickelhaubt")
+    p_c8.put_msvc_string(al_dyn + 0x40, "Emil Pickelhaubt")
     p_c8.put_i32(al_dyn + LEG.AL_RANK, 1)
     p_c8.put_i32(al_dyn + game_mod.Game.AL_ATTACK, 1)
     p_c8.put_i32(al_dyn + game_mod.Game.AL_DEFENSE, 1)
@@ -440,6 +453,8 @@ def test_retest9_c1_to_c9_fixes():
           and dyn_row["rank"] == "corps_commander" and dyn_row["dynamic"] is True and dyn_row["available"],
           gens_c8)
 
+
+def _retest9_c3_housekeep_merge_army():
     # C-3: housekeep_divisions 优先把新师并入已有未满编集团军，绝不盲目建散军
     class _FakeMergeHK(HK.HousekeepMixin):
         def __init__(self):
@@ -482,6 +497,8 @@ def test_retest9_c1_to_c9_fixes():
           len(fmhk.merged_calls) == 1 and len(fmhk.created_calls) == 0 and mres["remaining"] == 0,
           (fmhk.merged_calls, fmhk.created_calls, mres))
 
+
+def _retest9_c3_c5_mcp_and_dsl_registration():
     # C-3 & C-5: MCP 工具与 TurnEngine DSL 均已注册 hoi4_add_to_army & hoi4_trade
     tmap = {t["name"]: t for t in MCP.TOOLS}
     check("C-3 & C-5 MCP 已注册 hoi4_add_to_army 与 hoi4_trade（FUEL_ZERO 真正有解）",
@@ -495,13 +512,15 @@ def test_retest9_c1_to_c9_fixes():
     check("C-3 & C-5 TurnEngine Plan DSL 校验通过 add_to_army 与 trade",
           ok_dsl and not errs_dsl, (ok_dsl, errs_dsl))
 
+
+def _retest9_c6_decision_scope_and_doctrine_cache():
     # C-6: _decision_tag_scope 精准识别外邦 TAG_ 前缀（放行 MTG_），且 _doctrine_templates 不缓存空表
     known = frozenset({"GER", "JAP", "SIA", "ENG", "USA", "SOV"})
     check("C-6 _decision_tag_scope 将 JAP_/SIA_ 判为他国，同时放行 MTG_ DLC 前缀",
           game_mod.Game._decision_tag_scope(None, None, key="JAP_sue_for_peace_nuke_mission", known_tags=known) == "JAP"
           and game_mod.Game._decision_tag_scope(None, None, key="SIA_standing_our_ground_mission", known_tags=known) == "SIA"
           and game_mod.Game._decision_tag_scope(None, None, key="MTG_treaty_renew_mission", known_tags=known) is None)
-    # _doctrine_templates 冷启动 oi 为空时回退 win_scan_class 且不把 {} 写进缓存
+
     class _FakeDocGame(game_mod.Game):
         def __init__(self):
             self.p = types.SimpleNamespace(pid=88123, base=0x140000000, stdstring=lambda _a: "GRAND_DOCTRINE_MOBILE_WARFARE")
@@ -528,12 +547,20 @@ def test_retest9_c1_to_c9_fixes():
           (d0, cache_after_d0, d1, fdoc.scan_called))
 
 
-# ===================================================================== 11. 复测 9 补充 (D-1 ~ D-4)
-def test_retest9_d1_to_d4_fixes():
-    print("\n== 11. 复测 9 补充 (D-1~D-4): 4713新师句柄 / 空海区清任务 / 统一拒因 / 零油停船防互搏 ==")
-    import equipmeta as EM
-    import navalops_win as NW
+def test_retest9_c1_to_c9_fixes():
+    print("\n== 10. 复测 9 (C-1~C-9): CompletePlan句柄 / MEFO防死锁 / 动态将领 / 科技空缓存 / 并军 / 贸易 / 口径 ==")
+    _retest9_c1_complete_plan_handles()
+    _retest9_c9_mefo_passive_mission()
+    _retest9_c4_c9_active_mission_snooze_and_streak()
+    _retest9_c2_win_scan_empty_cache()
+    _retest9_c8_dynamic_generals()
+    _retest9_c3_housekeep_merge_army()
+    _retest9_c3_c5_mcp_and_dsl_registration()
+    _retest9_c6_decision_scope_and_doctrine_cache()
 
+
+# ===================================================================== 11. 复测 9 补充 (D-1 ~ D-4)
+def _retest9_d1_d3_division_handles_and_errors():
     # D-1 & D-3: 新训师 {4713, N} 与开局师 {51, N} 均放行；空句柄与 +0xB8 子对象指针被精准拒绝并给出明确原因
     p = _MemProc()
     d_open = 0x15d00001000
@@ -568,7 +595,11 @@ def test_retest9_d1_to_d4_fixes():
           and len(res_add.get("rejected") or []) == 1,
           (err_ca, res_add))
 
+
+def _retest9_d1_housekeep_short_circuit():
     # D-1 附带优化: housekeep_divisions 遇 rejected 或建军失败立刻短路，绝不循环 4x8=32 次
+    d_zero = 0x15d00003000
+
     class _FakeShortCircuitHK(HK.HousekeepMixin):
         def __init__(self):
             self.add_calls = 0
@@ -603,7 +634,12 @@ def test_retest9_d1_to_d4_fixes():
           fsc.add_calls == 1 and fsc.create_calls == 1 and not r_sc["ok"],
           (fsc.add_calls, fsc.create_calls, r_sc))
 
+
+def _retest9_d2_fuel_zero_and_remove_regions():
     # D-2: FUEL_ZERO 对 regions==0 停港舰队不误报，对 regions>0 正常报；hoi4_naval_mission 文档写明 0=None
+    import equipmeta as EM
+    import navalops_win as NW
+
     fleets_no_region = [{
         "is_reserve": False, "regions": 0,
         "task_forces": [{"is_reserve": False, "mission": 1, "effective_mission": 1, "regions": 0}],
@@ -623,6 +659,7 @@ def test_retest9_d1_to_d4_fixes():
           tmap["hoi4_naval_mission"].get("description"))
 
     # D-2: remove_regions 在 regions_after == 0 时自动调用 clear_fleet_missions 清任务
+    p = _MemProc()
     orig_valid = NW.region_is_valid
     orig_mk_rem = NW.make_remove_regions
     orig_can = NW.can_exec
@@ -653,6 +690,8 @@ def test_retest9_d1_to_d4_fixes():
         NW.resolve_handle = orig_resolve
         NW.clear_fleet_missions = orig_clear
 
+
+def _retest9_d4_zero_fuel_housekeep_skip():
     # D-4: 燃油枯竭（0 油）时 housekeep_navy / housekeep_air 跳过挂任务，且不与 FUEL_ZERO 互相打架
     class _FakeZeroFuelHK(HK.HousekeepMixin):
         def __init__(self, fuel_val):
@@ -678,13 +717,16 @@ def test_retest9_d1_to_d4_fixes():
           (rn0, ra0, fhk0.air_called))
 
 
-# ===================================================================== 12. 复测 9 续 (D-5/D-6 & E-1~E-6)
-def test_retest9_d5_d6_and_e1_to_e6_fixes():
-    print("\n== 12. 复测 9 续 (D-5/D-6 & E-1~E-6): run_plan签名 / 复制询价 / 删单防崩 / 借口天数 / 死进程判别 ==")
-    import inspect
-    import diplomacy as DIP
-    import cmdwin as CW
+def test_retest9_d1_to_d4_fixes():
+    print("\n== 11. 复测 9 补充 (D-1~D-4): 4713新师句柄 / 空海区清任务 / 统一拒因 / 零油停船防互搏 ==")
+    _retest9_d1_d3_division_handles_and_errors()
+    _retest9_d1_housekeep_short_circuit()
+    _retest9_d2_fuel_zero_and_remove_regions()
+    _retest9_d4_zero_fuel_housekeep_skip()
 
+
+# ===================================================================== 12. 复测 9 续 (D-5/D-6 & E-1~E-6)
+def _retest9_d5_justify_wargoal_signature_and_dsl():
     # D-5: Game.justify_wargoal 接收 tag=None，且 turnengine 走 justify_wargoal 不抛 TypeError
     sig_jw = inspect.signature(game_mod.Game.justify_wargoal)
     check("D-5 Game.justify_wargoal 签名已支持 tag=None（对齐 turnengine Plan DSL）",
@@ -703,7 +745,9 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
           r_dsl.get("ok") is True and r_dsl.get("target") == "HOL" and r_dsl.get("dry_run") is True,
           r_dsl)
 
-    # D-6: hoi4_duplicate_division_template 暴露 dry_run 与动态价格说明，dry_run=true 零消耗返回真实 XP 成本
+
+def _retest9_d6_duplicate_template_dry_run_schema():
+    # D-6: hoi4_duplicate_division_template 暴露 dry_run 与动态价格说明
     tmap = {t["name"]: t for t in MCP.TOOLS}
     dup_tool = tmap["hoi4_duplicate_division_template"]
     check("D-6 hoi4_duplicate_division_template 已支持 dry_run 参数并更正动态 XP 费用文档",
@@ -711,6 +755,8 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
           and "100+" in (dup_tool.get("description") or ""),
           dup_tool.get("description"))
 
+
+def _retest9_e1_delete_order_child_safety():
     # E-1: armyops_win.delete_order 删带 type-1 子命令(assigned=0, executing=1)的父订单时，
     # 先清 executing + 先删子命令再删父订单 + 全部走 attach_fake_vtable + post_drained
     og_e1 = 0x15e00001000
@@ -724,12 +770,8 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
         "fake_vt_attached": 0,
     }
     p_e1 = _MemProc()
-    orig_orders = AW.orders
-    orig_kids = AW.order_children
-    orig_set_exec = AW.set_order_executing
-    orig_alloc = CW.alloc
-    orig_fake_vt = CW.attach_fake_vtable
-    orig_post = CW.post_drained
+    orig_orders, orig_kids, orig_set_exec = AW.orders, AW.order_children, AW.set_order_executing
+    orig_alloc, orig_fake_vt, orig_post = cmdwin.alloc, cmdwin.attach_fake_vtable, cmdwin.post_drained
     try:
         AW.orders = lambda g, og: list(state_e1["roots"])
         AW.order_children = lambda g, og: list(state_e1["kids"])
@@ -741,8 +783,10 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
             alloc_seq[0] += 0x100
             return a
 
-        CW.alloc = _fake_alloc
-        CW.attach_fake_vtable = lambda g, cmd, vt: (state_e1.__setitem__("fake_vt_attached", state_e1["fake_vt_attached"] + 1), 0)[1]
+        cmdwin.alloc = _fake_alloc
+        cmdwin.attach_fake_vtable = lambda g, cmd, vt: (
+            state_e1.__setitem__("fake_vt_attached", state_e1["fake_vt_attached"] + 1), 0
+        )[1]
 
         def _fake_post(g, cmd, seconds=2.0):
             oid = p_e1.i32(cmd + 0x30)
@@ -751,7 +795,7 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
             state_e1["roots"] = [r for r in state_e1["roots"] if r["id"] != oid]
             return {"posted": True}
 
-        CW.post_drained = _fake_post
+        cmdwin.post_drained = _fake_post
 
         def _fake_call(fn, args, absolute=True, force=True):
             if fn == p_e1.base + AW.FN_ORDER_DELETE_CTOR:
@@ -759,18 +803,14 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
                 p_e1.put_u64(cmd, p_e1.base + AW.VT_ORDER_DELETE)
                 p_e1.put_i32(cmd + 0x30, oid)
                 return cmd
-            if fn == p_e1.base + AW.CANEXEC_ORDER_DELETE:
-                return 1
-            return 0
+            return 1 if fn == p_e1.base + AW.CANEXEC_ORDER_DELETE else 0
 
         g_e1 = types.SimpleNamespace(p=p_e1, _inj=object(), call=_fake_call)
-        # 先验证单独删子命令仍受保护
         r_child_block = AW.delete_order(g_e1, og_e1, 38)
         check("E-1 单独删除 type-1 子命令(allow_child=False)仍被安全拦阻",
               not r_child_block["ok"] and r_child_block.get("blocked_by") == "child_delete_unsafe",
               r_child_block)
 
-        # 再验证删父订单 37：先清 executing -> 先删子命令 38 -> 再删父订单 37，全走 fake_vtable
         r_del = AW.delete_order(g_e1, og_e1, 37)
         check("E-1 delete_order 删父订单 37 先停后删子命令 38，走 fake_vtable 并彻底清零",
               r_del["ok"] and r_del["deleted_children"] == [38]
@@ -780,30 +820,26 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
               and any(x[0] in (kid_ptr, hex(kid_ptr)) and x[1] is False for x in state_e1["exec_cleared"]),
               (r_del, state_e1))
 
-        # 若子命令删不掉，绝不能继续删父订单留下孤儿
         state_e1["roots"] = [{"id": 37, "type": 2, "ptr": hex(root_ptr), "assigned_divisions": 31}]
         state_e1["kids"] = [{"id": 38, "type": 1, "root": 37, "ptr": hex(kid_ptr), "assigned": 0, "executing": 1}]
         state_e1["posted_oids"].clear()
-        CW.post_drained = lambda g, cmd, seconds=2.0: {"posted": False}
+        cmdwin.post_drained = lambda g, cmd, seconds=2.0: {"posted": False}
         r_refuse = AW.delete_order(g_e1, og_e1, 37)
         check("E-1 子命令删除失败时严禁删除父订单（杜绝孤儿 type-1 炸引擎）",
               (not r_refuse["ok"]) and r_refuse.get("blocked_by") == "child_delete_failed"
               and len(state_e1["roots"]) == 1,
               (r_refuse, state_e1["roots"]))
     finally:
-        AW.orders = orig_orders
-        AW.order_children = orig_kids
-        AW.set_order_executing = orig_set_exec
-        CW.alloc = orig_alloc
-        CW.attach_fake_vtable = orig_fake_vt
-        CW.post_drained = orig_post
+        AW.orders, AW.order_children, AW.set_order_executing = orig_orders, orig_kids, orig_set_exec
+        cmdwin.alloc, cmdwin.attach_fake_vtable, cmdwin.post_drained = orig_alloc, orig_fake_vt, orig_post
 
+
+def _retest9_e6_justifying_days_and_pp_pause():
     # E-6: CTimedWargoalActivity +0x28 单位直接就是游戏日（210/215 -> 剩余 5 天，不再误除以 3 报 145 天）
     p_e6 = _MemProc()
     act1 = 0x15e00010000
     act2 = 0x15e00011000
     FIXED = 100000
-    # 模拟 1937.10.24 启动、已走 210 天 / 总 215 天（1938.05.22 实测现场）
     p_e6.put_i32(act1 + 0x10, 1)                 # src GER
     p_e6.put_i32(act1 + 0x14, 8)                 # tgt HOL
     p_e6.put_u64(act1 + 0x18, 215 * FIXED)       # total = 215.0 days
@@ -812,7 +848,6 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
     p_e6.put_i32(act1 + 0x38, 0)
     p_e6.put_i32(act1 + 0x50, 0)
     p_e6.put_i32(act1 + 0x74, 1)
-    # 第二条更慢的活动（剩余 80 天），测试多活动自动按 days_left 升序排列
     p_e6.put_i32(act2 + 0x10, 1)
     p_e6.put_i32(act2 + 0x14, 8)
     p_e6.put_u64(act2 + 0x18, 215 * FIXED)
@@ -843,6 +878,8 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
           and jrows[1]["days_left"] == 80.0,
           jrows)
 
+
+def _retest9_e4_pause_in_hours_process_dead():
     # E-4: hoi4_pause_in_hours 进程已死(OSError 299 / pid 不存活)直报 process_dead=True，绝不误报“事件弹窗”
     import session as _sess_e4
     import windowstate as _ws_e4
@@ -870,7 +907,6 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
         _sess_e4.pause = lambda g, on: (True, "ok") if not on else (False, "OSError(299, 'read')")
         _ws_e4.state = lambda pid: {"hwnd": None, "reason": "no titled window for this pid"}
         MCP._is_pid_alive = lambda pid: False
-        # 跳过红点阻塞以直达轮询死亡路径
         orig_gate = RD.check_unpause_gate
         try:
             RD.check_unpause_gate = lambda g, ensure_paused=True: None
@@ -892,16 +928,17 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
         MCP._refuse_unpause_with_empty_orders = orig_refuse
         MCP._PAUSE_LAST[0] = orig_pause_last
 
+
+def _retest9_e3_e5_deploy_desc_and_front_snapshot():
     # E-3 & E-5: deploy_to_border 工具说明写清不碰前线订单；plan_front_allocation 带 as_of_date 与 snapshot_note
+    tmap = {t["name"]: t for t in MCP.TOOLS}
     check("E-3 hoi4_deploy_to_border 描述已写明仅逐师移动、不改前线订单",
           "does NOT change or remove any army's existing front-line order" in (tmap["hoi4_deploy_to_border"].get("description") or ""),
           tmap["hoi4_deploy_to_border"].get("description"))
 
-    import macros as _mc_e5
-    import staff_supply as _ss_e5
     orig_wef = DIP.war_escalation_forecast
     orig_dob = DIP.divisions_on_border
-    orig_fb = _ss_e5.front_budget
+    orig_fb = SS.front_budget
     try:
         DIP.war_escalation_forecast = lambda g, tgt, me_tag=None: {
             "guaranteed_by": [], "co_belligerents": [], "co_belligerent_borders": [],
@@ -910,7 +947,7 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
         DIP.divisions_on_border = lambda g, tgt, me_tag=None: {
             "border_provinces": 5, "divisions_on_border": 5,
         }
-        _ss_e5.front_budget = lambda g, tgt, me=None: {
+        SS.front_budget = lambda g, tgt, me=None: {
             "capacity": 12.0, "measured_capped_provinces": [],
         }
         g_e5 = types.SimpleNamespace(
@@ -918,7 +955,7 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
             date=lambda: {"year": 1938, "month": 2, "day": 25, "text": "1938.02.25.01"},
             divisions=lambda tag, limit=500: {"count": 40, "divisions": []},
         )
-        r_e5 = _mc_e5.plan_front_allocation(g_e5, "HOL")
+        r_e5 = MC.plan_front_allocation(g_e5, "HOL")
         check("E-5 plan_front_allocation 返回包含 as_of_date 与动态保独提醒 snapshot_note",
               r_e5.get("as_of_date") == "1938.02.25.01"
               and "guaranteed_by" in (r_e5.get("snapshot_note") or ""),
@@ -926,34 +963,98 @@ def test_retest9_d5_d6_and_e1_to_e6_fixes():
     finally:
         DIP.war_escalation_forecast = orig_wef
         DIP.divisions_on_border = orig_dob
-        _ss_e5.front_budget = orig_fb
+        SS.front_budget = orig_fb
 
+
+def test_retest9_d5_d6_and_e1_to_e6_fixes():
+    print("\n== 12. 复测 9 续 (D-5/D-6 & E-1~E-6): run_plan签名 / 复制询价 / 删单防崩 / 借口天数 / 死进程判别 ==")
+    _retest9_d5_justify_wargoal_signature_and_dsl()
+    _retest9_d6_duplicate_template_dry_run_schema()
+    _retest9_e1_delete_order_child_safety()
+    _retest9_e6_justifying_days_and_pp_pause()
+    _retest9_e4_pause_in_hours_process_dead()
+    _retest9_e3_e5_deploy_desc_and_front_snapshot()
 
 
 class TestRetest8And9(unittest.TestCase):
-    def test_retest8_fixes(self):
+    def _run_case(self, fn):
         reset_counts()
-        globals()["test_retest8_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest8_fixes failed: {FAILURES}")
+        fn()
+        passed, failed = counts()
+        self.assertGreater(passed, 0, f"{fn.__name__} 未执行任何断言")
+        self.assertEqual(failed, 0, f"{fn.__name__} failed: {FAILURES}")
 
-    def test_retest9_c1_to_c9_fixes(self):
-        reset_counts()
-        globals()["test_retest9_c1_to_c9_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest9_c1_to_c9_fixes failed: {FAILURES}")
+    def test_retest8_b14_order_subobj_assigned(self):
+        self._run_case(_retest8_b14_order_subobj_assigned)
 
-    def test_retest9_d1_to_d4_fixes(self):
-        reset_counts()
-        globals()["test_retest9_d1_to_d4_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest9_d1_to_d4_fixes failed: {FAILURES}")
+    def test_retest8_b12_repair_dockyard_and_reddot(self):
+        self._run_case(_retest8_b12_repair_dockyard_and_reddot)
 
-    def test_retest9_d5_d6_and_e1_to_e6_fixes(self):
-        reset_counts()
-        globals()["test_retest9_d5_d6_and_e1_to_e6_fixes"]()
-        _p, _f = counts()
-        self.assertEqual(_f, 0, f"test_retest9_d5_d6_and_e1_to_e6_fixes failed: {FAILURES}")
+    def test_retest8_b11_paused_zero_idle_production(self):
+        self._run_case(_retest8_b11_paused_zero_idle_production)
+
+    def test_retest8_b13_recruitment_idempotent(self):
+        self._run_case(_retest8_b13_recruitment_idempotent)
+
+    def test_retest8_b14_housekeep_battleplans_honest(self):
+        self._run_case(_retest8_b14_housekeep_battleplans_honest)
+
+    def test_retest8_b16_events_filter_player(self):
+        self._run_case(_retest8_b16_events_filter_player)
+
+    def test_retest9_c1_complete_plan_handles(self):
+        self._run_case(_retest9_c1_complete_plan_handles)
+
+    def test_retest9_c9_mefo_passive_mission(self):
+        self._run_case(_retest9_c9_mefo_passive_mission)
+
+    def test_retest9_c4_c9_active_mission_snooze_and_streak(self):
+        self._run_case(_retest9_c4_c9_active_mission_snooze_and_streak)
+
+    def test_retest9_c2_win_scan_empty_cache(self):
+        self._run_case(_retest9_c2_win_scan_empty_cache)
+
+    def test_retest9_c8_dynamic_generals(self):
+        self._run_case(_retest9_c8_dynamic_generals)
+
+    def test_retest9_c3_housekeep_merge_army(self):
+        self._run_case(_retest9_c3_housekeep_merge_army)
+
+    def test_retest9_c3_c5_mcp_and_dsl_registration(self):
+        self._run_case(_retest9_c3_c5_mcp_and_dsl_registration)
+
+    def test_retest9_c6_decision_scope_and_doctrine_cache(self):
+        self._run_case(_retest9_c6_decision_scope_and_doctrine_cache)
+
+    def test_retest9_d1_d3_division_handles_and_errors(self):
+        self._run_case(_retest9_d1_d3_division_handles_and_errors)
+
+    def test_retest9_d1_housekeep_short_circuit(self):
+        self._run_case(_retest9_d1_housekeep_short_circuit)
+
+    def test_retest9_d2_fuel_zero_and_remove_regions(self):
+        self._run_case(_retest9_d2_fuel_zero_and_remove_regions)
+
+    def test_retest9_d4_zero_fuel_housekeep_skip(self):
+        self._run_case(_retest9_d4_zero_fuel_housekeep_skip)
+
+    def test_retest9_d5_justify_wargoal_signature_and_dsl(self):
+        self._run_case(_retest9_d5_justify_wargoal_signature_and_dsl)
+
+    def test_retest9_d6_duplicate_template_dry_run_schema(self):
+        self._run_case(_retest9_d6_duplicate_template_dry_run_schema)
+
+    def test_retest9_e1_delete_order_child_safety(self):
+        self._run_case(_retest9_e1_delete_order_child_safety)
+
+    def test_retest9_e6_justifying_days_and_pp_pause(self):
+        self._run_case(_retest9_e6_justifying_days_and_pp_pause)
+
+    def test_retest9_e4_pause_in_hours_process_dead(self):
+        self._run_case(_retest9_e4_pause_in_hours_process_dead)
+
+    def test_retest9_e3_e5_deploy_desc_and_front_snapshot(self):
+        self._run_case(_retest9_e3_e5_deploy_desc_and_front_snapshot)
 
 
 if __name__ == "__main__":

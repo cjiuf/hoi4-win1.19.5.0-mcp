@@ -16,7 +16,6 @@
 """
 from __future__ import annotations
 
-import inspect
 import os
 import struct
 import sys
@@ -137,26 +136,113 @@ class TestCanDivisionParadrop(unittest.TestCase):
         self.assertIsNone(AOW.can_division_paradrop(p, div_bad_byte))
         self.assertIsNone(AOW.can_division_paradrop(p, div_no_subdef))
 
-    def test_source_has_no_oob_0x3b8_or_name_heuristic(self):
-        import ast
-        src = inspect.getsource(AOW.can_division_paradrop)
-        tree = ast.parse(src)
-        fn = tree.body[0]
-        # 剔除 docstring 后仅检查可执行 AST 节点中的常量
-        body_nodes = fn.body[1:] if (
-            fn.body and isinstance(fn.body[0], ast.Expr)
-            and isinstance(getattr(fn.body[0], "value", None), ast.Constant)
-            and isinstance(fn.body[0].value.value, str)
-        ) else fn.body
-        consts = []
-        for stmt in body_nodes:
-            for node in ast.walk(stmt):
-                if isinstance(node, ast.Constant):
-                    consts.append(node.value)
-        self.assertNotIn(0x3B8, consts, "可执行体不得硬编码 CReferencedDivisionTemplate 偏移 0x3B8")
-        str_consts = [c.lower() for c in consts if isinstance(c, str)]
-        for bad in ("fallschirm", "paratroop", "伞兵"):
-            self.assertFalse(any(bad in s for s in str_consts), f"可执行体不得残留模板名启发式 {bad!r}")
+    def test_never_reads_oob_0x3b8_or_template_name_memory(self):
+        """行为审计：can_division_paradrop 绝不触碰 +0x3B8 (CReferencedDivisionTemplate) 或任何模板名启发式内存。"""
+        div_ok = 0x50000000
+        subdef_ok = 0x51000000
+        div_fake_name = 0x52000000
+        subdef_no = 0x53000000
+        div_null_subdef = 0x54000000
+        div_low_subdef = 0x55000000
+
+        # +0x3B8 槽位（DR.CDIV_TEMPLATE）及其指向对象全部标记为禁读区：一旦读取即直接判失败
+        self.assertEqual(DR.CDIV_TEMPLATE, 0x3B8)
+        forbidden_ranges = [
+            (div_ok + 0x3B8, div_ok + 0x3C0),
+            (div_fake_name + 0x3B8, div_fake_name + 0x3C0),
+            (div_null_subdef + 0x3B8, div_null_subdef + 0x3C0),
+            (div_low_subdef + 0x3B8, div_low_subdef + 0x3C0),
+            (0x5F000000, 0x5F001000),  # 假想的 CReferencedDivisionTemplate + 模板名字符串区
+        ]
+
+        class _AuditMem(_MemMock):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.reads = []
+
+            def _guard(self, op, addr):
+                self.reads.append((op, addr))
+                for lo, hi in forbidden_ranges:
+                    if lo <= addr < hi:
+                        raise AssertionError(f"禁止触碰 +0x3B8 或模板名区域: {op}({hex(addr)})")
+
+            def u64(self, addr):
+                self._guard("u64", addr)
+                return super().u64(addr)
+
+            def u32(self, addr):
+                self._guard("u32", addr)
+                return super().u32(addr)
+
+            def u8(self, addr):
+                self._guard("u8", addr)
+                return super().u8(addr)
+
+            def read(self, addr, size):
+                self._guard("read", addr)
+                return super().read(addr, size)
+
+        p = _AuditMem(
+            u64_map={
+                div_ok + OW.ORDER_CARMY_TEMPLATE: subdef_ok,
+                div_fake_name + OW.ORDER_CARMY_TEMPLATE: subdef_no,
+                div_null_subdef + OW.ORDER_CARMY_TEMPLATE: 0,
+                div_low_subdef + OW.ORDER_CARMY_TEMPLATE: 0x100,
+                # 即使禁区数据存在（模拟“Fallschirm/Paratrooper/伞兵”模板），也绝不能被读取
+                div_fake_name + 0x3B8: 0x5F000000,
+                div_null_subdef + 0x3B8: 0x5F000000,
+            },
+            u8_map={
+                subdef_ok + OW.ORDER_DT_CAN_PARADROP: 1,
+                subdef_no + OW.ORDER_DT_CAN_PARADROP: 0,
+            },
+            raw_map={
+                0x5F000000: "Fallschirm Paratrooper 伞兵".encode("utf-8"),
+            },
+        )
+
+        # 1. 真值=1：支持整型与十六进制字符串指针，且仅读取 +0x138 与 +0x5B5 两处地址
+        self.assertIs(AOW.can_division_paradrop(p, div_ok), True)
+        self.assertEqual(
+            p.reads,
+            [
+                ("u64", div_ok + OW.ORDER_CARMY_TEMPLATE),
+                ("u8", subdef_ok + OW.ORDER_DT_CAN_PARADROP),
+            ],
+        )
+        p.reads.clear()
+        self.assertIs(AOW.can_division_paradrop(p, hex(div_ok)), True)
+        self.assertEqual(
+            p.reads,
+            [
+                ("u64", div_ok + OW.ORDER_CARMY_TEMPLATE),
+                ("u8", subdef_ok + OW.ORDER_DT_CAN_PARADROP),
+            ],
+        )
+
+        # 2. 真值=0：绝不回退读 +0x3B8 的模板名启发式
+        p.reads.clear()
+        self.assertIs(AOW.can_division_paradrop(p, div_fake_name), False)
+        self.assertEqual(
+            p.reads,
+            [
+                ("u64", div_fake_name + OW.ORDER_CARMY_TEMPLATE),
+                ("u8", subdef_no + OW.ORDER_DT_CAN_PARADROP),
+            ],
+        )
+
+        # 3. subdef 为空或低位非法指针时直接返回 None，同样绝不回退读 +0x3B8
+        for bad_div in (div_null_subdef, div_low_subdef):
+            p.reads.clear()
+            self.assertIsNone(AOW.can_division_paradrop(p, bad_div))
+            self.assertEqual(p.reads, [("u64", bad_div + OW.ORDER_CARMY_TEMPLATE)])
+
+        # 4. 负指针与空指针直接返回 False 且零内存访问
+        p.reads.clear()
+        self.assertIs(AOW.can_division_paradrop(p, 0), False)
+        self.assertIs(AOW.can_division_paradrop(p, -1), False)
+        self.assertEqual(p.reads, [])
+        self.assertEqual(p.writes, [])
 
 
 class _FakeAirGame(AirNavyMixin):

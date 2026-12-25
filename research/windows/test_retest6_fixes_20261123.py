@@ -26,8 +26,9 @@ import shutil
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
-if CALLING not in sys.path:
-    sys.path.insert(0, CALLING)
+for _p in (ROOT, CALLING):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 passed = 0
 failed = 0
@@ -478,14 +479,45 @@ def test_p1_3_wait_for_signals_and_battle():
     print("\n=== 5. P1-3 wait_for(signals=[]) 与 wake_on_battle 默认关闭 ===")
     from autopilot.turnloop import loop as tl
 
-    import inspect
     if MCP_DIR not in sys.path:
         sys.path.insert(0, MCP_DIR)
     import server as _mcp_srv
-    srv_src = inspect.getsource(_mcp_srv._wait_for)
-    check("mcp/server.py 不再使用 falsy `a.get('signals') or turnloop.ALL_SIGNALS`",
-          'a.get("signals") or turnloop.ALL_SIGNALS' not in srv_src
-          and "turnloop.ALL_SIGNALS if _raw_sigs is None else tuple(_raw_sigs)" in srv_src)
+
+    # 真实调用 mcp/server.py 的 _wait_for：验证 signals=[] 不被 falsy 吞成 ALL_SIGNALS，
+    # 且默认 wake_on_battle=False、显式 signals/None 行为均正确透传到 TurnLoop.wait。
+    captured_waits = []
+
+    class _SpyTurnLoop:
+        def __init__(self, g, poll=1.5):
+            self.g = g
+            self.poll = poll
+
+        def wait(self, **kwargs):
+            captured_waits.append(dict(kwargs))
+            return {"ok": True, "signals": kwargs.get("signals"), "wake_on_battle": kwargs.get("wake_on_battle")}
+
+    orig_srv_game = _mcp_srv.game
+    orig_tl_cls = tl.TurnLoop
+    try:
+        _mcp_srv.game = lambda: object()
+        tl.TurnLoop = _SpyTurnLoop
+
+        r_empty = _mcp_srv._wait_for({"max_days": 10, "signals": []})
+        r_default = _mcp_srv._wait_for({"max_days": 10})
+        r_custom = _mcp_srv._wait_for({"max_days": 10, "signals": ["focus", "war"], "wake_on_battle": True})
+
+        check("mcp/server.py _wait_for(signals=[]) 透传空元组 () 而非回退 ALL_SIGNALS",
+              r_empty["signals"] == () and r_empty["wake_on_battle"] is False
+              and captured_waits[0]["signals"] == (),
+              captured_waits[0])
+        check("mcp/server.py _wait_for 未传 signals 时默认使用 ALL_SIGNALS，显式列表正常转为元组",
+              r_default["signals"] == tl.ALL_SIGNALS
+              and r_custom["signals"] == ("focus", "war")
+              and r_custom["wake_on_battle"] is True,
+              (r_default, r_custom))
+    finally:
+        _mcp_srv.game = orig_srv_game
+        tl.TurnLoop = orig_tl_cls
 
     prev = {"tag": "GER", "enemies": frozenset({"BEL"}), "combat_provinces": frozenset({100})}
     cur_battle = {"tag": "GER", "enemies": frozenset({"BEL"}), "combat_provinces": frozenset({100, 200, 300})}
@@ -658,7 +690,6 @@ def test_p1_5_event_trigger_evaluator():
 def test_p2_1_state_detail_fallback():
     print("\n=== 8. P2-1 state_detail 全局回退与结构化错误 ===")
     import game as gm
-    import offsets as O
 
     mem = {}
     def put(addr, data):
@@ -709,16 +740,98 @@ def test_p2_2_and_p2_3():
     import movemicro as mm
     import session as sess
 
-    import inspect
-    from domains import _bp_select
-    g_src = (
-        inspect.getsource(gm.Game.plan_front)
-        + inspect.getsource(gm.Game.activate_army_battleplans)
-        + inspect.getsource(_bp_select)
+    import armyops as ao
+    import armyops_win as aw
+    import mapdata as md
+    import unitorders as uo
+    from domains import battleplan as bp_mod
+
+    # 端到端真实调用 activate_army_battleplans -> _win_battleplans -> plan_front -> apply_supply_trim_and_cap：
+    # 两支集团军合计 36 师超过前线容量 24，裁剪留驻 og_held(16 师，分布于接壤 LUX/FRA 的省 3/4 并带旧订单)，
+    # 验证 supply_trim.armies_held_back_detail 精确输出 divisions / provinces_sample / sorted(bordering)。
+    og_keep = 0x110000
+    og_held = 0x120000
+    keep_divs = [0x200000 + i for i in range(20)]
+    held_divs = [0x300000 + i for i in range(16)]
+    # 故意让省 3 (接壤 LUX) 占 10 师且先遍历，省 4 (接壤 FRA) 占 6 师，验证频次排序与 bordering 字母排序
+    div_prov_map = {d: (1 if i < 10 else 2) for i, d in enumerate(keep_divs)}
+    div_prov_map.update({d: (3 if i < 10 else 4) for i, d in enumerate(held_divs)})
+
+    bp_owners = {1: "GER", 2: "GER", 3: "GER", 4: "GER", 101: "BEL", 201: "LUX", 301: "FRA"}
+    bp_adj = {1: [2, 101], 2: [1, 101], 3: [4, 201], 4: [3, 301], 101: [1, 2], 201: [3], 301: [4]}
+    bp_ptype = {k: "land" for k in bp_owners}
+
+    class FakeBPG:
+        p = type("P", (), {"u8": lambda s, a: 0, "u64": lambda s, a: 0, "i32": lambda s, a: 0})()
+
+        def _c(self, tag=None):
+            return type("Co", (), {"tag": "GER", "ptr": 0x1000})()
+
+        def wars(self, tag=None):
+            return {"enemies": []}
+
+        def divisions(self, tag=None, limit=None):
+            return {"count": 36, "divisions": []}
+
+        def _supply_front_guard(self, enemy_tag, tag=None, ratio=1.25):
+            return {"ok": False, "needed": 36, "capacity": 24, "ratio": 1.5, "border_provinces": 2}
+
+    FakeBPG._best_front_segment = gm.Game._best_front_segment
+    FakeBPG.plan_front = gm.Game.plan_front
+    FakeBPG._win_battleplans = gm.Game._win_battleplans
+    FakeBPG.activate_army_battleplans = gm.Game.activate_army_battleplans
+
+    orig_bp = (
+        ao.orders_groups, aw.fronts_towards, aw.target_provinces, aw.divisions_of,
+        aw.orders, aw.order_children, md.live_province_map, md.build_adjacency,
+        md.load_definitions, uo.province_of, bp_mod._read_pause_idler,
+        bp_mod.arm_single_army_front, bp_mod.sweep_orphan_children_and_empty_fronts,
     )
-    check("activate_army_battleplans 输出 armies_held_back_detail 含 divisions/provinces_sample/bordering",
-          '"armies_held_back_detail": held_detail' in g_src
-          and '"bordering": sorted(bordering)' in g_src)
+    try:
+        ao.orders_groups = lambda g, co: [og_keep, og_held]
+        aw.fronts_towards = lambda g, enemy, own: [{
+            "front": 0, "front_handle": (57, 1), "section": 0,
+            "border_provinces": [1, 2], "slice_from": 0, "slice_to": aw.FULL,
+        }]
+        aw.target_provinces = lambda g, enemy, depth=1, own_tag=None: [101]
+        aw.divisions_of = lambda g, og: keep_divs if og == og_keep else held_divs
+        aw.orders = lambda g, og: (
+            [{"id": 77, "type": 2, "assigned_divisions": 16, "root_front": (57, 9)}]
+            if og == og_held else []
+        )
+        aw.order_children = lambda g, og: []
+        md.live_province_map = lambda g: bp_owners
+        md.build_adjacency = lambda: bp_adj
+        md.load_definitions = lambda: ({}, bp_ptype)
+        uo.province_of = lambda g, d: div_prov_map.get(d)
+        bp_mod._read_pause_idler = lambda p: (0, 0, False)
+        bp_mod.arm_single_army_front = lambda *a, **kw: {"ok": True, "army": hex(a[2])}
+        bp_mod.sweep_orphan_children_and_empty_fronts = lambda *a, **kw: None
+
+        bp_res = FakeBPG().activate_army_battleplans("BEL", armies=[og_keep, og_held])
+        trim = (bp_res.get("steps") or {}).get("supply_trim") or {}
+        held_detail = trim.get("armies_held_back_detail") or []
+        hd0 = held_detail[0] if held_detail else {}
+        check("activate_army_battleplans 真实触发 supply_trim 并输出 armies_held_back_detail (divisions/provinces_sample/bordering)",
+              bp_res.get("ok") is True
+              and trim.get("committed") == 20
+              and trim.get("held_back_divisions") == 16
+              and trim.get("armies_kept") == [hex(og_keep)]
+              and trim.get("armies_held_back") == [hex(og_held)]
+              and len(held_detail) == 1
+              and hd0.get("army") == hex(og_held)
+              and hd0.get("divisions") == 16
+              and hd0.get("provinces_sample") == [3, 4]
+              and hd0.get("bordering") == ["FRA", "LUX"]
+              and hd0.get("has_orders") is True
+              and bool(trim.get("held_back_armies_keep_orders"))
+              and "warning" in trim,
+              trim)
+    finally:
+        (ao.orders_groups, aw.fronts_towards, aw.target_provinces, aw.divisions_of,
+         aw.orders, aw.order_children, md.live_province_map, md.build_adjacency,
+         md.load_definitions, uo.province_of, bp_mod._read_pause_idler,
+         bp_mod.arm_single_army_front, bp_mod.sweep_orphan_children_and_empty_fronts) = orig_bp
 
     class FakeFDG:
         p = type("P", (), {"pid": 37800})()

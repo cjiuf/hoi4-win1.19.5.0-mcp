@@ -33,10 +33,9 @@ import types
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
-if CALLING not in sys.path:
-    sys.path.insert(0, CALLING)
-if MCP_DIR not in sys.path:
-    sys.path.insert(0, MCP_DIR)
+for _p in (ROOT, CALLING, MCP_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 FAILS = []
 
@@ -622,16 +621,121 @@ def test_p3_small_fixes():
     check("start_research returns blocked_by='already_researched' for done tech",
           rr["ok"] is False and rr.get("blocked_by") == "already_researched", rr)
 
-    # 14. conveyors 读 PDXARRAY_SIZE (+0x0C) 而非 cap (+0x08)；selectable_focuses 去重返回 key 列表
-    import importlib
-    import inspect
+    # 14. conveyors 真实读取 PDXARRAY_SIZE (+0x0C) 而非 cap (+0x08)；selectable_focuses 去重返回 key 列表
+    import cmdwin
+    import session
     from domains import _foc_select as _fs_mod
-    src_game = (
-        inspect.getsource(game.Game.conveyors)
-        + inspect.getsource(importlib.import_module("domains._ml_conveyors_read"))
-    )
-    check("conveyors reads PDXARRAY_SIZE (+0x0C) for lines",
-          "p.i32(conv + arr_off + O.PDXARRAY_SIZE)" in src_game)
+    from domains import _ml_conveyors_read as _ml_conv
+    from domains import _shared as _dom_shared
+
+    # 构造离线假内存：故意设 lines CPdxArray 的 capacity(+0x08)=8、size(+0x0C)=2，尾部塞 6 个脏指针
+    mem_c = {}
+
+    def _put_c(addr, data):
+        for i, b in enumerate(data):
+            mem_c[addr + i] = b
+
+    co_c = 0x100000
+    dep_c = 0x200000
+    conv_arr_c = 0x210000
+    conv_c = 0x300000
+    tpl_c = 0x400000
+    tpl_str_c = 0x410000
+    lines_arr_c = 0x500000
+    ln1_c, ln2_c = 0x600000, 0x601000
+    md1_c, md2_c = 0x10000700000, 0x10000701000
+
+    _put_c(co_c + O.CO_DEPLOYMENT_STATUS, struct.pack("<Q", dep_c))
+    _put_c(dep_c + O.CO_DEPLOYMENT_CONVEYORS, struct.pack("<Qii", conv_arr_c, 1, 1))
+    _put_c(conv_arr_c, struct.pack("<Q", conv_c))
+
+    tpl_bytes = b"Infantry Division"
+    _put_c(tpl_str_c, tpl_bytes)
+    _put_c(tpl_c + O.DT_NAME, struct.pack("<QQQ", tpl_str_c, len(tpl_bytes), len(tpl_bytes)))
+
+    is_win_plat = (sys.platform == "win32")
+    t_off = 0x20 if is_win_plat else 0x18
+    prio_off = 0x50 if is_win_plat else 0x88
+    arr_off = 0x78 if is_win_plat else 0x70
+    ln_md_off = 0x30 if is_win_plat else 0x28
+
+    _put_c(conv_c + 0x08, struct.pack("<ii", 55, 1001))
+    _put_c(conv_c + t_off, struct.pack("<Q", tpl_c))
+    _put_c(conv_c + prio_off, struct.pack("<i", 1))
+    if is_win_plat:
+        _put_c(conv_c + 0x48, struct.pack("<ii", 3, 6521))
+    # 关键布局：+0x08 capacity=8，+0x0C (PDXARRAY_SIZE) size=2
+    _put_c(conv_c + arr_off, struct.pack("<Qii", lines_arr_c, 8, 2))
+    # 仅前 2 槽为有效排线，后 6 槽放毒药指针验证绝不按 capacity 越界
+    _put_c(lines_arr_c, struct.pack("<8Q", ln1_c, ln2_c, 0x602000, 0x603000, 0x604000, 0x605000, 0x606000, 0x607000))
+
+    _put_c(ln1_c + 0x08, struct.pack("<ii", 56, 1))
+    _put_c(ln1_c + ln_md_off, struct.pack("<Q", md1_c))
+    _put_c(md1_c + 0x60, struct.pack("<I", 50000))
+    _put_c(md1_c + 0x68, struct.pack("<q", 100000))
+    _put_c(md1_c + 0xB0, struct.pack("<i", 10000))
+
+    _put_c(ln2_c + 0x08, struct.pack("<ii", 56, 2))
+    _put_c(ln2_c + ln_md_off, struct.pack("<Q", md2_c))
+    _put_c(md2_c + 0x60, struct.pack("<I", 100000))
+    _put_c(md2_c + 0x68, struct.pack("<q", 95000))
+    _put_c(md2_c + 0xB0, struct.pack("<i", 10000))
+
+    class _ConvProc:
+        pid = 88881
+
+        def read(self, addr, n):
+            return bytes(mem_c.get(addr + i, 0) for i in range(n))
+
+        def try_read(self, addr, n):
+            return self.read(addr, n)
+
+        def u64(self, addr):
+            return struct.unpack("<Q", self.read(addr, 8))[0]
+
+        def i32(self, addr):
+            return struct.unpack("<i", self.read(addr, 4))[0]
+
+        def u32(self, addr):
+            return struct.unpack("<I", self.read(addr, 4))[0]
+
+        def i64(self, addr):
+            return struct.unpack("<q", self.read(addr, 8))[0]
+
+        def stdstring(self, addr):
+            return None
+
+    proc_c = _ConvProc()
+    _dom_shared._CONV_PROGRESS.pop((proc_c.pid, conv_c), None)
+    g_conv = object.__new__(game.Game)
+    g_conv.p = proc_c
+    g_conv._c = lambda tag=None: types.SimpleNamespace(ptr=co_c, tag="GER")
+
+    conv_rows = g_conv.conveyors()
+    c0 = conv_rows[0] if conv_rows else {}
+    check("conveyors() 逐字段路径读 PDXARRAY_SIZE (+0x0C=2) 而非 capacity (+0x08=8) 且对齐 lines_detail",
+          len(conv_rows) == 1
+          and c0.get("lines") == 2
+          and c0.get("lines_capacity") == 8
+          and len(c0.get("lines_detail") or []) == 2
+          and "lines_mismatch" not in c0
+          and c0.get("lines_done") == 1
+          and c0.get("progress") == 1.0
+          and c0.get("min_progress") == 0.5
+          and c0.get("template") == "Infantry Division",
+          c0)
+
+    if is_win_plat:
+        fake_fm = types.SimpleNamespace(
+            read_batch=lambda p, reqs: [p.read(a, n) for a, n in reqs]
+        )
+        c_blks, l_map, all_lns = _ml_conv._batch_read_conveyor_lines(fake_fm, proc_c, [conv_c])
+        row_b = {}
+        _, b_cap, b_sz = _ml_conv._populate_conveyor_header_win(proc_c, conv_c, c_blks.get(conv_c), row_b)
+        check("conveyors Win32 批量读取路径同样按 PDXARRAY_SIZE (+0x0C=2) 读取而非 cap=8",
+              b_sz == 2 and b_cap == 8 and l_map.get(conv_c) == [ln1_c, ln2_c] and all_lns == [ln1_c, ln2_c],
+              (b_cap, b_sz, l_map))
+
     _sel_rows = [
         {"id": "GER_four_year_plan", "score": 90, "_plan": 0, "reason": "snowball"},
         {"id": "GER_rhineland", "score": 100, "_plan": 1, "reason": "historic"},
@@ -646,11 +750,76 @@ def test_p3_small_fixes():
           and [r["id"] for r in _sel_res["selectable"]] == _sel_res["focuses"],
           _sel_res)
 
-    # 9. cmdwin.set_game_speed speed_cap_mode & speed_note
-    import importlib
-    src_cmd = inspect.getsource(importlib.import_module("cmdwin_sub.commands_basic"))
-    check("cmdwin.set_game_speed reports speed_cap_mode & speed_note",
-          '"speed_cap_mode":' in src_cmd and 'out["speed_note"] =' in src_cmd)
+    # 9. cmdwin.set_game_speed 真实调用验证 speed_cap_mode（fixed_interval/unlimited）与 speed_note
+    spd_mem = {}
+
+    def _put_s(addr, data):
+        for i, b in enumerate(data):
+            spd_mem[addr + i] = b
+
+    spd_base = 0x140000000
+    gs_ptr = 0x900000
+    spd_tbl_ptr = 0x910000
+    spd_off = getattr(O, "GS_GAME_SPEED", 0x4BC)
+    _put_s(spd_base + O.G_GAMESTATE, struct.pack("<Q", gs_ptr))
+    _put_s(gs_ptr + spd_off, struct.pack("<i", 1))
+    _put_s(spd_base + O.G_GAME_SPEED_SECONDS, struct.pack("<Qii", spd_tbl_ptr, 5, 5))
+    _put_s(spd_tbl_ptr, struct.pack("<5f", 2.0, 0.5, 0.2, 0.1, 0.0))
+
+    class _SpeedProc:
+        base = spd_base
+
+        def read(self, addr, n):
+            return bytes(spd_mem.get(addr + i, 0) for i in range(n))
+
+        def write(self, addr, blob):
+            _put_s(addr, blob)
+
+        def u64(self, addr):
+            return struct.unpack("<Q", self.read(addr, 8))[0]
+
+        def i32(self, addr):
+            return struct.unpack("<i", self.read(addr, 4))[0]
+
+    fg_spd = types.SimpleNamespace(p=_SpeedProc())
+    orig_is_paused = session.is_paused
+    try:
+        session.is_paused = lambda _g: True
+
+        # 9a. 请求 4 档（UI 5 速）：工具钳位到引擎 3 档（UI 4 速），fixed_interval + 钳位 speed_note
+        r_clamp = cmdwin.set_game_speed(fg_spd, 4, measure_seconds=0.0)
+        check("cmdwin.set_game_speed(4) 钳位到 3 档并返回 fixed_interval 与钳位 speed_note",
+              r_clamp.get("ok") is True
+              and r_clamp.get("clamped") is True
+              and r_clamp.get("speed_after") == 3
+              and r_clamp.get("ui_speed") == 4
+              and r_clamp.get("speed_cap_mode") == "fixed_interval"
+              and "Tool speed cap enforced" in str(r_clamp.get("speed_note") or ""),
+              r_clamp)
+
+        # 9b. 引擎速度表该档 seconds_per_hour==0.0：返回 speed_cap_mode='unlimited' 与无节流 speed_note
+        _put_s(spd_tbl_ptr, struct.pack("<5f", 2.0, 0.5, 0.2, 0.0, 0.0))
+        r_unlim = cmdwin.set_game_speed(fg_spd, 3, measure_seconds=0.0)
+        check("cmdwin.set_game_speed 在 seconds_per_hour=0.0 时返回 unlimited 与 uncapped speed_note",
+              r_unlim.get("ok") is True
+              and r_unlim.get("seconds_per_hour") == 0.0
+              and r_unlim.get("speed_cap_mode") == "unlimited"
+              and r_unlim.get("theoretical_days_per_second") is None
+              and "uncapped" in str(r_unlim.get("speed_note") or "")
+              and "seconds_per_hour=0.0" in str(r_unlim.get("speed_note") or ""),
+              r_unlim)
+
+        # 9c. 正常未钳位固定间隔档位：fixed_interval 且不误报 speed_note
+        _put_s(spd_tbl_ptr, struct.pack("<5f", 2.0, 0.5, 0.2, 0.1, 0.0))
+        r_fixed = cmdwin.set_game_speed(fg_spd, 2, measure_seconds=0.0)
+        check("cmdwin.set_game_speed(2) 正常固定间隔返回 fixed_interval 且无 speed_note",
+              r_fixed.get("ok") is True
+              and r_fixed.get("clamped") is False
+              and r_fixed.get("speed_cap_mode") == "fixed_interval"
+              and "speed_note" not in r_fixed,
+              r_fixed)
+    finally:
+        session.is_paused = orig_is_paused
 
 
 # =====================================================================

@@ -82,6 +82,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "max_consecutive_acks": 2,
     "front_collapse_7d_loss": 10,
     "front_collapse_step_loss": 6,
+    "hostile_landing_fast_interval_s": 15.0,
 }
 
 CONFIG: Dict[str, Any] = dict(DEFAULT_CONFIG)
