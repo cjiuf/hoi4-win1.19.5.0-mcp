@@ -20,13 +20,13 @@
 
 <p align="center">
   <b>面向 Windows x64 <code>Hearts of Iron IV 1.19.5.0</code> 的原生内存观测与合规指令自动化平台</b><br>
-  <sub>Win32 纯只读实时采集 · 引擎原生 <code>CCommandQueue</code> 合规发令 · 双模式 MCP（Full 160 合规工具 + 15 debug 隐藏 / Compact 5 工具）</sub>
+  <sub>Win32 纯只读实时采集 · 引擎原生 <code>CCommandQueue</code> 合规发令 · 双模式 MCP（Full 191 合规工具 + 15 debug 隐藏 / Compact 5 工具）</sub>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/HOI4-1.19.5.0%20(Operation%20Postern)-2b3440?style=for-the-badge">
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20PE-3d6b4a?style=for-the-badge">
-  <img src="https://img.shields.io/badge/MCP-Full%20160%20%7C%20Compact%205-c8a04a?style=for-the-badge">
+  <img src="https://img.shields.io/badge/MCP-Full%20191%20%7C%20Compact%205-c8a04a?style=for-the-badge">
   <img src="https://img.shields.io/badge/Acceleration-Rust%20PyO3%20%2B%20Rayon-a85520?style=for-the-badge">
   <img src="https://img.shields.io/badge/License-MIT-3d6b4a?style=for-the-badge">
 </p>
@@ -40,7 +40,7 @@
 本项目通过 **Win32 `ReadProcessMemory` 零停表纯只读采集** 与 **游戏原生 `CCommandQueue` 玩家命令队列发令**，让大模型像真实玩家一样读取战局并发出合规指令：
 
 - **非作弊路径**：所有操作均构造游戏原生 `CCommand` 并通过引擎自身的 `CanExecute` 校验，禁用控制台与键鼠画面点击注入。
-- **双模式 MCP 服务端**：支持 **Full 模式（160 个细粒度合规工具；另有 15 个调试/自检工具归入 `debug` 隐藏分组，默认关闭）** 与 **Compact 5 工具极简模式（Schema < 1k tokens，含 72 项 Plan DSL 动作与 28 项按需深查主题）**，零第三方 MCP SDK 依赖。
+- **双模式 MCP 服务端**：支持 **Full 模式（191 个细粒度合规工具；另有 15 个调试/自检工具归入 `debug` 隐藏分组，默认关闭）** 与 **Compact 5 工具极简模式（Schema < 6k 字符，含 92 项 Plan DSL 动作与 32 项按需深查主题）**，零第三方 MCP SDK 依赖。
 - **可选 Rust 原生加速**：内置 `native/hoi4_fastmem`（PyO3 + Rayon 多核 Win32 内存扫描与批量读取），缺失时自动无缝回落纯 Python/numpy 路径。
 
 ---
@@ -48,19 +48,23 @@
 ## 2. 近期核心能力与待细化项
 
 ### 已覆盖的进阶能力
-- **战区空间态势“睁眼”（纯只读）**：多连通域战区切分（含盟友借道与隔海本土锚点）、跨帧红/黄/绿泡胜负趋势、铁路与补给瓶颈诊断、目标空域掩护与闲置联队转场建议、包围切口与空防港口雷达（`hoi4_inspect(topic="front_topology")`）及战前窗口提醒。
-- **陆 / 空 / 海装备变体设计器**：基于 PE `1.19.5.0` 原生变体命令（`CCreate/Update/SetObsolete/RenameEquipmentVariantCommand`），内置科技自适应降级预设与自由模块定制，支持 `dry_run` 预览与产线联动。
-- **三层作战职责分离 & 跨海突击状态机**：单线程 `frontd` 统筹填线战斗计划与装甲矛头割包（`set_army_role` / `set_spearhead_task`），原生两栖登陆（`naval_invasion`）、空降与海狮联合突击状态机（`arm_paradrop_assault` / `arm_coastal_assault`，就绪同帧触发并强制停表），以及产线实时效率平滑换线与敌方装甲威胁预警。
-- **完整中后期机制**：情报机构（建机构、升级、招特工、特工任务、行动）、实验设施与特别工程（设施、科学家派驻、启动/中止/奖励选择）以及 **19 项通用多态外交动作**（`diplomatic_actions`）。
+- **陆 / 海战区空间态势“睁眼”（纯只读）**：多连通域陆战战区切分（含盟友借道与隔海本土锚点）、跨帧红/黄/绿泡胜负趋势、铁路与补给瓶颈诊断、目标空域掩护与闲置联队转场建议、包围切口与空防港口雷达（`hoi4_inspect(topic="front_topology")`）、实时海区制海权与舰队活跃态拓扑（`CNavalRegionDominance` / `CDominanceValues`，`hoi4_inspect(topic="naval_topology")`）及战前窗口提醒。
+- **陆 / 空 / 海装备变体设计器与编制网格**：基于 PE `1.19.5.0` 原生变体命令（`CCreate/Update/SetObsolete/RenameEquipmentVariantCommand`），支持炮塔槽位校验、科技自适应预设与 `dry_run` 预览；师编制编辑器支持列优先编组布局与独立支援营槽位（`+0xA0/+0xB0`）。
+- **三层作战职责分离、防线防卫与跨海突击**：单线程 `frontd` 统筹填线战斗计划与装甲矛头割包（`set_army_role` / `set_spearhead_task`），原生演习（`COrderSetTrainingCommand`）、撤退防线（`COrderNewFallbackCommand`）、区域防卫（新建/增删州/目标开关位掩码）、将领指派（`CSetArmyLeaderCommand`）、空军联队部署（`CDeployAirWingCommand`），以及两栖登陆、空降与海狮联合突击状态机（`arm_paradrop_assault` / `arm_coastal_assault`）。
+- **完整中后期机制**：
+  - **海军与海战管理**：海军总部、舰队将领指派、交战/修理规则、合并与分编特遣舰队；
+  - **情报与密码破译**：情报机构建置/升级、特工招募池与特工任务（`CSetOperativeMissionCommand`）、行动及密码破译读取与 3 项破译命令（`CCryptology`）；
+  - **经济 / 军工组织 / 学说 / 工程**：`CResourceManager` 实时资源缺额（接入红点与简报）、军工组织（MIO）政策/工业制造商、全目录占领法、**49 项特别工程与原型奖励**、**1.19.5 子学说与精通度**（`CUnlockSubDoctrineCommand`）；
+  - **外交系统**：待决外交队列读取与接受/拒绝（`CIncomingDiplomaticActionActingCommand`）、**26+ 项通用/扩展外交动作**（含阵营/封锁/割地请求/志愿军）及 MOD 决议与脚本本地化宏解析。
 
 ### 已实现上游未实现的主要功能
 
-上游 Roadmap 的三项未勾选项均已完成：**Windows 移植**（PE 后端 + 偏移表重新实测）、**Air and navy micro**（上游注明命令已提取但从未实机发射）、**Peace conference automation**（和会诉求程序化提交与收尾）。上游标注为“已提取参数布局但未在游戏内测试”的四块命令区——师编制、空军任务、海军、情报——本仓库同样完成了实机验证与封装。此外新增了上游完全没有的战区态势、变体设计器、跨海状态机、MOD 解析与 Compact 极简模式。工具数由上游的 107 增至 **175**（默认 `tools/list` 暴露 160，另 15 个调试/自检工具归入 `debug` 隐藏分组）。
+上游 Roadmap 的三项未勾选项均已完成：**Windows 移植**（PE 后端 + 偏移表重新实测）、**Air and navy micro**（上游注明命令已提取但从未实机发射）、**Peace conference automation**（和会诉求程序化提交与收尾）。上游标注为“已提取参数布局但未在游戏内测试”的四块命令区——师编制、空军任务、海军、情报——本仓库同样完成了实机验证与封装。此外新增了上游完全没有的陆海战区拓扑、变体设计器、跨海状态机、1.19.5 子学说/MIO/特别工程/密码破译、MOD 解析与 Compact 极简模式。工具数由上游的 107 增至 **206**（默认 `tools/list` 暴露 191，另 15 个调试/自检工具归入 `debug` 隐藏分组）。
 
 ### 仍待细化的边缘项
 - **跨海海运增援高层封装**（`CTransportUnitCommand` 偏移已定位，待补高层调用封装；当前夺港后可由前线订单自动海运）
 - **秘密行动名称到整型 token 的自动映射**（`create_operation` 当前需传入整型 `operation_id`）
-- **军工组织（MIO）细粒度政策加点**与部分 DLC 专属外交交互
+- **部分新底层封装的 Full/Compact 工具面接线**（如防线/区域防卫、密码破译、空军部署与部分 DLC 专属外交交互已具备底层/门面封装与单测，可按需暴露至工具路由）
 
 ---
 
@@ -73,8 +77,8 @@
                                   │ JSON-RPC 2.0 over stdio
 ┌─────────────────────────────────▼────────────────────────────────────┐
 │  clausewitz.py / mcp/server.py                                       │
-│    • Full 模式：160 合规工具（+15 debug 隐藏，mcp/tools/ 按域拆分）   │
-│    • Compact 模式：5 工具 + mcp_server/compact（72 动作 / 28 深查）  │
+│    • Full 模式：191 合规工具（+15 debug 隐藏，mcp/tools/ 按域拆分）   │
+│    • Compact 模式：5 工具 + mcp_server/compact（92 动作 / 32 深查）  │
 └──────────────────┬───────────────────────────────┬───────────────────┘
                    │ 纯只读观测                     │ 原生命令队列发令
 ┌──────────────────▼────────────────┐ ┌────────────▼───────────────────┐
@@ -95,8 +99,9 @@
 ```
 
 ### 已实现的兜底与工程护栏
-- **代码级运营兜底**：内置红点门禁（`reddots`，含和会强阻塞）、`Standing Orders v1` 自动驾驶阶段机（`autopilot`）、`housekeep` 常规管家、`rebalance_production` 产能配平与实时效率平滑换线、`upgrade_template_preset` 换编挪厂联动与 `strategic_health` 战略体检，防止模型空转或摆烂。
-- **战斗计划与安全防崩**：支持原生 `CompletePlan` / `COrderNewFrontCommand`（`0xD57D90` 敌对连通区匹配）、单条/整军转守（`hoi4_execute_plan(executing=false)`）、按敌国与集团军角色隔离前线、`hoi4_move_divisions(spread=true)` 自动分散撤军、0 师空订单清理（防 `0xB2E62E` 崩溃）、`winject` 双页 W^X 隔离与跨堆释放防护（`fake_vtable`）。
+- **代码级运营兜底**：内置红点门禁（`autopilot.reddots`，含和会强阻塞、实时资源缺额 `RESOURCE_SHORTAGE` 与本土/盟友登陆失守 `HOSTILE_LANDING` 分级告警）、`Standing Orders v1` 自动驾驶阶段机（`autopilot.orders`）、`housekeep` 常规管家、`rebalance_production` 产能配平与实时效率平滑换线、`upgrade_template_preset` 换编挪厂联动与 `strategic_health` 战略体检，防止模型空转或摆烂。
+- **战斗计划与安全防崩**：支持原生 `CompletePlan` / `COrderNewFrontCommand`（`0xD57D90` 敌对连通区匹配）、单条/整军转守（`hoi4_execute_plan(executing=false)`）、按敌国与集团军角色隔离前线、`hoi4_move_divisions(spread=true)` 自动分散撤军、0 师空订单清理（防 `0xB2E62E` 崩溃）、`winject` 双页 W^X 隔离（拆分为 `_winject_{asm,state,win32}`）与跨堆释放防护（`fake_vtable` 0x230 完整 70 槽）。
+- **7 重架构棘轮守卫**：全仓已达成 **0 循环依赖环（原 204 节点 SCC 清零）** 与 **0 跨层逆向依赖（严格 L0→L4 单向分层）**，见 [AGENTS.md](AGENTS.md)。
 
 ---
 
@@ -131,7 +136,7 @@ python clausewitz.py status
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve --compact
   ```
-- **Full 160 工具全量模式**（全部 `hoi4_debug_*` 调试/作弊工具及 10 个自检/逆向工具（`debug` 分组）默认禁用且隐藏；仅限本地逆向调试时可设 `HOI4_MCP_ALLOW_DEBUG=1`，而 `hoi4_debug_eval` 需同时显式设置 `HOI4_MCP_ALLOW_EVAL=1`）：
+- **Full 191 工具全量模式**（全部 `hoi4_debug_*` 调试/作弊工具及 10 个自检/逆向工具（`debug` 分组）默认禁用且隐藏；仅限本地逆向调试时可设 `HOI4_MCP_ALLOW_DEBUG=1`，而 `hoi4_debug_eval` 需同时显式设置 `HOI4_MCP_ALLOW_EVAL=1`）：
   ```powershell
   claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve
   ```
@@ -159,30 +164,31 @@ powershell -File native/hoi4_fastmem/build_win.ps1
 | 路径 | 说明 |
 |---|---|
 | `clausewitz.py` | 统一入口：`serve`（`--compact`）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
-| `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`、`defaults_1.19.5.0.json`、能力域 Fail-Closed 熔断与 `CommandRunner`（`ABIContext`/`fieldmap_win`/版本门禁与 `BASE_INIT` 已用于生产路径；`CommandRunner` 与能力域熔断尚未接入） |
-| `game_model/` | L1 统一 `@operation` 注册表（基础层：目前仅单测覆盖，生产工具仍走 `mcp/tools/` + `mcp_server/compact` 内置表） |
-| `calling/` | 核心内存读写与游戏对象模型（`game.py` + `domains/` Mixin；大模块均拆为 `*_sub/` 子包 + 薄门面）、命令表 |
-| `autopilot/` | L2 自动驾驶：`reddots/` 红点门禁、`turnloop/`、`orders/` Standing Orders |
-| `mcp_server/compact/` | L3 Compact 5 工具（Plan DSL 动作/深查主题数据化规格） |
-| `mcp/` | 零依赖 stdio MCP 服务端 `server.py`（协议内核）+ `tools/` 按域拆分的工具实现与客户端配置模板 |
+| `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`（530+ 跨版本符号规则）、`defaults_1.19.5.0.json`、版本门禁、能力域 Fail-Closed 熔断与 `CommandRunner`/`dispatch_command`（已在多条新写命令落地） |
+| `game_model/` | L1 领域服务与 `@operation` 注册表：已落地 MIO、占领法、海军总部/舰队、特别工程元数据、陆军演习、1.19.5 子学说等生产服务（工具路由当前仍由 `mcp/tools/` 与 `mcp_server/compact` 承担） |
+| `calling/` | L1 核心内存读写与游戏对象模型（`game.py` + 拆解后的 `domains/` Mixin、独立命令封装 `calling/_*.py`、无环子包 `*_sub/` 与 `process/_winject_{asm,state,win32}.py`）、命令表 |
+| `autopilot/` | L2 自动驾驶：`reddots/` 红点门禁、`turnloop/` 等待循环、`orders/` Standing Orders（向 L1 `autopilot_hooks` 主动注册，零逆向依赖） |
+| `mcp_server/` | L3 运行时桥接（`runtime.py`）与 Compact 5 工具回合引擎（`compact/`：92 动作 / 32 深查；无工具编排器经 `python -m mcp_server.compact.orchestrator` 运行） |
+| `mcp/` | L4 零依赖 stdio MCP 服务端 `server.py`（协议内核）+ `tools/` 按域拆分的 206 工具实现与客户端配置模板 |
 | `native/` | `hoi4_fastmem`（Rust Win32 扫描扩展）与 `hoi4_recalc` v2（跨版本 PE 偏移重算：`scan` / `diff --old --new` / `assets`） |
 | `research/` | PE `1.19.5.0` 反汇编参考笔记 `WINDOWS_1.19.5.md`、离线反汇编工具链与回归测试 `research/windows/test_*.py` |
 | `docs/` | 策略参考提示词 `STRATEGY_PROMPT.md` 与定点数/动态变量说明 |
-| `tools/` | 独立分发压缩包构建脚本 `build_bundle.py` |
+| `tools/` | 独立分发压缩包构建脚本 `build_bundle.py` 与命令/工具表生成器 `generate_tables.py` |
 
-> **说明**：`engine_abi/`（L0）的 `ABIContext`/`fieldmap_win`/版本门禁已在生产路径使用；尚未接线的是 `CommandRunner`/`dispatch_command`、`rtti_probe` 与能力域熔断，以及 `game_model/`（L1）的 `@operation` 注册表（目前无生产调用方，工具路由仍由 `mcp/tools/` 与 `mcp_server/compact` 承担）。
+> **说明**：`engine_abi/`（L0）的 `ABIContext`/`fieldmap_win`/版本门禁/`dispatch_command` 与 `game_model/`（L1）的多项新领域服务已在生产路径使用；存量老命令的 `CommandRunner` 全量迁移与 `@operation` 统一工具路由器仍在渐进推进中。
 > `research/windows/profile_1.19.5.0.json` 是 `hoi4_recalc scan` 生成的本地构建产物（约 1.2 MB，随重算变动），已加入 `.gitignore` 不再入库；首次 clone 后自行运行 `hoi4_recalc scan --exe <hoi4.exe> --out research/windows/profile_1.19.5.0.json` 生成，缺失时自动回退到 `engine_abi/spec/defaults_1.19.5.0.json` 的静态基线。
 
 ---
 
 ## 6. 离线回归测试
 
-在 Windows 环境下无需启动游戏即可运行全量离线回归与偏移单一真源校验：
+在 Windows 环境下无需启动游戏即可运行全量离线回归（590+ 单元测试 + 25 个 legacy 回归脚本）与全部架构/契约门禁：
 
 ```powershell
 python tests/run_hermetic.py --with-legacy -q
 python research/windows/test_offsets_single_source.py
-python tests/test_architecture_guard.py      # 架构棘轮：≤500 行/文件、≤100 行/函数、0 循环依赖、0 裸 RVA
+python tests/abi/test_engine_abi.py          # 跨版本 ABI 与 530+ 符号 / 能力域校验
+python tests/test_architecture_guard.py      # 7 重架构棘轮：0 循环依赖、0 跨层违规、≤500 行/文件、≤100 行/函数、0 裸 RVA
 python tests/test_mcp_schema_contract.py     # Full/Compact 工具契约
 ```
 

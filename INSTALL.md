@@ -30,14 +30,15 @@ setx HOI4_PATH "D:\SteamLibrary\steamapps\common\Hearts of Iron IV"
 ## 2. 目录
 
 ```
-calling/          核心调用层 + 命令表/符号表
-mcp/server.py     MCP 服务端（Full 160 合规工具 + 15 debug 隐藏 / --compact 5 工具模式）
-mcp/tools/        Full 模式工具按域实现
-engine_abi/       L0 声明式 ABI 与能力域熔断（ABIContext/fieldmap/版本门禁已用于生产；CommandRunner 与能力熔断尚未接入）
-game_model/       L1 @operation 注册表（基础层，尚未接入生产工具路由）
+calling/          L1 核心调用层、独立命令封装与命令表/符号表
+mcp/server.py     L4 MCP 服务端（Full 191 合规工具 + 15 debug 隐藏 / --compact 5 工具模式）
+mcp/tools/        Full 模式工具按域实现（共 206 工具）
+engine_abi/       L0 声明式 ABI、版本门禁、能力域熔断与 CommandRunner/dispatch_command
+game_model/       L1 领域服务（MIO/占领/海军/特别工程/演习/子学说）与 @operation 注册表
 autopilot/        L2 红点门禁 / turnloop / Standing Orders
-mcp_server/       L3 Compact 5 工具实现
+mcp_server/       L3 运行时桥接与 Compact 5 工具实现（92 动作 / 32 深查）
 clausewitz.py     入口：python clausewitz.py serve [--compact]
+tools/            分发打包（build_bundle.py）与表生成（generate_tables.py）
 native/           可选 Rust 扫描扩展与偏移校验源码
 research/         PE 逆向工具链 + WINDOWS_1.19.5.md 反汇编笔记 + 回归测试
 docs/             策略提示词与技术说明

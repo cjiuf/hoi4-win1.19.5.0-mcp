@@ -35,12 +35,14 @@ orders inside a single attach.
 |---|---|
 | `config.py` | path and platform resolution, the only place that knows about install locations |
 | `process/linux.py` | raw read/write and the ptrace call machinery |
-| `process/windows.py`, `process/winject.py` | `ReadProcessMemory`/`WriteProcessMemory` and the thread-hijack call path |
+| `process/windows.py`, `process/winject.py` | `ReadProcessMemory`/`WriteProcessMemory` and the thread-hijack call path (split into `_winject_asm.py`, `_winject_state.py`, `_winject_win32.py`) |
 | `offsets.py`, `offsets_win.py` | the offset tables, one file per build; `offsets.py` picks one for the platform |
 | `mem.py`, `call.py` | portable wrappers over the backend: typed reads, string decoding, scanning |
 | `api.py` | the `HOI4` handle: countries, dates, modifiers, console, the verified-call guard |
-| `game.py`, `domains/` | the macro model as mixins: focus, research, production, construction, politics, armies |
-| `*_sub/` packages | split implementations behind thin facades (`housekeep`, `events_win`, `diplomacy`, `peacewin`, `front_topology`, `macros`, `variant_win`, `airops_win`, `paradrop_sm`, `combat`, `designmeta`, `mapdata`, `cmdwin`, `armyops_win`); `_facade.py` hooks keep monkey-patches on the facade working |
+| `game.py`, `domains/` | the macro model as mixins (decomposed into focused helpers `_eb_*`, `_foc_*`, `_ov_*`, `_sv_*`, `_ml_*`) |
+| `calling/_*.py` | standalone PE 1.19.5.0 services (`_naval_topology`, `_defense_orders`, `_air_deploy`, `_army_leader`, `_incoming_diplo`, `_diplo_extended`, `_crypto_win`, `_intel_mission`, `_resource_balance`, `_templedit_grid`, `_projects_rewards`) |
+| `*_sub/` packages | split implementations behind thin facades (`housekeep`, `events_win`, `diplomacy`, `peacewin`, `front_topology`, `macros`, `variant_win`, `airops_win`, `paradrop_sm`, `combat`, `designmeta`, `mapdata`, `cmdwin`, `armyops_win`, `legality`); `_facade.py` hooks keep monkey-patches on the facade working |
+| `autopilot_hooks.py`, `read_scope.py`, `predicates.py`, `decisions_filter.py`, `full_loc.py` | acyclic L1 leaf/DI helpers eliminating reverse L1→L2/L3 imports and circular dependencies |
 | `pdx_parser.py` | shared Paradox script parser and game-dir lookup |
 | `commands.py` | building and posting player commands, all 358 of them |
 | `pecmd.py`, `cmdwin.py` | Windows command layer: recover every `C*Command` constructor from the PE, then build and post through it |
@@ -72,8 +74,7 @@ python3 clausewitz.py tables
 
 These are generated from the source tree and are **build-specific**: the numbers in them
 are for Hearts of Iron IV **1.19.2 / 1.19.4.1.99a5 on Linux** and **1.19.5.0 on Windows**
-(the Windows values live in `offsets_win.py` and `pecmds.pkl`, which `_generate.py`
-regenerates from `hoi4.exe`). After a patch, regenerate them with the scanners in
+(generated via `python clausewitz.py tables` -> `tools/generate_tables.py`). After a patch, regenerate them with the scanners in
 [`../research/`](../research/).
 
 ## Caches

@@ -14,8 +14,8 @@
 | **L1** | `game_model/` | 领域对象读写、无状态领域服务、统一 `@operation` 注册表 | L0 |
 | **L2** | `autopilot/` | 红点门禁（`reddots/`）、回合循环（`turnloop/`）、Standing Orders 状态机（`orders/`） | L0、L1 |
 | **L3** | `mcp_server/` | MCP JSON-RPC 协议内核、Full/Compact 双模式路由、安全门禁与超时看门狗 | L0、L1、L2 |
-| **历史冻结区（L1）** | `calling/` | 历史存量实现；**只允许修 bug 与向外拆迁，禁止继续膨胀** | 禁止新增反向依赖 `autopilot/`、`mcp_server/`、`mcp/` |
-| **历史协议入口壳（L4）** | `mcp/` | 现有 MCP stdio 入口与 Full 工具壳；**保持单文件 ≤ 500 行，禁止新增业务逻辑** | 允许向 `mcp_server/` 薄壳转发，禁止直连 `autopilot/` 内部实现 |
+| **历史冻结区（L1）** | `calling/` | 历史存量实现；**只允许修 bug 与向外拆迁，禁止继续膨胀**（通过 `autopilot_hooks` / `frontd.register_game_factory` 实现依赖倒置，当前 **0 环、0 跨层违规**） | 禁止新增反向依赖 `autopilot/`、`mcp_server/`、`mcp/` |
+| **历史协议入口壳（L4）** | `mcp/` | 现有 MCP stdio 入口与 Full 工具壳；**保持单文件 ≤ 500 行，禁止新增业务逻辑** | 允许向 `mcp_server/`（含 `runtime.py`）薄壳转发，禁止直连 `autopilot/` 内部实现 |
 
 ---
 
@@ -47,13 +47,13 @@
 
 ## 3. 新功能与重构的落位规则（区分现状与目标轨）
 
-- **新增游戏写命令**（如 `CTransportUnitCommand`、MIO 政策、DLC 外交）：
+- **新增游戏写命令**（如 `CTransportUnitCommand`、DLC 外交）：
   1. 先在 `engine_abi/spec/abi_spec.json` 补齐命令绑定并在 `defaults_1.19.5.0.json` 写明 `_provenance`；
-  2. L0 `engine_abi.command.CommandRunner` / `dispatch_command` 已就绪（存量命令尚未全面迁移），新增写命令应优先复用其 `dry_run` → `alloc` → `CanExecute(cmd, NULL)` → `attach_fake_vtable` → `post_drained` → 回读验真流水线；
+  2. L0 `engine_abi.command.CommandRunner` / `dispatch_command` 已在多条新写命令（如演习、MIO、海军总部、子学说等）投入生产使用，新增写命令应优先复用其 `dry_run` → `alloc` → `CanExecute(cmd, NULL)` → `attach_fake_vtable` → `post_drained` → 回读验真流水线；未入队分支必须释放远程 `cmd` 与临时堆缓冲，已入队严禁释放以防 UAF；
   3. 严禁复制旧 `*_win.py` 里的手写 `alloc / write / post` 样板代码。
 - **新增 MCP 工具 / Compact 动作 / 深查主题**：
-  - **现状提醒**：`game_model._registry` 的 `@operation(...)` 脚手架目前**尚未接入** `mcp/server.py` 与 `mcp_server/compact/` 路由器。在完成统一注册表接线之前，**严禁只写 `@operation(...)` 而不注册到现行入口**（否则新工具在双模式下均不可见）。
-  - **现行落位**：核心业务逻辑下沉到独立领域服务模块，薄转发分别挂入 Compact（`mcp_server/compact/actions/` + `action_specs.json` 或 `inspect_topics.py`）和/或 Full（`mcp/tools/`），禁止在两处复制同一份业务实现。
+  - **现状提醒**：`game_model/` 已落地 MIO、占领法、海军、演习、特别工程、子学说等 L1 领域服务，但 `game_model._registry` 的 `@operation(...)` 统一路由器目前**尚未接入** `mcp/server.py` 与 `mcp_server/compact/`。在完成统一注册表接线之前，**严禁只写 `@operation(...)` 而不注册到现行入口**（否则新工具在双模式下均不可见）。
+  - **现行落位**：核心业务逻辑下沉到 `game_model/` 或独立领域服务模块，薄转发分别挂入 Compact（`mcp_server/compact/actions/` + `action_specs.json` 或 `inspect_topics.py`）和/或 Full（`mcp/tools/`），禁止在两处复制同一份业务实现。
 - **修改存量巨型文件或函数**：
   - 遵循「童子军原则」：顺手把触及的分支拆出纯函数辅助模块，并在收紧指标后执行 `python tests/test_architecture_guard.py --update-baseline` 锁定成果。
 
