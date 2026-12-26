@@ -23,7 +23,7 @@ import types
 import unittest
 from unittest import mock
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CALLING = os.path.join(ROOT, "calling")
 for _p in (ROOT, CALLING):
     if _p not in sys.path:

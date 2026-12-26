@@ -58,8 +58,7 @@ BIG_PKL_LIMIT = 1 << 20          # 1 MB
 
 # only these top-level trees go in
 TREES = ["assets", "calling", "mcp", "native", "research", "docs", "tests"]
-ROOT_FILES = ["README.md", "README_EN.md", "INSTALL.md", "requirements.txt", "LICENSE", "clausewitz.py",
-              "subunit_catalog.json", "subunit_pointers.json"]
+ROOT_FILES = ["README.md", "README_EN.md", "INSTALL.md", "requirements.txt", "LICENSE", "clausewitz.py"]
 DOCS = []
 
 

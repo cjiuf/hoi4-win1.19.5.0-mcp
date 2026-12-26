@@ -27,7 +27,7 @@ import unittest
 from unittest import mock
 
 import os
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
 for _p in (ROOT, CALLING, MCP_DIR):

@@ -11,7 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
-for p in (CALLING, MCP_DIR):
+for p in (ROOT, CALLING, MCP_DIR):
     if p not in sys.path:
         sys.path.insert(0, p)
 

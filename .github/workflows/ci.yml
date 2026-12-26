@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-gates:
+    name: Python 离线门禁 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lint tooling
+        run: python -m pip install --upgrade pip pyflakes
+
+      - name: Run unified Python gates
+        run: python tests/run_gates.py --with-pyflakes
+
+  rust-tests:
+    name: Rust 核心底座单测 (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & targets
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            native/hoi4_bridge -> target
+            native/hoi4_fastmem -> target
+            native/hoi4_recalc -> target
+
+      - name: Run cargo test (hoi4_bridge)
+        run: cargo test --manifest-path native/hoi4_bridge/Cargo.toml
+
+      - name: Run cargo test (hoi4_fastmem)
+        run: cargo test --manifest-path native/hoi4_fastmem/Cargo.toml
+
+      - name: Run cargo test (hoi4_recalc)
+        run: cargo test --manifest-path native/hoi4_recalc/Cargo.toml
