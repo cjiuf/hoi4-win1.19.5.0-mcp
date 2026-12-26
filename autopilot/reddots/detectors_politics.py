@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """政治 / 事件 / 决议 / 国策 / 科研 / PP 与经验溢流类红点检测器。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import time
 from typing import Any, Dict, List, Set, Tuple
@@ -228,8 +229,8 @@ def detect_focus(ctx: RedDotContext) -> List[Dict[str, Any]]:
             sel_data = ctx.g.selectable_focuses(ctx.tag) or {}
             cands, source = list(sel_data.get("focuses") or [])[:8], "live_selectable_focuses"
             has_selectable = sel_data.get("count") != 0
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\detectors_politics.detect_focus', _exc)
     if cands:
         _LAST_FOCUS_CANDS[fk_key] = (time.time(), list(cands))
     elif fk_key in _LAST_FOCUS_CANDS and (time.time() - _LAST_FOCUS_CANDS[fk_key][0]) <= 60.0:
@@ -263,8 +264,8 @@ def detect_research(ctx: RedDotContext) -> List[Dict[str, Any]]:
                     (x.get("id") or x.get("key") or x.get("name")) if isinstance(x, dict) else str(x)
                     for x in recs[:8]
                 ]
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\detectors_politics.detect_research', _exc)
     if not has_avail:
         return []
     return [_make_item(
@@ -325,8 +326,8 @@ def detect_pp_cap(ctx: RedDotContext) -> List[Dict[str, Any]]:
     adv_cnt, law_cnt, no_spend = None, None, False
     try:
         adv_cnt, law_cnt, no_spend = _count_pp_spends(ctx)
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\detectors_politics.detect_pp_cap', _exc)
     detail: Dict[str, Any] = {"political_power": round(pp, 1), "tier": pp_tier}
     if adv_cnt is not None:
         detail.update(actionable_advisors=adv_cnt, actionable_laws=law_cnt, no_clear_spend=no_spend)

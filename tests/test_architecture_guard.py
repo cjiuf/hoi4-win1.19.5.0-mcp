@@ -46,6 +46,51 @@ LAYER_ORDER = {
 # mcp/ 属历史协议入口壳：允许向 L3 mcp_server/ 薄壳转发，禁止直连 L2 autopilot/ 内部实现
 MCP_FORBIDDEN_TARGETS = frozenset({"autopilot"})
 
+# calling/ 内部三子层划分（防止历史冻结区内部 L0/L1/L2 继续混装）：
+#   C-L0: 底层进程内存、偏移、注入、命令通道、RTTI/对象索引与通用工具（零反向依赖 C-L1/C-L2）
+#   C-L1: 游戏领域对象读写、静态元数据、规则校验（legality）与 PE 领域只读/命令封装（默认归此层）
+#   C-L2: 高层参谋规划、微操编排、前线守护、自动管家与战略剧本（严禁被 C-L0 / C-L1 反向新增引用）
+CALLING_SUBLAYER_L0 = frozenset({
+    "process", "cmdwin", "cmdwin_sub", "win_pipeline", "offsets", "offsets_win",
+    "profile", "rtti_win", "mem", "fastmem", "safe_cache", "session_state",
+    "read_scope", "diag", "config", "xlock", "pdx_parser", "fieldmap",
+    "pecmd", "commands", "explore", "probe", "objindex", "windowstate",
+    "call", "verify", "assets", "autopilot_hooks",
+})
+CALLING_SUBLAYER_L0_EXACT = frozenset({
+    "calling.runtime_sub",
+    "calling.runtime_sub.objindex_scan",
+    "calling.runtime_sub.objindex_cache",
+})
+CALLING_SUBLAYER_L2 = frozenset({
+    "housekeep", "housekeep_sub", "macros", "macros_sub", "movemicro", "micro",
+    "frontd", "front_topology", "front_topology_sub", "paradrop_sm", "paradrop_sub",
+    "staff_army", "staff_focus", "staff_industry", "staff_supply",
+    "focusplan", "playbooks", "milestones", "predicates",
+})
+CALLING_SUBLAYER_L2_EXACT = frozenset({
+    "calling.staff_sub.supply_static",
+    "calling.staff_sub.supply_plan",
+    "calling.staff_sub.playbooks_data",
+})
+
+
+def _calling_sublayer(module: str) -> Optional[int]:
+    """返回 `calling.*` 模块的内部子层编号（0/1/2）；非 calling 模块返回 None。"""
+    if not module.startswith("calling."):
+        return None
+    if module in CALLING_SUBLAYER_L0_EXACT:
+        return 0
+    if module in CALLING_SUBLAYER_L2_EXACT:
+        return 2
+    parts = module.split(".")
+    head = parts[1] if len(parts) > 1 else ""
+    if head in CALLING_SUBLAYER_L0:
+        return 0
+    if head in CALLING_SUBLAYER_L2:
+        return 2
+    return 1
+
 # 允许直接持有 PE RVA / 偏移字面量的底层白名单文件
 RAW_RVA_EXEMPT_FILES = {
     "calling/offsets_win.py",
@@ -206,6 +251,7 @@ def _collect_metrics() -> Dict[str, object]:
     giant_files: Dict[str, int] = {}
     inline_rvas: Dict[str, int] = {}
     layer_violations: List[str] = []
+    calling_sublayer_violations: List[str] = []
     sys_path_mutations: Dict[str, int] = {}
     silent_except_passes: Dict[str, int] = {}
 
@@ -277,6 +323,15 @@ def _collect_metrics() -> Dict[str, object]:
                     layer_violations.append(
                         f"{rel} (协议入口壳 mcp) -> {dst_root} (L{dst_layer})"
                     )
+        if top_pkg == "calling":
+            src_sub = _calling_sublayer(module)
+            if src_sub is not None:
+                for dst in sorted(imported_modules):
+                    dst_sub = _calling_sublayer(dst)
+                    if dst_sub is not None and dst_sub > src_sub:
+                        calling_sublayer_violations.append(
+                            f"{rel} (C-L{src_sub}) -> {dst} (C-L{dst_sub})"
+                        )
         import_graph[module].update(imported_modules)
 
         # 3. 裸 PE RVA 十六进制字面量检查（排除 2 的幂、常见掩码及普通十进制业务常数）
@@ -328,6 +383,7 @@ def _collect_metrics() -> Dict[str, object]:
         "circular_imports": cycles,
         "inline_rvas": dict(sorted(inline_rvas.items())),
         "layer_violations": sorted(set(layer_violations)),
+        "calling_sublayer_violations": sorted(set(calling_sublayer_violations)),
         "sys_path_mutations": dict(sorted(sys_path_mutations.items())),
         "silent_except_passes": dict(sorted(silent_except_passes.items())),
     }
@@ -356,6 +412,13 @@ class TestArchitectureGuard(unittest.TestCase):
         cur_violations = set(self.current["layer_violations"])
         added = sorted(cur_violations - base_violations)
         self.assertEqual(added, [], f"新增跨层逆向依赖: {added}")
+
+    def test_no_new_calling_sublayer_violations(self):
+        """calling/ 内部 C-L0 -> C-L1 -> C-L2 单向分层：存量锁基线，严禁新增低层反向引用高层。"""
+        base_sub = set(self.baseline.get("calling_sublayer_violations", []))
+        cur_sub = set(self.current["calling_sublayer_violations"])
+        added = sorted(cur_sub - base_sub)
+        self.assertEqual(added, [], f"calling/ 内部新增逆向跨子层依赖: {added}")
 
     def test_no_new_circular_imports(self):
         """Tarjan SCC：每个现存环只能拆分/缩小，严禁新增节点或合并扩大。"""
@@ -493,6 +556,7 @@ if __name__ == "__main__":
             f"cycles={len(snap['circular_imports'])}",
             f"cycle_nodes={sum(len(c) for c in snap['circular_imports'])}",
             f"layer_violations={len(snap['layer_violations'])}",
+            f"calling_sublayer_violations={len(snap['calling_sublayer_violations'])}",
             f"inline_rva_files={len(snap['inline_rvas'])}",
             f"sys_path_mutations={sum(snap['sys_path_mutations'].values())}",
             f"silent_except_passes={sum(snap['silent_except_passes'].values())}",

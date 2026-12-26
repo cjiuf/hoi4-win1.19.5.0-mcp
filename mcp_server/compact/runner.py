@@ -204,8 +204,9 @@ def _persist_turn_and_heartbeat(g, tag, date_raw, memo, receipt_text, results, a
             import autopilot as _ap
             if _ap.is_active(g, tag=tag):
                 _ap.acknowledge_wakeup(g, tag=tag)
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("compact.runner.ack_wakeup", exc)
 
 
 def _refresh_post_plan_reddots(g, results, plan_out):
@@ -223,8 +224,9 @@ def _refresh_post_plan_reddots(g, results, plan_out):
                 if r_item.get("op") == "ack_red_dot" and isinstance(r_item.get("raw"), dict):
                     r_item["raw"]["remaining_blocking_after_plan"] = list(rem_after)
                     r_item["raw"]["remaining_blocking"] = list(rem_after)
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.runner.reddots_refresh", exc)
 
 
 def execute_plan(g, plan, dry_run=False, tag=None, persist_state=True):

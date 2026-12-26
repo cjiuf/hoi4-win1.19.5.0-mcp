@@ -321,8 +321,9 @@ def _paradrop_targets(a):
             import mapdata
             ctrl = mapdata.province_controller_map(game())
             provs = [p for p in provs if ctrl.get(p) == tag]
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("mcp.military.state_provinces_filter", exc)
     return {"ok": True, "count": len(provs), "provinces": provs}
 
 

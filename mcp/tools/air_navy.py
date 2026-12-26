@@ -51,8 +51,8 @@ def _air_done_save(pairs, pid=None, gs_ptr=None):
         try:
             if os.path.exists(tmp):
                 os.remove(tmp)
-        except Exception:
-            pass
+        except OSError:
+            return
 
 
 def _live_army_wing_map(g, armies):
@@ -362,8 +362,9 @@ def _air_mission(a):
             for _w in (AW.german_wings(g).get("wings") or []):
                 if (_w.get("mission") or 0) == mask and _w.get("ptr"):
                     g.p.write(int(_w["ptr"], 16) + 0xA4, _st8.pack("<i", 1))
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("mcp.air_navy.set_mission_on", exc)
         # 2026-11-17: success is judged on the MASK (+0xA0), which is what the
         # player order actually sets. `mission_on` (+0xA4) is the engine's
         # runtime flag: world census at 1936.02 showed 82 wings with a mission

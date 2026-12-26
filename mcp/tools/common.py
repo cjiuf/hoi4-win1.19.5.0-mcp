@@ -29,8 +29,8 @@ def _compute_call_timeout_s():
         if raw and str(raw).strip():
             wmax = max(5, min(120, int(float(str(raw).strip()))))
             return max(50.0, float(wmax + 12))
-    except Exception:
-        pass
+    except (ValueError, TypeError):
+        return 50.0
     return 50.0
 
 

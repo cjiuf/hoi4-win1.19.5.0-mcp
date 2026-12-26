@@ -109,8 +109,8 @@ def game() -> Game:
                 Game._VT_SCAN.clear()
                 getattr(Game, "_VT_SCAN_EMPTY_AT", {}).clear()
                 getattr(Game, "_VT_SCAN_RUNNING", set()).clear()
-            except Exception:
-                pass
+            except (AttributeError, TypeError):
+                Game._VT_SCAN = {}
             _g = Game()
             _created_fresh = True
     try:
@@ -122,8 +122,9 @@ def game() -> Game:
     if _created_fresh and sys.platform == "win32":
         try:
             _g._kick_tech_scan()
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("mcp.server.kick_tech_scan", exc)
     return _g
 
 
@@ -432,8 +433,8 @@ def _ensure_utf8_stdio():
         if hasattr(_stream, "reconfigure"):
             try:
                 _stream.reconfigure(encoding="utf-8", errors="replace")
-            except Exception:
-                pass
+            except (AttributeError, OSError, ValueError):
+                continue
 
 
 def main():

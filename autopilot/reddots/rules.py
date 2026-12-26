@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """红点门禁常量、配置、上下文数据结构与底层通用工具。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import json
 import os
@@ -187,8 +188,8 @@ def load_persisted(state_path: str) -> None:
             row["last_date_raw"] = st.get("last_date_raw")
             row["territory_ring"] = list(st.get("territory_ring") or ())
             _STATES[key] = row
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\rules.load_persisted', _exc)
 
 
 def save_persisted(state_path: str) -> None:
@@ -213,8 +214,8 @@ def save_persisted(state_path: str) -> None:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
         os.replace(tmp, state_path)
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\rules.save_persisted', _exc)
 
 
 def _tier_for(value: Any, tiers: Any) -> Optional[int]:
@@ -234,13 +235,13 @@ def _date_info(g: Any) -> Tuple[Optional[str], Optional[int]]:
         if isinstance(d, dict):
             date_text = d.get("text")
             date_raw = d.get("raw")
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\rules._date_info', _exc)
     if date_raw is None:
         try:
             date_raw = g.date_raw()
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\rules._date_info', _exc)
     return date_text, date_raw
 
 
@@ -258,8 +259,8 @@ def _force_pause_safe(g: Any) -> Optional[bool]:
         ok, _ = _sess.pause(g, True)
         if ok:
             return True
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\rules._force_pause_safe', _exc)
     try:
         import session as _sess
 
@@ -303,8 +304,8 @@ def _oi_ready(g: Any, fast: bool = False) -> bool:
         if getattr(_fm, "AVAILABLE", False):
             _ = g.oi
             return getattr(g, "_oi", None) is not None
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\rules._oi_ready', _exc)
     return False
 
 

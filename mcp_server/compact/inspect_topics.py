@@ -344,8 +344,9 @@ def _t_paradrop_targets(g, q, tag):
             import paradrop_sm as _psm_pt
             res_pt["paradrop_assault"] = _psm_pt.paradrop_assault_status(g, tag=tag)
             res_pt["coastal_assault"] = _psm_pt.coastal_assault_status(g, tag=tag)
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("compact.inspect.paradrop_sm", exc)
     return res_pt
 
 
@@ -400,8 +401,9 @@ def _count_template_divisions(g, tag):
                 using_cnt[k_hex] = using_cnt.get(k_hex, 0) + 1
                 if _aw_t.can_division_paradrop(p_t, int(d_ptr)) is True:
                     para_cnt[k_hex] = para_cnt.get(k_hex, 0) + 1
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.inspect.template_para_count", exc)
     return using_cnt, para_cnt
 
 

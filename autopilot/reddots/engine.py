@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """红点门禁调度内核：Detector 注册表、评估、签收、开表硬拦与后台急刹守护。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import os
 import time
@@ -157,8 +158,8 @@ def _scan_raw_body(g: Any, fast: bool = False) -> Dict[str, Any]:
     for detector in DETECTORS:
         try:
             items.extend(detector(ctx) or ())
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\engine._scan_raw_body', _exc)
     return {"ok": True, "tag": tag, "date": date_text, "date_raw": date_raw, "at_war": ctx.at_war, "items": items}
 
 

@@ -35,8 +35,9 @@ def _collect_events_compact(g, my_tag):
         events_total = len(ev_list or [])
         for ev in (ev_list or [])[:5]:
             events_compact.append(_pack_event_item(g, events_win, ev, my_tag))
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.brief_collect.events", exc)
     return events_compact, events_total
 
 
@@ -89,8 +90,9 @@ def _collect_war_info(g, my_tag):
                 }
                 for r in recs[:12]
             ]
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.brief_collect.war", exc)
     return war_info
 
 
@@ -120,8 +122,9 @@ def _collect_wargoals_and_justifying(g, my_tag, enemies):
                     "days_left": j.get("days_left"),
                     "eta_date": j.get("eta_date"),
                 })
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.brief_collect.wargoals", exc)
     return wargoals_brief, justifying_brief
 
 
@@ -190,8 +193,9 @@ def _align_army_and_red_dots(g, my_tag, ov):
                 army_sum_live["total_divisions"] = _live_div_n
                 if hasattr(g, "unassigned_divisions"):
                     army_sum_live["unassigned_divisions"] = len(g.unassigned_divisions(my_tag) or ())
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.brief_collect.army_summary", exc)
 
     rd_eval = _safe_call(
         lambda: __import__("autopilot.reddots.engine", fromlist=["evaluate"]).evaluate(g, fast=True),

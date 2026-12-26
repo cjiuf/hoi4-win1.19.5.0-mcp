@@ -157,8 +157,9 @@ def _pause(a):
         rd_gate = _rd.check_unpause_gate(g, ensure_paused=True)
         if rd_gate:
             return {"result": dict(rd_gate, hours_requested=hours, posted=0), "date": g.date()}
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("mcp.core_clock.unpause_gate", exc)
 
     ok_un, msg_un = _session.pause(g, False)
     if not ok_un:
@@ -252,8 +253,9 @@ def _pause_game(a):
             )
             if gate:
                 return gate
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("mcp.core_clock.pause_gate", exc)
     ok, msg = session.pause(g, want_paused, a.get("who"))
     m_str = str(msg or "")
     out = {

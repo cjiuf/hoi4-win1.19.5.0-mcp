@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """军事编组 / 指挥官 / 海空燃油 / 宣战理由 / 战线失地熔断红点检测器。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import sys
 import time
@@ -123,8 +124,8 @@ def detect_air_navy_and_fuel(ctx: RedDotContext) -> List[Dict[str, Any]]:
                     ["hoi4_air_wings() / hoi4_air_mission(...) 为空闲联队指派制空或对地支援任务"],
                     severity=sev, tier=len(idle_w), signature="IDLE_AIR:%d:%d:%d" % (int(ctx.at_war), int(fuel_critical), len(idle_w)),
                 ))
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\detectors_military.detect_air_navy_and_fuel', _exc)
         try:
             fleets = (ctx.g._navy_snapshot() if hasattr(ctx.g, "_navy_snapshot") else []) or []
             tfs = [t for f in fleets if not f.get("is_reserve") for t in (f.get("task_forces") or []) if not t.get("is_reserve") and int(t.get("mission") or 0) != 8]
@@ -138,8 +139,8 @@ def detect_air_navy_and_fuel(ctx: RedDotContext) -> List[Dict[str, Any]]:
                     severity=sev, tier=len(idle_tf), signature="IDLE_NAVY:%d:%d:%d" % (int(ctx.at_war), int(fuel_critical), len(idle_tf)),
                     housekeepable=not fuel_critical,
                 ))
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\reddots\\detectors_military.detect_air_navy_and_fuel', _exc)
 
     fz = _em.compute_fuel_zero_alert(fuel, wings, fleets)
     if fz:
@@ -178,8 +179,8 @@ def detect_wargoals(ctx: RedDotContext) -> List[Dict[str, Any]]:
     non_decl = {str(ctx.tag or "").upper()}
     try:
         non_decl |= set(_dip.non_declarable_friendly_tags(ctx.g, tag=ctx.tag) or ())
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\reddots\\detectors_military.detect_wargoals', _exc)
 
     wg_rows, wg_ok = _dip.country_wargoals_fast(ctx.g, tag=ctx.tag, valid_only=True)
     cb_rows = []

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """满训师自动部署、按角色编组（豁免伞兵与受保护军）与自动选将子系统。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 from .registry import hook
 
@@ -102,8 +103,8 @@ def _infer_army_role(g, gptr, role, role_rules, army_roles):
                 inferred = max(set(non_def), key=non_def.count)
                 army_roles[gptr] = inferred
                 return inferred
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\ticks_divisions._infer_army_role', _exc)
     return "default"
 
 
@@ -121,8 +122,8 @@ def _find_candidate_groups(g, ctx, role, max_per_army, role_rules, army_roles):
             import divreserve as _dr_ap
             if _dr_ap.is_protected_army(g, _parse_ptr(gptr), ctx["tag"])[0]:
                 continue
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\ticks_divisions._find_candidate_groups', _exc)
         g_role = army_roles.get(gptr) or str(grp.get("role") or "") or _infer_army_role(g, gptr, role, role_rules, army_roles)
         if role == "default" or g_role == role:
             cand_groups.append(grp)

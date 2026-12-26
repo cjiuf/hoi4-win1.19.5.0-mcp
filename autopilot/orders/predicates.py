@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Standing Orders 显式谓词树校验/求值与纯只读上下文采集。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 from predicates import (
     _ATOMIC_EVALS,
@@ -30,8 +31,8 @@ def _safe_date_default(g):
                 "year": int(d.get("year") or 1936), "month": int(d.get("month") or 1),
                 "day": int(d.get("day") or 1), "raw": d.get("raw"), "text": d.get("text"),
             }
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\predicates._safe_date_default', _exc)
     try:
         raw = g.date_raw()
     except Exception:

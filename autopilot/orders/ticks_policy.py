@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """PP 政治议程与 XP 编制/学说双子系统确定性执行官。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 from .predicates import _extract_core_laws, eval_predicate
 from .registry import CORE_LAW_SLOTS, _DOCTRINE_SERVICE
@@ -34,10 +35,10 @@ def _collect_active_advisor_tokens(g, ctx, active_ideas):
                             active_adv_low.add(a_tok)
                         if a_chr:
                             active_adv_low.add(a_chr)
-            except Exception:
-                pass
-    except Exception:
-        pass
+            except Exception as _exc:
+                _diag_warn('autopilot\\orders\\ticks_policy._collect_active_advisor_tokens', _exc)
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\ticks_policy._collect_active_advisor_tokens', _exc)
     return active_adv_low, tag_pref_l
 
 
@@ -275,8 +276,8 @@ def _check_xp_alerts(g, st, xp_cfg, ctx, xp_by_svc, spent_services, pending_inf,
                     "floor": "interrupt_extra:weak_infantry_template",
                     "detail": "main infantry '%s' is still %d-inf 0-art with army_xp=%.1f -- run upgrade_template_preset(preset='inf_9_3', auto_rebalance=true), configure xp_policy.army_template_upgrades, or set xp_policy.wake_on_weak_template_xp=false / call ack_autopilot to defer" % (tpl_nm, inf_n, float(xp_by_svc["army"])),
                 })
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\ticks_policy._check_xp_alerts', _exc)
 
     wake_cap = float(xp_cfg.get("wake_on_xp_cap") or 0.0)
     if wake_cap > 0:

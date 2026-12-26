@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Standing Orders 事件分级器与不可关闭的内核熔断地板检查器。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 from .predicates import _extract_core_laws, collect_context, eval_predicate
 from .registry import hook
@@ -154,8 +155,8 @@ def _check_war_cb_floors(g, st, ctx, prev_snap, cur_snap, triggers):
                         % (int(fc["loss_7d"]), int(fc["window_days"]), int(fc["step_loss"]), int(fc["current_provs"]))
                     ),
                 })
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\kernel._check_war_cb_floors', _exc)
     elif not ctx.get("at_war"):
         st.setdefault("territory_ring", []).clear()
 

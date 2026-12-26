@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """红点签收（ack / ack_many）校验、阶梯计算与防死锁记账流水线。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import time
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -64,8 +65,8 @@ def _compute_ack_tier_and_days(code: str, matched: Optional[Dict[str, Any]], sno
             else:
                 try:
                     days = max(1, min(int(snooze_days), eff_cap))
-                except Exception:
-                    pass
+                except Exception as _exc:
+                    _diag_warn('autopilot\\reddots\\ack_flow._compute_ack_tier_and_days', _exc)
     return ack_tier, days
 
 

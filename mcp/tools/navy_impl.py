@@ -205,8 +205,9 @@ def exec_naval_remove_regions(a: dict):
     res["posted"] = posted
     try:
         res["regions_after"] = p.i32(obj + NW.FLEET_REGION_COUNT_OFF)
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("mcp.navy_impl.regions_after", exc)
     res["ok"] = bool(posted.get("posted"))
     if res["ok"] and bool(a.get("clear_mission_when_empty", True)) and res.get("regions_after") == 0:
         mc = NW.clear_fleet_missions(g, obj)

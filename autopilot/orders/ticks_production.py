@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """军工与船坞生产线换代、闲置分配与超储受控再平衡子系统。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 
 def _prod_group(equipment):
@@ -100,8 +101,8 @@ def _compute_surplus_ratios(lines, mil, stock_t, total_mil, divs_n, thresh):
             val = srow.get("ratio") if srow.get("ratio") is not None else srow.get("surplus_ratio")
             if "line" in srow and val is not None:
                 ratios[int(srow["line"])] = float(val)
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\ticks_production._compute_surplus_ratios', _exc)
     inf_safe = max(12000.0, max(divs_n, 24) * 150.0)
     inf_stock = sum(float(v or 0.0) for k, v in stock_t.items() if _prod_group(k) == "inf")
     if inf_stock >= inf_safe * thresh:

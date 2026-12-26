@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """TurnLoop 主等待循环门面（拆解自原 1,229 行 calling/turnloop.py）。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import time
 
@@ -144,8 +145,8 @@ class TurnLoop:
             ok, _after = _sess.pause(g, True)
             if ok:
                 return True
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\turnloop\\loop._force_pause_safe', _exc)
         try:
             import session as _sess
             p = getattr(g, "p", None)
@@ -154,8 +155,8 @@ class TurnLoop:
                 if idler:
                     p.write(idler + _sess.IDLER_PAUSED, b"\x01")
                     return bool(p.u8(idler + _sess.IDLER_PAUSED))
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\turnloop\\loop._force_pause_safe', _exc)
         return None
 
     def wait(

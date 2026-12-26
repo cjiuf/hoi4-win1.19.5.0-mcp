@@ -90,8 +90,8 @@ def clear_version_cache(game_or_proc: Any = None) -> None:
         try:
             if hasattr(target, "_version_check_cache"):
                 delattr(target, "_version_check_cache")
-        except Exception:
-            pass
+        except (AttributeError, TypeError):
+            continue
 
 
 def _format_mismatch_message(res: Dict[str, Any]) -> str:
@@ -147,8 +147,8 @@ def ensure_live_version(
                     "[win_pipeline] WARNING: %s=1 已启用，跳过 PE 精确版本门禁 (pid=%r)\n"
                     % (env_name, warn_key[0])
                 )
-            except Exception:
-                pass
+            except OSError:
+                return {"ok": True, "status": "env_override", "override": True}
         return {"ok": True, "status": "env_override", "override": True}
 
     if proc is None:
@@ -168,8 +168,8 @@ def ensure_live_version(
         if cache_key is not None:
             try:
                 proc._version_check_cache = {cache_key: res}
-            except Exception:
-                pass
+            except (AttributeError, TypeError):
+                return res
         return res
 
     raise VersionMismatchError(_format_mismatch_message(res), verify_result=res)

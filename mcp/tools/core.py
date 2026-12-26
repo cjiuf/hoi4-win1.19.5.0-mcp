@@ -100,23 +100,23 @@ def _resolve_injections_count(p):
                 from process import winject as _wj
                 return int(_wj.call_count(pid))
             except Exception:
-                pass
+                return 0
     return 0
 
 
 def _fill_status_extras(g, out: dict):
     """安全补齐速度、暂停、窗口、profile/assets 与红点摘要字段。"""
+    import diag as _diag
     try:
         sp = g.game_speed()
-        out["game_speed"] = sp.get("speed")
-        out["game_speed_ui"] = sp.get("ui_speed")
-    except Exception:
-        pass
+        out["game_speed"], out["game_speed_ui"] = sp.get("speed"), sp.get("ui_speed")
+    except Exception as exc:
+        _diag.warn("mcp.core.status.game_speed", exc)
     try:
         import session as _sess
         out["paused"] = _sess.is_paused(g)
-    except Exception:
-        pass
+    except Exception as exc:
+        _diag.warn("mcp.core.status.paused", exc)
     try:
         import windowstate
         out["window"] = windowstate.state(g.p.pid)
@@ -287,8 +287,8 @@ def _shot(a):
         import io as _io
         with _Im.open(_io.BytesIO(data)) as _im:
             out["width"], out["height"] = _im.width, _im.height
-    except Exception:
-        pass
+    except (OSError, ValueError, AttributeError):
+        out.setdefault("width", None)
     out["cropped"] = bool(a.get("crop"))
     try:
         import ctypes as _ct

@@ -61,8 +61,8 @@ def _proc_start_ticks(pid):
                     return (ct.dwHighDateTime << 32) | ct.dwLowDateTime
             finally:
                 k32.CloseHandle(h)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            return 0
         return 0
     try:
         with open("/proc/%d/stat" % int(pid)) as f:

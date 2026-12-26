@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Standing Orders 会话状态持久化、签收心跳与简报摘要格式化。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 import json
 import os
@@ -66,8 +67,8 @@ def _load_persisted():
             except ValueError:
                 continue
             _MEM_STATES[key] = st
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\state._load_persisted', _exc)
 
 
 def _save_persisted():
@@ -79,8 +80,8 @@ def _save_persisted():
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\state._save_persisted', _exc)
 
 
 def _check_session_continuity(g, st):
@@ -155,8 +156,8 @@ def _read_ack_baselines(g, tag):
                 out["ruling_ideology"] = str(pol.get("ruling_ideology") or pol.get("ruling_party"))
             if pol.get("political_power") is not None:
                 out["political_power"] = float(pol["political_power"])
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\state._read_ack_baselines', _exc)
     return out
 
 
@@ -191,8 +192,8 @@ def _sync_ack_state_locked(g, st, d, my_tag, cur_base, reason, extend_max_days):
             if cur_land is not None and d.get("raw") is not None:
                 st["territory_ring"] = [[int(d["raw"]) // 24, int(d["raw"]), int(cur_land)]]
                 synced["territory_provinces"] = int(cur_land)
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\state._sync_ack_state_locked', _exc)
     st["last_wake_trigger"] = None
     if reason:
         jdet = {"reason": str(reason)[:200], "extend_max_days": extended}

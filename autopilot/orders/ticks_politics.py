@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """事件、国策与科研三项子系统确定性执行官。"""
 from __future__ import annotations
+from autopilot._diag_util import warn_exc as _diag_warn
 
 from .kernel import classify_pending_events
 from .registry import _is_irreversible_focus, hook
@@ -50,8 +51,8 @@ def _focus_block_why(g, fk, tag, blocked_list):
             r = g.focus_block_reason(fk, tag)
             if r:
                 return r
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\ticks_politics._focus_block_why', _exc)
     return "not selectable right now"
 
 
@@ -187,8 +188,8 @@ def _load_avail_research(g, ctx, max_ahead):
             rows = g.available_research_detailed(ctx["tag"], max_ahead_years=max_ahead) or []
             if rows:
                 return rows
-        except Exception:
-            pass
+        except Exception as _exc:
+            _diag_warn('autopilot\\orders\\ticks_politics._load_avail_research', _exc)
     out = []
     try:
         import techdata as _td
@@ -202,8 +203,8 @@ def _load_avail_research(g, ctx, max_ahead):
             ahead = max(0.0, float(ti["start_year"]) - cur_frac)
             if ahead <= max_ahead + 1e-6:
                 out.append({"key": nm, "start_year": ti["start_year"], "ahead_years": round(ahead, 2), "category": ti["category"], "xor": ti["xor"], "score": 0})
-    except Exception:
-        pass
+    except Exception as _exc:
+        _diag_warn('autopilot\\orders\\ticks_politics._load_avail_research', _exc)
     return out
 
 

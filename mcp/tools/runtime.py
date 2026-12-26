@@ -28,8 +28,8 @@ def _proc_start_ticks(pid: int) -> int:
                     return (ct.dwHighDateTime << 32) | ct.dwLowDateTime
             finally:
                 k32.CloseHandle(h)
-        except Exception:
-            pass
+        except (OSError, AttributeError, ValueError):
+            return 0
         return 0
     try:
         with open("/proc/%d/stat" % pid) as f:
@@ -274,7 +274,7 @@ def _win_screenshot(crop=None, focus=False) -> bytes:
     from PIL import ImageGrab
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
-    except Exception:
+    except (OSError, AttributeError):
         pass
     u = ctypes.windll.user32
     hwnd = _win_hwnd()

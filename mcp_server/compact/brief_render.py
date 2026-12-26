@@ -2,6 +2,7 @@
 """高密度回合简报 Markdown 渲染器（按业务段拆分，无巨型函数）。"""
 from __future__ import annotations
 
+import importlib
 import json
 import sys
 
@@ -23,7 +24,7 @@ def _render_header_and_banners(data):
         wstat = "前台" if win.get("focused") else ("最小化" if win.get("minimized") else "非前台(禁止写命令)")
         lines.append("- 窗口: %s | 时钟源: %s" % (wstat, meta.get("date_source") or "?"))
 
-    _extend_optional_section(lines, data.get("red_dots"), "reddots", "format_briefing_section")
+    _extend_optional_section(lines, data.get("red_dots"), "autopilot.reddots", "format_briefing_section")
     _extend_optional_section(lines, data.get("health_board"), "macros", "format_health_board_markdown")
     ap_summary = data.get("autopilot")
     if isinstance(ap_summary, dict) and ap_summary.get("active"):
@@ -49,12 +50,13 @@ def _extend_optional_section(lines, payload, mod_name, fn_name):
     if not payload:
         return
     try:
-        mod = __import__(mod_name)
+        mod = importlib.import_module(mod_name)
         extra = getattr(mod, fn_name)(payload)
         if extra:
             lines.extend(extra)
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("compact.brief_render.section", exc, detail=fn_name)
 
 
 def _render_core_stats(data):
@@ -277,8 +279,9 @@ def _render_events_and_war(data):
             if ft_lines:
                 lines.append("")
                 lines.extend(ft_lines)
-        except Exception:
-            pass
+        except Exception as exc:
+            import diag as _diag
+            _diag.warn("compact.brief_render.front_topology", exc)
 
     combats = data["war"].get("combats") or []
     if combats:
