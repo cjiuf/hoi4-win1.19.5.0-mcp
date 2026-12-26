@@ -1037,3 +1037,61 @@ pub fn scan_actions(pe: &PeImage, rtti: &RttiMap, runtime: &RuntimeHelpers) -> B
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pe::build_test_pe;
+
+    #[test]
+    fn command_class_name_filter() {
+        assert!(is_command_class("CSetGameSpeedCommand"));
+        assert!(is_command_class("CTransportUnitCommand"));
+        assert!(is_command_class("CAssignAdmiralToNavyHeadquarter"));
+        assert!(is_command_class("CRemoveAdmiralFromNavyHeadquarter"));
+        // 负例：太短 / 不以 C 开头 / 含非法字符
+        assert!(!is_command_class("CCommand"));
+        assert!(!is_command_class("SetGameSpeedCommand"));
+        assert!(!is_command_class("CBad-NameCommand"));
+    }
+
+    #[test]
+    fn vt_slot_noop_false_and_scan_alloc_call_decode() {
+        let ib = 0x14000_0000u64;
+        let mut rdata = vec![0u8; 0x100];
+        // vt @ 0x2010: slot[0] -> 0x1000, slot[+0x18] -> 0x1020
+        rdata[0x10..0x18].copy_from_slice(&(ib + 0x1000).to_le_bytes());
+        rdata[0x28..0x30].copy_from_slice(&(ib + 0x1020).to_le_bytes());
+
+        let mut text = vec![0x90u8; 0x100];
+        // 0x1000: xor al, al; ret (32 C0 C3)
+        text[0x00..0x03].copy_from_slice(&[0x32, 0xC0, 0xC3]);
+
+        // 0x1020: mov ecx, 0x48 (B9 48 00 00 00); call 0x1080 (E8 <rel32>); ret (C3)
+        // call 指令在 0x1025，结束在 0x102A，rel32 = 0x1080 - 0x102A = 0x56
+        text[0x20..0x25].copy_from_slice(&[0xB9, 0x48, 0x00, 0x00, 0x00]);
+        text[0x25] = 0xE8;
+        text[0x26..0x2A].copy_from_slice(&(0x56i32).to_le_bytes());
+        text[0x2A] = 0xC3;
+
+        // .pdata 为 0x1020..0x102B 声明边界
+        let mut pdata = Vec::new();
+        pdata.extend_from_slice(&0x1020u32.to_le_bytes());
+        pdata.extend_from_slice(&0x102Bu32.to_le_bytes());
+        pdata.extend_from_slice(&0x2080u32.to_le_bytes());
+
+        let pe = build_test_pe(&text, &rdata, &pdata);
+        assert_eq!(read_vt_slot(&pe, 0x2010, 0x0), Some(0x1000));
+        assert_eq!(read_vt_slot(&pe, 0x2010, 0x18), Some(0x1020));
+        assert!(is_noop_false_ret(&pe, 0x1000));
+        assert!(!is_noop_false_ret(&pe, 0x1020));
+
+        // 1 = RCX 槽位（operator new 参数）
+        assert_eq!(scan_alloc_call(&pe, 0x1020, 1, None), Some((0x1080, 0x48)));
+        assert_eq!(
+            scan_alloc_call(&pe, 0x1020, 1, Some(0x1080)),
+            Some((0x1080, 0x48))
+        );
+        assert_eq!(scan_alloc_call(&pe, 0x1020, 1, Some(0x1090)), None);
+    }
+}

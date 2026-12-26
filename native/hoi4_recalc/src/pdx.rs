@@ -346,3 +346,67 @@ pub fn collapse_and_truncate(text: &str, max_chars: usize) -> String {
     cut.push_str("...");
     cut
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_bytes_lossy_handles_utf8_and_utf16_boms() {
+        assert_eq!(decode_bytes_lossy(b"\xEF\xBB\xBFhello"), "hello");
+        assert_eq!(decode_bytes_lossy(b"plain"), "plain");
+
+        // UTF-16 LE BOM + "AB"
+        let le = [0xFF, 0xFE, b'A', 0x00, b'B', 0x00];
+        assert_eq!(decode_bytes_lossy(&le), "AB");
+
+        // UTF-16 BE BOM + "CD"
+        let be = [0xFE, 0xFF, 0x00, b'C', 0x00, b'D'];
+        assert_eq!(decode_bytes_lossy(&be), "CD");
+    }
+
+    #[test]
+    fn strip_comments_preserves_newlines_and_code() {
+        let src = "id = 1 # comment\n# full line\nname = \"ok\"\n";
+        assert_eq!(strip_comments(src), "id = 1 \n\nname = \"ok\"\n");
+        assert_eq!(strip_comments("no_hash = 42"), "no_hash = 42");
+    }
+
+    #[test]
+    fn key_block_and_scalar_extractors_respect_word_boundaries() {
+        let doc = r#"
+            my_id = 999
+            id = -42
+            IS_MAJOR = YES
+            tag = GER
+            desc = "Berlin_desc"
+            focus = { id = f1 cost = 10 inner = { x = 1 } }
+            focus = { id = f2 cost = 5 }
+        "#;
+
+        // 词边界保护：不误匹配 my_id
+        assert_eq!(first_int_after(doc, "id", true), Some(-42));
+        assert_eq!(first_int_after(doc, "id", false), None);
+        assert_eq!(first_bool_after(doc, "is_major"), Some(true));
+        assert_eq!(first_ident_after(doc, "tag", true), Some("GER"));
+        assert_eq!(first_quoted_after(doc, "desc", true), Some("Berlin_desc"));
+
+        let blocks = all_blocks_after(doc, "focus");
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks[0].contains("inner = { x = 1 }"));
+        assert_eq!(first_int_after(blocks[1], "cost", false), Some(5));
+        assert_eq!(first_block_after("broken = { a = 1", "broken"), None);
+    }
+
+    #[test]
+    fn word_uint_and_collapse_helpers() {
+        assert_eq!(find_all_words("a_1, b2; 33!"), vec!["a_1", "b2", "33"]);
+        assert_eq!(find_all_uints("prov 12 -> 340, -5"), vec![12, 340, 5]);
+        assert_eq!(
+            all_idents_after("req = a req = b other_req = c", "req"),
+            vec!["a", "b"]
+        );
+        assert_eq!(collapse_and_truncate("a   b\n\tc", 10), "a b c");
+        assert_eq!(collapse_and_truncate("abcdef", 4), "abcd...");
+    }
+}

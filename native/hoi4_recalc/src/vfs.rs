@@ -486,3 +486,83 @@ impl PdxVfs {
         (files.len(), max_mtime)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn norm_rel_and_descriptor_parser_handle_comments_and_dedup() {
+        assert_eq!(norm_rel(r"\Common\Decisions/"), "common/decisions");
+        let txt = r#"
+            # 注释行
+            name = "Kaiserreich" # 行尾注释
+            path = "mod/kr"
+            replace_path = "common\decisions"
+            replace_path = "common/decisions/"
+            replace_path = "history/states"
+        "#;
+        let (name, path, archive, rps) = parse_mod_descriptor_text(txt);
+        assert_eq!(name.as_deref(), Some("Kaiserreich"));
+        assert_eq!(path.as_deref(), Some("mod/kr"));
+        assert_eq!(archive, None);
+        assert_eq!(rps, vec!["common/decisions", "history/states"]);
+    }
+
+    #[test]
+    fn vfs_overlay_case_insensitive_override_and_replace_path() {
+        let base = std::env::temp_dir().join(format!(
+            "hoi4_recalc_vfs_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let vanilla = base.join("vanilla");
+        let mod_a = base.join("mod_a");
+        let mod_b = base.join("mod_b");
+
+        fs::create_dir_all(vanilla.join("common/decisions")).unwrap();
+        fs::create_dir_all(vanilla.join("history/states")).unwrap();
+        fs::create_dir_all(mod_a.join("common/decisions")).unwrap();
+        fs::create_dir_all(mod_b.join("history/states")).unwrap();
+
+        fs::write(vanilla.join("common/decisions/GER.txt"), "vanilla_ger").unwrap();
+        fs::write(vanilla.join("common/decisions/SOV.txt"), "vanilla_sov").unwrap();
+        fs::write(vanilla.join("history/states/1.txt"), "vanilla_state_1").unwrap();
+
+        // mod_a 用不同大小写覆盖 ger.txt
+        fs::write(mod_a.join("common/decisions/ger.txt"), "mod_a_ger").unwrap();
+
+        // mod_b 声明 replace_path="history/states"，屏蔽原版 1.txt，只保留 2.txt
+        fs::write(
+            mod_b.join("descriptor.mod"),
+            "name=\"ModB\"\nreplace_path=\"history/states\"\n",
+        )
+        .unwrap();
+        fs::write(mod_b.join("history/states/2.txt"), "mod_b_state_2").unwrap();
+
+        let mut vfs = PdxVfs::new(vanilla.clone()).unwrap();
+        vfs.add_mod(&mod_a, None).unwrap();
+        vfs.add_mod(&mod_b, None).unwrap();
+
+        // 1) common/decisions：ger.txt 被 mod_a 覆盖（layer=1），SOV.txt 保留 vanilla（layer=0）
+        let decs = vfs.list_dir_files("common/decisions", ".txt");
+        assert_eq!(decs.len(), 2);
+        let ger = decs
+            .iter()
+            .find(|e| e.file_name.eq_ignore_ascii_case("ger.txt"))
+            .unwrap();
+        assert_eq!(ger.layer_index, 1);
+        assert_eq!(fs::read_to_string(&ger.disk_path).unwrap(), "mod_a_ger");
+
+        // 2) history/states：受 replace_path 约束，仅见 mod_b 的 2.txt
+        let states = vfs.list_dir_files("history/states", ".txt");
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].file_name, "2.txt");
+        assert_eq!(states[0].layer_index, 2);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}

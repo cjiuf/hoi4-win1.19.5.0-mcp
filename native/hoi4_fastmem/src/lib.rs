@@ -1190,3 +1190,108 @@ fn hoi4_fastmem(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(read_state_provinces_batch, m)?)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vtable_filter_empty_and_single_paths() {
+        assert!(VtableFilter::build(vec![]).is_none());
+
+        let f = VtableFilter::build(vec![0x14000_1000, 0x14000_1000]).expect("应构建 Single 路径");
+        assert!(matches!(f, VtableFilter::Single(0x14000_1000)));
+        assert!(f.contains(0x14000_1000));
+        assert!(!f.contains(0x14000_1008));
+        assert!(!f.contains(0));
+    }
+
+    #[test]
+    fn vtable_filter_bitset_aligned_multi_word() {
+        let base = 0x14270_0000u64;
+        // 跨越多个 64-bit word（每个 word 覆盖 64 * 8 = 512 字节）
+        let targets = vec![base + 0x1008, base, base + 0x200, base + 0x1008, base + 0x408];
+        let f = VtableFilter::build(targets).expect("应构建 Bitset 路径");
+        assert!(matches!(f, VtableFilter::Bitset { .. }));
+
+        assert!(f.contains(base));
+        assert!(f.contains(base + 0x200));
+        assert!(f.contains(base + 0x408));
+        assert!(f.contains(base + 0x1008));
+        // 边界与负例：未命中对齐槽、非 8 字节对齐探针、超界地址
+        assert!(!f.contains(base - 8));
+        assert!(!f.contains(base + 8));
+        assert!(!f.contains(base + 4));
+        assert!(!f.contains(base + 0x200 + 1));
+        assert!(!f.contains(base + 0x1010));
+    }
+
+    #[test]
+    fn vtable_filter_sorted_fallback_unaligned_and_wide_span() {
+        // 非 8 字节对齐差值应回落 Sorted
+        let f_unaligned = VtableFilter::build(vec![0x1000, 0x1004, 0x1010]).unwrap();
+        assert!(matches!(f_unaligned, VtableFilter::Sorted { .. }));
+        assert!(f_unaligned.contains(0x1000));
+        assert!(f_unaligned.contains(0x1004));
+        assert!(f_unaligned.contains(0x1010));
+        assert!(!f_unaligned.contains(0x1008));
+        assert!(!f_unaligned.contains(0x0FF8));
+
+        // 跨度超过 64 MB 应回落 Sorted
+        let lo = 0x14000_0000u64;
+        let hi = lo + VtableFilter::MAX_BITSET_SPAN + 8;
+        let f_wide = VtableFilter::build(vec![hi, lo]).unwrap();
+        assert!(matches!(f_wide, VtableFilter::Sorted { .. }));
+        assert!(f_wide.contains(lo));
+        assert!(f_wide.contains(hi));
+        assert!(!f_wide.contains(lo + 8));
+    }
+
+    #[test]
+    fn build_chunk_tasks_alignment_splitting_and_bounds() {
+        // 1) 标准对齐切分
+        let tasks = build_chunk_tasks(&[(0x1000, 0x1000 + 20)], 8, 8);
+        assert_eq!(tasks, vec![(0x1000, 8), (0x1008, 8)]);
+
+        // 2) 非对齐起始地址向上取整对齐；忽略空/反转/过短区域
+        let tasks = build_chunk_tasks(
+            &[
+                (0x1003, 0x101C), // 向上对齐到 0x1008，可用 0x14 -> 切出 16 字节
+                (0x2000, 0x2000), // 空区间
+                (0x3010, 0x3000), // 反转区间
+                (0x4005, 0x400C), // 对齐到 0x4008 后剩余 4 < 8，忽略
+            ],
+            8,
+            32,
+        );
+        assert_eq!(tasks, vec![(0x1008, 16)]);
+
+        // 3) 临近 u64::MAX 的非对齐起始地址不发生溢出
+        let near_max = build_chunk_tasks(&[(u64::MAX - 2, u64::MAX)], 8, 64);
+        assert!(near_max.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn win32_page_protection_and_layout() {
+        assert_eq!(std::mem::size_of::<win32::MemoryBasicInformation>(), 48);
+
+        assert!(win32::is_readable(win32::PAGE_READONLY));
+        assert!(win32::is_readable(win32::PAGE_READWRITE));
+        assert!(win32::is_readable(win32::PAGE_EXECUTE_READ));
+        assert!(!win32::is_readable(win32::PAGE_READWRITE | win32::PAGE_GUARD));
+        assert!(!win32::is_readable(0x01)); // PAGE_NOACCESS
+
+        assert!(!win32::is_writable(win32::PAGE_READONLY));
+        assert!(!win32::is_writable(win32::PAGE_EXECUTE_READ));
+        assert!(win32::is_writable(win32::PAGE_READWRITE));
+        assert!(win32::is_writable(win32::PAGE_WRITECOPY));
+        assert!(win32::is_writable(win32::PAGE_EXECUTE_READWRITE));
+        assert!(!win32::is_writable(win32::PAGE_READWRITE | win32::PAGE_GUARD));
+
+        // 空句柄与空缓冲均安全返回 0
+        let mut buf = [0u8; 16];
+        assert_eq!(win32::read_into(0, 0x1000, &mut buf), 0);
+        assert_eq!(win32::read_into(1, 0x1000, &mut []), 0);
+    }
+}

@@ -29,6 +29,7 @@ pub struct PeMeta {
     pub sections: Vec<Section>,
 }
 
+#[derive(Debug)]
 pub struct PeImage {
     pub data: Vec<u8>,
     pub meta: PeMeta,
@@ -69,8 +70,12 @@ impl PeImage {
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self, String> {
         let p = path.as_ref();
         let data = fs::read(p).map_err(|e| format!("读取 PE 文件失败 {}: {}", p.display(), e))?;
+        Self::from_bytes(p.display().to_string(), data)
+    }
+
+    pub fn from_bytes(path_label: String, data: Vec<u8>) -> Result<Self, String> {
         if data.len() < 0x100 || &data[0..2] != b"MZ" {
-            return Err(format!("不是合法的 PE 文件（缺少 MZ 头）: {}", p.display()));
+            return Err(format!("不是合法的 PE 文件（缺少 MZ 头）: {}", path_label));
         }
         let e_lfanew = read_u32(&data, 0x3C) as usize;
         if e_lfanew + 24 > data.len() || &data[e_lfanew..e_lfanew + 4] != b"PE\0\0" {
@@ -174,7 +179,7 @@ impl PeImage {
 
         let build_id = extract_build_id(&data, &sections);
         let meta = PeMeta {
-            path: p.display().to_string(),
+            path: path_label,
             file_size: data.len() as u64,
             sha256,
             image_base,
@@ -532,4 +537,165 @@ fn extract_build_id(data: &[u8], sections: &[Section]) -> Option<String> {
         }
     }
     best
+}
+
+#[cfg(test)]
+pub(crate) fn build_test_pe(text: &[u8], rdata: &[u8], pdata: &[u8]) -> PeImage {
+    const IMAGE_BASE: u64 = 0x14000_0000;
+    const TEXT_VA: u32 = 0x1000;
+    const RDATA_VA: u32 = 0x2000;
+    const PDATA_VA: u32 = 0x3000;
+    const TEXT_RAW: u32 = 0x400;
+    const RDATA_RAW: u32 = 0x800;
+    const PDATA_RAW: u32 = 0xC00;
+    const FILE_LEN: usize = 0x1000;
+
+    let mut buf = vec![0u8; FILE_LEN];
+    buf[0..2].copy_from_slice(b"MZ");
+    let e_lfanew: usize = 0x80;
+    buf[0x3C..0x40].copy_from_slice(&(e_lfanew as u32).to_le_bytes());
+    buf[e_lfanew..e_lfanew + 4].copy_from_slice(b"PE\0\0");
+
+    let coff = e_lfanew + 4;
+    let nsec: u16 = 3;
+    let opt_size: u16 = 0xF0;
+    buf[coff + 2..coff + 4].copy_from_slice(&nsec.to_le_bytes());
+    buf[coff + 4..coff + 8].copy_from_slice(&0x6789_ABCDu32.to_le_bytes());
+    buf[coff + 16..coff + 18].copy_from_slice(&opt_size.to_le_bytes());
+
+    let opt = coff + 20;
+    buf[opt..opt + 2].copy_from_slice(&0x20Bu16.to_le_bytes()); // PE32+
+    buf[opt + 0x18..opt + 0x20].copy_from_slice(&IMAGE_BASE.to_le_bytes());
+    buf[opt + 0x38..opt + 0x3C].copy_from_slice(&0x4000u32.to_le_bytes()); // SizeOfImage
+
+    let sec_defs: [(&[u8], u32, u32, u32); 3] = [
+        (b".text", TEXT_VA, 0x400, TEXT_RAW),
+        (b".rdata", RDATA_VA, 0x400, RDATA_RAW),
+        (b".pdata", PDATA_VA, 0x400, PDATA_RAW),
+    ];
+    let mut o = opt + opt_size as usize;
+    for (name, va, sz, raw) in sec_defs {
+        buf[o..o + name.len()].copy_from_slice(name);
+        buf[o + 8..o + 12].copy_from_slice(&sz.to_le_bytes()); // vsize
+        buf[o + 12..o + 16].copy_from_slice(&va.to_le_bytes()); // va
+        buf[o + 16..o + 20].copy_from_slice(&sz.to_le_bytes()); // rawsize
+        buf[o + 20..o + 24].copy_from_slice(&raw.to_le_bytes()); // raw
+        o += 40;
+    }
+
+    assert!(text.len() <= 0x400 && rdata.len() <= 0x400 && pdata.len() <= 0x400);
+    buf[TEXT_RAW as usize..TEXT_RAW as usize + text.len()].copy_from_slice(text);
+    buf[RDATA_RAW as usize..RDATA_RAW as usize + rdata.len()].copy_from_slice(rdata);
+    buf[PDATA_RAW as usize..PDATA_RAW as usize + pdata.len()].copy_from_slice(pdata);
+
+    PeImage::from_bytes("synthetic.exe".into(), buf).expect("合成 PE32+ 必须解析成功")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_bytes_rejects_malformed_headers() {
+        assert!(PeImage::from_bytes("short".into(), vec![0u8; 64]).is_err());
+
+        let mut no_pe = vec![0u8; 0x200];
+        no_pe[0..2].copy_from_slice(b"MZ");
+        no_pe[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        assert!(PeImage::from_bytes("no_pe".into(), no_pe).is_err());
+
+        // PE32 (0x10B) 非 x64 拒绝
+        let mut pe32 = vec![0u8; 0x300];
+        pe32[0..2].copy_from_slice(b"MZ");
+        pe32[0x3C..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        pe32[0x80..0x84].copy_from_slice(b"PE\0\0");
+        pe32[0x84 + 16..0x84 + 18].copy_from_slice(&0xE0u16.to_le_bytes());
+        pe32[0x84 + 20..0x84 + 22].copy_from_slice(&0x10Bu16.to_le_bytes());
+        let err = PeImage::from_bytes("pe32".into(), pe32).unwrap_err();
+        assert!(err.contains("PE32+"));
+    }
+
+    #[test]
+    fn sections_rva_translation_build_id_and_chained_pdata() {
+        let mut rdata = vec![0u8; 0x200];
+        let build = b"Operation Postern v1.19.5.0.7c6c\0";
+        rdata[0x10..0x10 + build.len()].copy_from_slice(build);
+        // UNWIND_INFO 字节：常规(0x01) vs UNW_FLAG_CHAININFO(flags bit2 => (0x04<<3)|1 = 0x21)
+        rdata[0x100] = 0x01; // 非链式
+        rdata[0x104] = 0x21; // 链式 UNW_FLAG_CHAININFO
+
+        // .pdata: 三个 RUNTIME_FUNCTION
+        // 1) [0x1000, 0x1040) 常规
+        // 2) [0x1040, 0x1080) 链式，紧邻上一个函数 -> 应自动合并为 [0x1000, 0x1080)
+        // 3) [0x1100, 0x1140) 链式，但距离 > 0x10 -> 保留为独立函数
+        let mut pdata = Vec::new();
+        for &(b, e, uw) in &[
+            (0x1000u32, 0x1040u32, 0x2100u32),
+            (0x1040u32, 0x1080u32, 0x2104u32),
+            (0x1100u32, 0x1140u32, 0x2104u32),
+        ] {
+            pdata.extend_from_slice(&b.to_le_bytes());
+            pdata.extend_from_slice(&e.to_le_bytes());
+            pdata.extend_from_slice(&uw.to_le_bytes());
+        }
+
+        // .text 放入 `CC` 间隔 + 叶函数指令 (0x1200: 48 89 C8; C3)
+        let mut text = vec![0xCCu8; 0x240];
+        text[0x200..0x204].copy_from_slice(&[0x48, 0x89, 0xC8, 0xC3]); // mov rax, rcx; ret
+
+        let pe = build_test_pe(&text, &rdata, &pdata);
+        assert_eq!(pe.meta.image_base, 0x14000_0000);
+        assert_eq!(pe.meta.sha256.len(), 64);
+        assert_eq!(
+            pe.meta.build_id.as_deref(),
+            Some("Operation Postern v1.19.5.0.7c6c")
+        );
+
+        // RVA <-> 文件偏移双向转换
+        assert_eq!(pe.rva2off(0x2010), Some(0x810));
+        assert_eq!(pe.off2rva(0x810), Some(0x2010));
+        assert_eq!(pe.va_to_rva(0x14000_2010), Some(0x2010));
+        assert_eq!(pe.va_to_rva(0x13FFF_FFFF), None);
+        assert!(pe.is_in_section(0x1000, ".text"));
+        assert!(!pe.is_in_section(0x2000, ".text"));
+
+        // .pdata 链式合并结果
+        assert_eq!(pe.pdata, vec![(0x1000, 0x1080), (0x1100, 0x1140)]);
+        assert_eq!(pe.fn_bounds(0x1050), Some((0x1000, 0x1080)));
+        assert_eq!(pe.fn_bounds(0x1080), None);
+        assert_eq!(pe.fn_start(0x1050), 0x1000);
+        // 无 .pdata 的叶函数向后找 0xCC 并正向解码校验边界
+        assert_eq!(pe.fn_start(0x1203), 0x1200);
+    }
+
+    #[test]
+    fn find_cstr_and_scan_text_leas_and_calls() {
+        let mut rdata = vec![0u8; 0x100];
+        let s = b"CState_anchor\0";
+        rdata[0x40..0x40 + s.len()].copy_from_slice(s); // RVA = 0x2040
+
+        let mut text = vec![0x90u8; 0x80];
+        // 在 RVA 0x1010 放置: 48 8D 05 <disp32> (lea rax, [rip + disp32]) 指向 0x2040
+        // 指令结束 RVA = 0x1017，disp = 0x2040 - 0x1017 = 0x1029
+        let disp: i32 = 0x2040 - 0x1017;
+        text[0x10..0x13].copy_from_slice(&[0x48, 0x8D, 0x05]);
+        text[0x13..0x17].copy_from_slice(&disp.to_le_bytes());
+
+        // 在 RVA 0x1020 放置: E8 <rel32> (call 0x1060)
+        // 指令结束 RVA = 0x1025，rel = 0x1060 - 0x1025 = 0x3B
+        let rel: i32 = 0x1060 - 0x1025;
+        text[0x20] = 0xE8;
+        text[0x21..0x25].copy_from_slice(&rel.to_le_bytes());
+
+        let pe = build_test_pe(&text, &rdata, &[]);
+        assert_eq!(pe.find_cstr_rvas("CState_anchor"), vec![0x2040]);
+
+        let wanted_lea: HashSet<u32> = [0x2040].into_iter().collect();
+        let leas = pe.scan_text_leas(&wanted_lea);
+        assert_eq!(leas.get(&0x2040), Some(&vec![0x1010]));
+
+        let wanted_call: HashSet<u32> = [0x1060].into_iter().collect();
+        let calls = pe.scan_text_calls(&wanted_call);
+        assert_eq!(calls.get(&0x1060), Some(&vec![0x1020]));
+    }
 }

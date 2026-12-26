@@ -440,3 +440,82 @@ pub fn render_diff(old: &Profile, new: &Profile) -> String {
     }
     s
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_profile() -> Profile {
+        Profile {
+            schema_version: 2,
+            tool: "hoi4_recalc_test".into(),
+            pe: PeMeta {
+                path: "hoi4.exe".into(),
+                file_size: 1024,
+                sha256: "0".repeat(64),
+                image_base: 0x14000_0000,
+                size_of_image: 0x4000,
+                timestamp: 0,
+                build_id: None,
+                pdata_functions: 0,
+                sections: Vec::new(),
+            },
+            rtti_stats: RttiStats {
+                type_descriptors: 0,
+                object_locators: 0,
+                vtables: 0,
+                classes: 0,
+                decorated_classes: 0,
+            },
+            anchors: BTreeMap::new(),
+            commands_count: 0,
+            commands: BTreeMap::new(),
+            vtables: BTreeMap::new(),
+            actions: BTreeMap::new(),
+            serializer_summary: None,
+            fieldmaps: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn verify_1195_classifies_exact_drifted_and_missing_anchors() {
+        let mut prof = empty_profile();
+        prof.anchors.insert(
+            "G_GAMESTATE".into(),
+            AnchorResult {
+                value: Some(0x33DD6B0),
+                values: None,
+                status: "exact".into(),
+                method: "test".into(),
+                evidence: None,
+            },
+        );
+        prof.anchors.insert(
+            "FN_POST".into(),
+            AnchorResult {
+                value: Some(0x22C4999), // 故意漂移
+                values: None,
+                status: "exact".into(),
+                method: "test".into(),
+                evidence: None,
+            },
+        );
+
+        let summary = verify_1195(&prof);
+        assert_eq!(summary.exact, 1);
+        assert_eq!(summary.drifted, 1);
+        assert!(summary.missing >= 1);
+        assert_eq!(
+            summary.exact + summary.drifted + summary.missing,
+            summary.total
+        );
+        let gs = summary
+            .items
+            .iter()
+            .find(|i| i.name == "G_GAMESTATE")
+            .unwrap();
+        assert_eq!(gs.status, "EXACT");
+        let fp = summary.items.iter().find(|i| i.name == "FN_POST").unwrap();
+        assert_eq!(fp.status, "DRIFTED");
+    }
+}

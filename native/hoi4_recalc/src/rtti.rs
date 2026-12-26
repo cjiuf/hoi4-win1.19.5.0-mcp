@@ -211,3 +211,61 @@ impl RttiMap {
         self.classes.get(cls).map(|v| v.as_slice())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pe::build_test_pe;
+
+    #[test]
+    fn plain_name_normalizes_msvc_decorated_names() {
+        assert_eq!(plain_name(".?AVCState@@"), "CState");
+        assert_eq!(plain_name(".?AUSShipData@@"), "SShipData");
+        assert_eq!(plain_name(".?AV?$CArray@H@@"), "CArray");
+        assert_eq!(plain_name(".?AVInner@Outer@@"), "Inner");
+        assert_eq!(plain_name("PlainRaw"), "PlainRaw");
+    }
+
+    #[test]
+    fn scan_rtti_resolves_primary_and_secondary_vtables_in_synthetic_pe() {
+        let ib = 0x14000_0000u64;
+        let rdata_va = 0x2000u32;
+        let mut rdata = vec![0u8; 0x300];
+
+        // 1) TypeDescriptor @ RVA 0x2020 (off 0x20):
+        //    +0x00 pVFTable (需落在 [ib, ib+size_of_image))
+        //    +0x10 name = ".?AVCState@@\0"
+        let td_off = 0x20usize;
+        let td_rva = rdata_va + td_off as u32;
+        rdata[td_off..td_off + 8].copy_from_slice(&(ib + 0x2000).to_le_bytes());
+        let name = b".?AVCState@@\0";
+        rdata[td_off + 0x10..td_off + 0x10 + name.len()].copy_from_slice(name);
+
+        // 2) 主 COL @ RVA 0x2080 (offset = 0) & 次基类 COL @ RVA 0x20A0 (offset = 0x18)
+        let write_col = |buf: &mut [u8], off: usize, this_off: u32| {
+            let col_rva = rdata_va + off as u32;
+            buf[off..off + 4].copy_from_slice(&1u32.to_le_bytes()); // signature = 1 (x64)
+            buf[off + 0x04..off + 0x08].copy_from_slice(&this_off.to_le_bytes());
+            buf[off + 0x0C..off + 0x10].copy_from_slice(&td_rva.to_le_bytes());
+            buf[off + 0x14..off + 0x18].copy_from_slice(&col_rva.to_le_bytes());
+        };
+        write_col(&mut rdata, 0x80, 0x0);
+        write_col(&mut rdata, 0xA0, 0x18);
+
+        // 3) vtable[-1] 指向 COL VA -> vtable RVA 为槽位 + 8
+        rdata[0x100..0x108].copy_from_slice(&(ib + 0x2080).to_le_bytes()); // vt1 = 0x2108
+        rdata[0x140..0x148].copy_from_slice(&(ib + 0x20A0).to_le_bytes()); // vt2 = 0x2148
+
+        let pe = build_test_pe(&[], &rdata, &[]);
+        let rtti = scan_rtti(&pe);
+
+        assert_eq!(rtti.stats.type_descriptors, 1);
+        assert_eq!(rtti.stats.object_locators, 2);
+        assert_eq!(rtti.stats.vtables, 2);
+        assert_eq!(rtti.stats.classes, 1);
+        assert_eq!(rtti.first_vt("CState"), Some(0x2108));
+        assert_eq!(rtti.vts("CState"), Some(&[0x2108, 0x2148][..]));
+        assert_eq!(rtti.vt_to_col_offset.get(&0x2108), Some(&0));
+        assert_eq!(rtti.vt_to_col_offset.get(&0x2148), Some(&0x18));
+    }
+}
