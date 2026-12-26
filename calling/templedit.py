@@ -1,54 +1,30 @@
-"""Division-template editing through CUpdateDivisionTemplateCommand (Windows PE 1.19.5.0)."""
-import struct
-import offsets_win as _OW
+"""师编制编辑命令（CUpdateDivisionTemplateCommand，Windows PE 1.19.5.0）。
 
-# --- Windows 1.19.5.0 (PE) -------------------------------------------------
-# Disassembled 2026-11-16 with research/windows/pedis.py, then verified live:
-#
-#   RTTI .?AVCUpdateDivisionTemplateCommand@@ -> vtable 0x2A26E38
-#   factory 0x172F1E2 `mov ecx,0x290; call operator new` -> SIZE = 0x2B0
-#   real ctor 0x1C2BC60 (this, handle_block*, data*, int*, int*, tag*, xp*)
-#       +0x28 <- CDivisionTemplateData copy ctor 0x138B2B0(dst=this+0x28, src)
-#       +0x270 <- packed {type,id} template handle from the 6th stack arg
-#       +0x278 <- *tag (i32)       +0x280 <- xp cost (r8)
-#   CanExecute 0x1C2DD90 (vt+0x48):
-#       +0x270 handle resolves (0x74AE20), +0x278 tag > 0,
-#       array/shape validators 0xBF4B40/0xBF4B50/0xBF4D50/0xBF4B60,
-#       grid validator 0x1C2D540 (0 == pass),
-#       XP cost 0x172CB90(out, oldData, newData, tag) <= country army XP.
-#   Execute 0x1C2D040 -> 0xBF18E0(dst live data, src cmd+0x28): reassigns all
-#       three array objects and the trailing scalar/string fields, so a SHALLOW
-#       byte copy of the live data is safe (the command owns no destructor).
-#
-#   Live object is CReferencedDivisionTemplate (vptr 0x29CC350):
-#       +0x08 packed handle {type=52,id}, +0x20 MSVC std::string name,
-#       +0x18 embedded CDivisionTemplateData (vptr 0x29CC300).
-#   Arrays are 0x20-byte CPdxArray objects: +0x00 two u16 grid dims,
-#       +0x08 data*, +0x10 cap(i32), +0x14 size(i32), +0x18 IAllocator*.
-#   Relative to the live template: line object at +0x60, support at +0x80
-#       (which is why template_composition reads t+0x68 / t+0x88 for
-#        {data, cap, size}). Relative to cmd+0x28 data: +0x48/+0x68/+0x88.
-#
-#   VERIFIED 2026-11-16 on the running 1939 GER save: posting a command that
-#   turns Infanterie-Division from 9 to 10 infantry flipped
-#   hoi4_template_composition to {infantry: 10} and the engine deducted its own
-#   army XP (749994 -> 429987). CanExecute returned 1 before the post.
-#   Adding an artillery_brigade costs 2.5 XP and was correctly REFUSED
-#   (country had 0.75 XP): that is a game rule, not a builder failure.
+兵种池扫描与网格差分规划已分别下沉至 `_templedit_pool.py` 与 `_templedit_plan.py`，
+本模块保留全部偏移常量、缓存容器、命令组装与对外入口，100% 兼容历史测试。
+"""
+from __future__ import annotations
+
+from collections import Counter as _Counter
+import struct
+
+import _templedit_plan as _TPLAN
+import _templedit_pool as _TPOOL
+import offsets_win as _OW
+import session_state as _SS
+
 VT_UPDATE_TEMPLATE = _OW.CMD_VT_UPDATE_TEMPLATE
 UPDATE_TEMPLATE_SIZE = max(0x2B0, int(_OW.CMD_SIZE_UPDATE_TEMPLATE))
 CANEXEC_UPDATE_TEMPLATE = _OW.CMD_CANEXEC_UPDATE_TEMPLATE
-PE_DATA_OFF = 0x28          # embedded CDivisionTemplateData inside the command
-# 2026-12-05 (T5 加固): 反汇编 0xBF18E0 实证其赋值读至 [src+0x244]，原 0x230 短了 0x18 字节；
-# 扩至 0x248 刚好紧接 +0x270 (0x28+0x248=0x270) 模板句柄之前，不越界。
-PE_DATA_SPAN = 0x248        # bytes to shallow-copy from the live template
+PE_DATA_OFF = 0x28          # 命令内嵌 CDivisionTemplateData 偏移
+PE_DATA_SPAN = 0x248        # 浅拷贝长度（紧接 +0x270 模板句柄之前）
 PE_LINE_OBJ = PE_DATA_OFF + 0x48
 PE_SUPP_OBJ = PE_DATA_OFF + 0x68
-PE_LIVE_LINE = 0x68         # live template: {data, cap, size} of the line array
+PE_LIVE_LINE = 0x68
 PE_LIVE_SUPP = 0x88
-PE_NULL_SLOT_VT = _OW.TPL_NULL_SLOT_VT  # TNullObject placeholders in the 5-column grid
+PE_NULL_SLOT_VT = _OW.TPL_NULL_SLOT_VT
 
-# 第二期数据驱动覆盖：优先从 calling/profile.py 读取编制修改命令 RVA
+# 优先从 calling/profile.py 读取编制修改命令 RVA（数据驱动覆盖）
 try:
     import profile as _prof
     if _prof.load():
@@ -60,53 +36,15 @@ try:
         CANEXEC_UPDATE_TEMPLATE = _prof.command_field(
             "CUpdateDivisionTemplateCommand", "can_execute", CANEXEC_UPDATE_TEMPLATE
         )
-except Exception:
-    pass
+except Exception as _prof_err:
+    _PROF_LOAD_ERR = repr(_prof_err)
 
-
-def _u64(b, o=0):
-    return struct.unpack_from("<Q", b, o)[0]
-
-
-def _read_cstr(p, addr, n=48):
-    try:
-        return p.read(addr, n).split(b"\0")[0].decode("utf-8", "replace")
-    except Exception:
-        return ""
-
-
-def subunit_name(p, entry):
-    """CSubUnitDefinition's script key, on BOTH builds.
-
-    Linux 1.19.4.1 (libstdc++ std::string): buffer/pointer at +0x10, string
-    length at +0x18, 16-byte SSO buffer at +0x20.
-
-    Windows 1.19.5.0 (MSVC std::string) -- measured live 2026-11-16 on the
-    Infanterie-Division template: the key sits at +0x18 (16-byte SSO buffer),
-    size at +0x28, capacity at +0x30. `infantry` reads back as
-    0x7972746e61666e69 at +0x18 with size 8 / cap 15. Array slots that are
-    TNullObject (empty column placeholders) have size 0 and are skipped.
-
-    Using the Linux layout on the PE build is why template_composition returned
-    13 line items with every name == "".
-    """
-    try:
-        n = _u64(p.read(entry + 0x28, 8), 0)
-        if not (0 < n < 64):
-            return ""
-        if n <= 15:
-            s = p.read(entry + 0x18, n)
-        else:
-            q = _u64(p.read(entry + 0x18, 8), 0)
-            if q < 0x10000:
-                return ""
-            s = p.read(q, n)
-        return s.decode("utf-8", "replace")
-    except Exception:
-        return ""
-
-
-import session_state as _SS
+_u64 = _TPOOL.u64
+_read_cstr = _TPOOL.read_cstr
+subunit_name = _TPOOL.subunit_name
+_is_valid_subunit_key = _TPOOL.is_valid_subunit_key
+_batch_subunit_names_win = _TPOOL.batch_subunit_names_win
+_scan_pool_range = _TPOOL.scan_pool_range
 
 _LIVE_POOL = {"pid": None, "by_name": {}}
 _COUNTRY_POOL = {}  # (pid, tag_upper) -> {subunit_key: CSubUnitDefinition*}
@@ -121,241 +59,21 @@ def _clear_live_pool():
 _SS.register_cache("templedit._LIVE_POOL", _clear_live_pool)
 
 
-_VALID_SUBUNIT_KEY_RE = None
-
-
-def _is_valid_subunit_key(nm):
-    global _VALID_SUBUNIT_KEY_RE
-    if _VALID_SUBUNIT_KEY_RE is None:
-        import re as _re
-        _VALID_SUBUNIT_KEY_RE = _re.compile(r"^[A-Za-z][A-Za-z0-9_]{1,62}$")
-    return bool(nm and _VALID_SUBUNIT_KEY_RE.match(nm))
-
-
-def _batch_subunit_names_win(p, cands):
-    """Windows 下通过 `fastmem.read_batch` 批量解码候选 CSubUnitDefinition 名称（与 `subunit_name` 100% 等价）。"""
-    import fastmem as _fm
-    if not cands:
-        return []
-    # MSVC std::string 布局：+0x18 处 16 字节 SSO/指针，+0x28 处 8 字节 size（共 24 字节）
-    hdrs = _fm.read_batch(p, [(c + 0x18, 24) for c in cands])
-    if hdrs is None:
-        return [subunit_name(p, c) for c in cands]
-
-    names = [""] * len(cands)
-    long_reqs = []  # [(idx, ptr, length), ...]
-    for idx, raw in enumerate(hdrs):
-        if not raw or len(raw) < 24:
-            continue
-        n = struct.unpack_from("<Q", raw, 16)[0]
-        if not (0 < n < 64):
-            continue
-        if n <= 15:
-            names[idx] = raw[:n].decode("utf-8", "replace")
-        else:
-            q = struct.unpack_from("<Q", raw, 0)[0]
-            if q >= 0x10000:
-                long_reqs.append((idx, q, n))
-
-    if long_reqs:
-        long_raws = _fm.read_batch(p, [(q, n) for _, q, n in long_reqs])
-        if long_raws is not None:
-            for (idx, _q, n), sraw in zip(long_reqs, long_raws):
-                if sraw and len(sraw) == n:
-                    names[idx] = sraw.decode("utf-8", "replace")
-        else:
-            for idx, _q, _n in long_reqs:
-                names[idx] = subunit_name(p, cands[idx])
-    return names
-
-
-def _scan_pool_range(p, needle, lo=None, hi=None):
-    import sys as _sys
-    found = {}
-    # 优先走 Rust 多核并行虚表扫描 + 批量名称解包（不可用时无缝回落纯 Python 路径）
-    if isinstance(needle, (bytes, bytearray)) and len(needle) == 8:
-        try:
-            import fastmem as _fm
-            raw_regs = _fm.enum_regions(p, writable=True, heap_only=True, merge_adjacent=True)
-            if raw_regs is not None:
-                sliced = []
-                for start, end, _t in raw_regs:
-                    a = start if lo is None else max(lo, start)
-                    b = end if hi is None else min(hi, end)
-                    if a < b:
-                        sliced.append({"start": a, "end": b})
-                if not sliced:
-                    return found
-                vt = struct.unpack("<Q", needle)[0]
-                hits = _fm.scan_vptrs_flat(p, sliced, [vt], max_hits=500000, chunk_mb=4)
-                if hits is not None:
-                    if not hits:
-                        return found
-                    if _sys.platform == "win32":
-                        names = _batch_subunit_names_win(p, hits)
-                    else:
-                        names = [subunit_name(p, c) for c in hits]
-                    for cand, nm in zip(hits, names):
-                        if _is_valid_subunit_key(nm) and nm not in found:
-                            found[nm] = cand
-                    return found
-        except Exception:
-            found.clear()
-
-    for m in p.regions(writable=True):
-        a = m["start"] if lo is None else max(lo, m["start"])
-        b = m["end"] if hi is None else min(hi, m["end"])
-        if a >= b:
-            continue
-        cur = a
-        while cur < b:
-            n = min(8 << 20, b - cur)
-            try:
-                buf = p.try_read(cur, n)
-            except Exception:
-                buf = None
-            if buf:
-                i = 0
-                while True:
-                    i = buf.find(needle, i)
-                    if i < 0:
-                        break
-                    cand = cur + i
-                    nm = subunit_name(p, cand)
-                    if _is_valid_subunit_key(nm) and nm not in found:
-                        found[nm] = cand
-                    i += 8
-            cur += n
-    return found
-
-
 def live_pool(g, max_span=0x10000000):
-    """Rebuild {subunit_key: CSubUnitDefinition*} for the live process.
-
-    2026-11-23 (复测 10 B-6 实机根治):
-      * 严格校验 key 必须是合法 ASCII 标识符 (`^[A-Za-z][A-Za-z0-9_]{1,62}$`)，清除乱码与 `---`；
-      * 若 anchor +/- max_span 局部扫描漏掉了核心支援连（如 `logistics_company` /
-        `signal_company`）或数量不足 140 个（Windows 64 位堆跨页常见现象，实测 112 vs 180+），
-        自动升级为全可写堆扫描并按 PID 缓存，从此 `logistics_company` / `signal_company` /
-        `marine` / `flame_tank` 等全部兵种 100% 在线可用！
-    """
-    _SS.sync(g)
-    p = g.p
-    cached = _LIVE_POOL["by_name"]
-    if _LIVE_POOL["pid"] == p.pid and cached:
-        k0 = next(iter(cached))
-        if subunit_name(p, cached[k0]) == k0:
-            return dict(cached)
-
-    anchor = None
-    for t in g.division_templates(None):
-        try:
-            tp = int(t["ptr"], 16)
-        except Exception:
-            continue
-        for off in (0x68, 0x88):
-            try:
-                data, cap, size = struct.unpack("<Qii", p.read(tp + off, 16))
-                if not (data > 0x10000 and 0 < size < 40):
-                    continue
-                sp = _u64(p.read(data, 8), 0)
-                if sp > 0x10000 and _is_valid_subunit_key(subunit_name(p, sp)):
-                    anchor = sp
-                    break
-            except Exception:
-                continue
-        if anchor:
-            break
-    if not anchor:
-        return dict(cached)
-
-    vt = _u64(p.read(anchor, 8), 0)
-    needle = struct.pack("<Q", vt)
-    lo = max(0x10000, anchor - max_span)
-    hi = anchor + max_span
-    found = _scan_pool_range(p, needle, lo=lo, hi=hi)
-    if (len(found) < 140
-            or "logistics_company" not in found
-            or "signal_company" not in found):
-        full_found = _scan_pool_range(p, needle, lo=None, hi=None)
-        if len(full_found) > len(found):
-            found = full_found
-    if len(found) < len(cached):
-        found.update({k: v for k, v in cached.items() if k not in found})
-    _LIVE_POOL["pid"] = p.pid
-    _LIVE_POOL["by_name"] = dict(found)
-    return dict(found)
+    """重建当前进程的 {subunit_key: CSubUnitDefinition*} 映射并按 PID 缓存。"""
+    return _TPOOL.live_pool(g, _LIVE_POOL, scan_fn=_scan_pool_range, max_span=max_span)
 
 
 def country_subunit_pool(g, tag=None):
-    """O(1) 读取当前国家已解锁且带本国科技加成的权威 CSubUnitDefinition* 池。
-
-    2026-12-05 (T5 根治):
-      HOI4 堆内每个国家各持一份独立带科技加成的 CSubUnitDefinition 实例（如活档内存在
-      8 份 armored_engineer）。旧版 live_pool() 低地址全堆扫描拿到的往往是静态原型或别国
-      指针（字段与本国模板不同），导致新增支援连失败或回读不匹配。
-      实机跨国 0 注入实证（GER 149/149 + SOV 355/355 全命中）：
-        CCountry + CO_DEPLOYMENT_STATUS (0xF70) -> CDeploymentStatus + CO_DEPLOYMENT_SUBUNITS (0x20)
-      即为本国已解锁兵种的唯一权威 CPdxArray<CSubUnitDefinition*>。
-      离线 mock 或无法读取该指针链时返回 None，由调用方平滑回落至 live_pool(g)。
-    """
-    _SS.sync(g)
-    p = getattr(g, "p", None)
-    if p is None or not hasattr(g, "_c"):
-        return None
-    try:
-        co = g._c(tag)
-        tag_u = str(getattr(co, "tag", None) or tag or "PLAYER").upper()
-    except Exception:
-        return None
-    pid = getattr(p, "pid", None)
-    cache_key = (pid, tag_u)
-    cached = _COUNTRY_POOL.get(cache_key)
-    if cached:
-        k0 = next(iter(cached))
-        try:
-            if subunit_name(p, cached[k0]) == k0:
-                return dict(cached)
-        except Exception:
-            pass
-    try:
-        import offsets as O
-        dep_off = getattr(O, "CO_DEPLOYMENT_STATUS", 0xF70)
-        sub_off = getattr(O, "CO_DEPLOYMENT_SUBUNITS", 0x20)
-        dep = p.u64(co.ptr + dep_off)
-        if not (dep and dep > 0x10000):
-            return None
-        data, cap, size = struct.unpack("<Qii", p.read(dep + sub_off, 16))
-        if not (data > 0x10000 and 0 < size <= cap <= 2048):
-            return None
-        raw = p.read(data, size * 8)
-        ptrs = struct.unpack("<%dQ" % size, raw)
-        valid_ptrs = [sp for sp in ptrs if sp > 0x10000]
-        if not valid_ptrs:
-            return None
-        import sys as _sys
-        if _sys.platform == "win32":
-            names = _batch_subunit_names_win(p, valid_ptrs)
-        else:
-            names = [subunit_name(p, sp) for sp in valid_ptrs]
-        out = {}
-        for sp, nm in zip(valid_ptrs, names):
-            if _is_valid_subunit_key(nm) and nm not in out:
-                out[nm] = sp
-        if len(out) >= 10:
-            _COUNTRY_POOL[cache_key] = dict(out)
-            return out
-    except Exception:
-        return None
-    return None
+    """O(1) 读取当前国家已解锁且带本国科技加成的权威 CSubUnitDefinition* 池。"""
+    return _TPOOL.country_subunit_pool(g, _COUNTRY_POOL, tag=tag)
 
 
 def template_arrays(g, tmpl_ptr):
     p = g.p
     out = {}
     for label, off in (("line", 0x68), ("support", 0x88)):
-        hdr = p.read(tmpl_ptr + off, 16)
-        data, cap, size = struct.unpack("<Qii", hdr)
+        data, cap, size = struct.unpack("<Qii", p.read(tmpl_ptr + off, 16))
         items = []
         for k in range(min(size, 40)):
             e = _u64(p.read(data + 8 * k, 8), 0)
@@ -365,159 +83,49 @@ def template_arrays(g, tmpl_ptr):
 
 
 def _pe_template_arrays(g, t):
-    """Live CReferencedDivisionTemplate arrays, including the empty grid slots.
-
-    The 5-column division-designer grid stores TNullObject pointers in the
-    unused columns; those MUST be preserved or the layout (and the validator)
-    sees a different template. Relative to t: line {data,cap,size} at +0x68,
-    support at +0x88 (the array object itself is 8 bytes earlier).
-    """
+    """读取存活 CReferencedDivisionTemplate 的 line / support / regimental_support 网格。"""
     p = g.p
     out = {}
     for label, off in (("line", PE_LIVE_LINE), ("support", PE_LIVE_SUPP)):
-        dims = (0, 0)
         try:
             dims = struct.unpack("<HH", p.read(t + off - 8, 4))
         except Exception:
             dims = (5, 5) if label == "line" else (1, 5)
         data, cap, size = struct.unpack("<Qii", p.read(t + off, 16))
         if not (data > 0x10000 and 0 <= size <= 60):
-            raise ValueError("template %#x has a bad %s array (%#x/%d/%d)"
-                             % (t, label, data, cap, size))
+            raise ValueError("template %#x has a bad %s array (%#x/%d/%d)" % (t, label, data, cap, size))
         ptrs = [p.u64(data + 8 * k) for k in range(size)]
-        out[label] = {"data": data, "cap": cap, "size": size, "dims": dims,
-                      "ptrs": ptrs, "names": [subunit_name(p, e) for e in ptrs]}
+        out[label] = {
+            "data": data, "cap": cap, "size": size, "dims": dims,
+            "ptrs": ptrs, "names": [subunit_name(p, e) for e in ptrs],
+        }
     from _templedit_grid import read_regimental_array
     out["regimental_support"] = read_regimental_array(p, t, subunit_name)
     return out
 
 
 def _pe_plan(g, arr, counts, label, tag=None):
-    """Delta-edit one array: return (new_slot_pointers, info) or (None, error).
-
-    Semantics: each name in `counts` is adjusted to that many battalions;
-    names NOT listed are left alone.
-    2026-12-05 (T5 根治):
-      1. 优先查本国权威池 `country_subunit_pool(g, tag=tag)`（CDeploymentStatus+0x20），
-         绝不把静态原型/别国 CSubUnitDefinition* 或未研发兵种塞进模板命令；
-      2. 先执行全部删除 (w < cur) 再执行全部新增 (w > cur)，支持满 5 槽支援连单步替换
-         （例如 `{"anti_tank": 0, "armored_engineer": 1}`）；
-      3. `support` 为 1x5 紧凑数组（实机不含 TNullObject 空列，`null_ptr == 0`），
-         删除支援连时直接从数组移除对应元素而非报 "template has no empty column"，
-         新增后强制校验非空支援连总数 <= 网格容量（默认 5）。
-    """
-    if not counts:
-        return None, None                       # "not requested": keep as-is
-    pool_source = "country_deployment_pool"
-    country_pool = None
-    try:
-        country_pool = country_subunit_pool(g, tag=tag)
-    except Exception:
-        country_pool = None
-    if country_pool is not None:
-        pool = country_pool
-    else:
-        pool_source = "heap_live_pool"
-        try:
-            pool = live_pool(g)
-        except Exception:
-            pool = {}
-    by_name = {}
-    for e, nm in zip(arr["ptrs"], arr["names"]):
-        if nm:
-            by_name.setdefault(nm, e)
-    null_ptr = next((e for e, nm in zip(arr["ptrs"], arr["names"]) if not nm), 0)
-
-    want = {}
-    for nm, cnt in counts.items():
-        # "artillery" is the SUPPORT company, "artillery_brigade" the line
-        # battalion. Callers mix them up constantly -- normalise, don't fail.
-        n2 = nm
-        if label == "line" and n2 == "artillery":
-            n2 = "artillery_brigade"
-        elif label == "support" and n2 == "artillery_brigade":
-            n2 = "artillery"
-        try:
-            c = int(cnt)
-        except (TypeError, ValueError):
-            return None, "count for %r is not a number" % nm
-        if c < 0 or c > 60:
-            return None, "count for %r out of range" % nm
-        want[n2] = want.get(n2, 0) + c
-
-    slots = list(arr["ptrs"])
-    names = list(arr["names"])
-
-    # 先执行全部删除，释放槽位后再执行新增，支持满 5 槽单步替换支援连
-    removals = []
-    additions = []
-    for nm, w in want.items():
-        cur_n = sum(1 for n in names if n == nm)
-        if w < cur_n:
-            removals.append((nm, w))
-        elif w > cur_n:
-            additions.append((nm, w))
-
-    for nm, w in removals:
-        cur = [i for i, n in enumerate(names) if n == nm]
-        to_drop = cur[w:]
-        if label == "support" and not null_ptr:
-            # support 为 1x5 紧凑数组，不含 TNullObject 占位符：按逆序直接移除
-            for i in reversed(to_drop):
-                slots.pop(i)
-                names.pop(i)
-        else:
-            if not null_ptr:
-                return None, "cannot remove %r: template has no empty column" % nm
-            for i in to_drop:
-                slots[i] = null_ptr
-                names[i] = ""
-
-    # 计算支援连网格最大容量（默认 1x5 = 5）
-    max_supp_slots = 5
-    if label == "support":
-        dims = arr.get("dims")
-        if isinstance(dims, (list, tuple)) and len(dims) == 2:
-            cap_grid = int(dims[0] or 0) * int(dims[1] or 0)
-            if 1 <= cap_grid <= 10:
-                max_supp_slots = cap_grid
-
-    for nm, w in additions:
-        ptr = by_name.get(nm) or pool.get(nm)
-        if not ptr:
-            if country_pool is not None:
-                return None, (
-                    "subunit %r is not unlocked by %s (or unknown subunit; "
-                    "not in CDeploymentStatus+0x20 unlocked pool of %d subunits)"
-                    % (nm, tag or "player", len(country_pool))
-                )
-            return None, "no subunit named %r (not in template, not in live pool)" % nm
-        cur = [i for i, n in enumerate(names) if n == nm]
-        need = w - len(cur)
-        if need <= 0:
-            continue
-        from _templedit_grid import apply_slot_addition
-        slots, names, _add_err = apply_slot_addition(g, label, arr, slots, names, ptr, nm, need, null_ptr, max_supp_slots)
-        if _add_err:
-            return None, _add_err
-    return slots, {"before": arr["names"], "after": names, "size": len(slots), "before_size": arr["size"], "counts": want, "pool_source": pool_source}
+    return _TPLAN.pe_plan(
+        g, arr, counts, label, tag=tag,
+        country_pool_fn=country_subunit_pool,
+        live_pool_fn=live_pool,
+    )
 
 
 def _pe_cost(g, old_data, new_data, tag):
-    """The engine's own army-XP cost for this edit (0x172CB90). Units: 1 XP = 1e6."""
+    """调用引擎函数计算本次编制修改的陆军经验费用（1 XP = 1e6）。"""
     import cmdwin
     p = g.p
     outbuf = cmdwin.alloc(g, 0x20)
     tagp = cmdwin.alloc(g, 0x10)
     p.write(outbuf, b"\0" * 0x20)
     p.write(tagp, struct.pack("<i", int(tag)))
-    g.call(p.base + _OW.TPL_FN_UPDATE_COST, (outbuf, old_data, new_data, tagp),
-           absolute=True, force=True)
+    g.call(p.base + _OW.TPL_FN_UPDATE_COST, (outbuf, old_data, new_data, tagp), absolute=True, force=True)
     return p.u64(outbuf)
 
 
 def _pe_army_xp(g, tag):
-    """Country army XP through the game's own dynamic-variable accessor."""
+    """通过引擎动态变量读取接口查询国家当前陆军经验。"""
     import cmdwin
     p = g.p
     xpbuf = cmdwin.alloc(g, 0x20)
@@ -525,13 +133,12 @@ def _pe_army_xp(g, tag):
     p.write(xpbuf, b"\0" * 0x20)
     p.write(tagp, struct.pack("<i", int(tag)))
     country = g.call(p.base + _OW.TPL_FN_GET_COUNTRY, (tagp,), absolute=True, force=True)
-    g.call(p.base + _OW.TPL_FN_GET_ARMY_XP, (xpbuf, country + 0x10),
-           absolute=True, force=True)
+    g.call(p.base + _OW.TPL_FN_GET_ARMY_XP, (xpbuf, country + 0x10), absolute=True, force=True)
     return p.u64(xpbuf)
 
 
 def _pe_build(g, t, line_slots, supp_slots, tag, reg_slots=None):
-    """Assemble CUpdateDivisionTemplateCommand with NO foreign ctor call."""
+    """不调用外部 ctor，直接组装 CUpdateDivisionTemplateCommand 并挂接 fake_vtable。"""
     import cmdwin
     from commands import BASE_INIT
     from _templedit_grid import apply_regimental_to_blob
@@ -558,34 +165,46 @@ def _pe_build(g, t, line_slots, supp_slots, tag, reg_slots=None):
     return cmd
 
 
-def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag=None, regimental_counts=None):
-    """Windows 1.19.5.0: the proven player-command path (see constants above)."""
-    import cmdwin
-    from _templedit_grid import plan_regimental_support
-    p = g.p
-    t = int(template_ptr)
-    if p.u64(t) - p.base != _OW.TPL_REF_VT:
-        return {"ok": False, "error": "pointer %#x is not a CReferencedDivisionTemplate (vptr %#x)" % (t, p.u64(t))}
-    tag_obj = g._c(tag) if tag else g.player()
-    tag_id, tag_str = int(tag_obj.tag_id), str(getattr(tag_obj, "tag", None) or tag or "PLAYER").upper()
-    arrs = _pe_template_arrays(g, t)
+def _plan_all_sections(g, p, arrs, line_counts, support_counts, regimental_counts, tag_str):
     def _call_plan(arr_obj, cnts, lbl):
-        try: return _pe_plan(g, arr_obj, cnts, lbl, tag=tag_str)
-        except TypeError: return _pe_plan(g, arr_obj, cnts, lbl)
+        try:
+            return _pe_plan(g, arr_obj, cnts, lbl, tag=tag_str)
+        except TypeError:
+            return _pe_plan(g, arr_obj, cnts, lbl)
+
     line_slots, line_info = _call_plan(arrs["line"], line_counts, "line")
     if line_counts and (line_slots is None or not isinstance(line_info, dict)):
-        return {"ok": False, "applied": False, "error": str(line_info or line_slots or "invalid line plan"), "stage": "line"}
+        return None, {"ok": False, "applied": False, "error": str(line_info or line_slots or "invalid line plan"), "stage": "line"}
     supp_slots, supp_info = _call_plan(arrs["support"], support_counts, "support")
     if support_counts and (supp_slots is None or not isinstance(supp_info, dict)):
-        return {"ok": False, "applied": False, "error": str(supp_info or supp_slots or "invalid support plan"), "stage": "support"}
+        return None, {"ok": False, "applied": False, "error": str(supp_info or supp_slots or "invalid support plan"), "stage": "support"}
     reg_slots, reg_info = None, None
     if regimental_counts:
+        from _templedit_grid import plan_regimental_support
         pool = country_subunit_pool(g, tag=tag_str) or live_pool(g)
         reg_slots, reg_info = plan_regimental_support(p, arrs.get("regimental_support") or {}, regimental_counts, pool, tag=tag_str)
         if reg_slots is None or not isinstance(reg_info, dict):
-            return {"ok": False, "applied": False, "error": str(reg_info or "invalid regimental support plan"), "stage": "regimental_support"}
+            return None, {"ok": False, "applied": False, "error": str(reg_info or "invalid regimental support plan"), "stage": "regimental_support"}
     if line_slots is None and supp_slots is None and reg_slots is None:
-        return {"ok": False, "applied": False, "error": "nothing to edit (line/support/regimental_support empty)"}
+        return None, {"ok": False, "applied": False, "error": "nothing to edit (line/support/regimental_support empty)"}
+    return (line_slots, line_info, supp_slots, supp_info, reg_slots, reg_info), None
+
+
+def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag=None, regimental_counts=None):
+    """Windows 1.19.5.0 编制修改完整流水线（计划 -> CanExecute -> 投递 -> 回读验真）。"""
+    import cmdwin
+    p, t = g.p, int(template_ptr)
+    if p.u64(t) - p.base != _OW.TPL_REF_VT:
+        return {"ok": False, "error": "pointer %#x is not a CReferencedDivisionTemplate (vptr %#x)" % (t, p.u64(t))}
+    tag_obj = g._c(tag) if tag else g.player()
+    tag_id = int(tag_obj.tag_id)
+    tag_str = str(getattr(tag_obj, "tag", None) or tag or "PLAYER").upper()
+    arrs = _pe_template_arrays(g, t)
+
+    planned, plan_err = _plan_all_sections(g, p, arrs, line_counts, support_counts, regimental_counts, tag_str)
+    if plan_err is not None:
+        return plan_err
+    line_slots, line_info, supp_slots, supp_info, reg_slots, reg_info = planned
 
     cmd = _pe_build(g, t, line_slots, supp_slots, tag_id, reg_slots=reg_slots)
     can = bool(g.call(p.base + CANEXEC_UPDATE_TEMPLATE, (cmd, 0), absolute=True, force=True) & 0xFF)
@@ -610,24 +229,30 @@ def _pe_edit_template(g, template_ptr, line_counts, dry_run, support_counts, tag
     posted = cmdwin.post_drained(g, cmd, seconds=2.5)
     after = _pe_template_arrays(g, t)
     res["posted"], res["after"] = posted, {k: v["names"] for k, v in after.items()}
-    try: res["xp_after"] = _pe_army_xp(g, tag_id)
-    except Exception: pass
-    from collections import Counter as _Counter
-    _compact = lambda xs: _Counter(n for n in xs if n)  # compare compacted slots (avoid ok:false on a perfectly good edit)
-    line_ok = _compact(after["line"]["names"]) == _compact(line_info["after"] if isinstance(line_info, dict) else arrs["line"]["names"])
-    supp_ok = _compact(after["support"]["names"]) == _compact(supp_info["after"] if isinstance(supp_info, dict) else arrs["support"]["names"])
-    reg_ok = _compact((after.get("regimental_support") or {}).get("names") or []) == _compact(
+    try:
+        res["xp_after"] = _pe_army_xp(g, tag_id)
+    except Exception:
+        res["xp_after"] = None
+    compact = lambda xs: _Counter(n for n in xs if n)
+    line_ok = compact(after["line"]["names"]) == compact(line_info["after"] if isinstance(line_info, dict) else arrs["line"]["names"])
+    supp_ok = compact(after["support"]["names"]) == compact(supp_info["after"] if isinstance(supp_info, dict) else arrs["support"]["names"])
+    reg_ok = compact((after.get("regimental_support") or {}).get("names") or []) == compact(
         reg_info["after"] if isinstance(reg_info, dict) else ((arrs.get("regimental_support") or {}).get("names") or [])
     )
     drained_val = posted.get("drained") if isinstance(posted, dict) else None
     applied_ok = bool(posted.get("posted")) and line_ok and supp_ok and reg_ok
-    res.update(ok=applied_ok, applied=applied_ok, line_changed_requested=bool(line_counts),
-               support_changed_requested=bool(support_counts), regimental_changed_requested=bool(regimental_counts),
-               line_match=line_ok, support_match=supp_ok, regimental_match=reg_ok)
+    res.update(
+        ok=applied_ok, applied=applied_ok,
+        line_changed_requested=bool(line_counts),
+        support_changed_requested=bool(support_counts),
+        regimental_changed_requested=bool(regimental_counts),
+        line_match=line_ok, support_match=supp_ok, regimental_match=reg_ok,
+    )
     if not applied_ok:
         extra = " (command queue did not drain)" if drained_val is False else ""
         res["error"] = "template edit post readback mismatch (posted=%s, drained=%s, line=%s, supp=%s, reg=%s)%s" % (
-            bool(posted.get("posted")), drained_val, line_ok, supp_ok, reg_ok, extra)
+            bool(posted.get("posted")), drained_val, line_ok, supp_ok, reg_ok, extra
+        )
     return res
 
 

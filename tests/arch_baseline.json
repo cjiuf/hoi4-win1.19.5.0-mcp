@@ -5,14 +5,10 @@
     "max_new_file_loc": 500
   },
   "giant_files": {
-    "calling/doctrine.py": 659,
-    "calling/domains/air_navy.py": 635,
     "calling/navalops_win.py": 564,
     "calling/playbooks.py": 522,
     "calling/process/windows.py": 552,
-    "calling/projects_win.py": 522,
-    "calling/templedit.py": 639,
-    "calling/trade_win.py": 620
+    "calling/projects_win.py": 522
   },
   "giant_funcs": {
     "calling/advisors.py::load_advisors": {
@@ -22,22 +18,6 @@
     "calling/assets.py::rebuild": {
       "loc": 93,
       "branches": 20
-    },
-    "calling/doctrine.py::__init__": {
-      "loc": 99,
-      "branches": 20
-    },
-    "calling/domains/air_navy.py::air_mission": {
-      "loc": 150,
-      "branches": 28
-    },
-    "calling/domains/air_navy.py::attach_air_wings_to_armies": {
-      "loc": 113,
-      "branches": 19
-    },
-    "calling/domains/air_navy.py::naval_mission": {
-      "loc": 123,
-      "branches": 26
     },
     "calling/domains/battleplan.py::plan_front": {
       "loc": 115,
@@ -82,22 +62,6 @@
     "calling/staff_industry.py::construction_plan": {
       "loc": 91,
       "branches": 20
-    },
-    "calling/templedit.py::_pe_plan": {
-      "loc": 109,
-      "branches": 30
-    },
-    "calling/templedit.py::_scan_pool_range": {
-      "loc": 58,
-      "branches": 21
-    },
-    "calling/trade_win.py::create_trade": {
-      "loc": 226,
-      "branches": 30
-    },
-    "calling/trade_win.py::resource_pointers": {
-      "loc": 46,
-      "branches": 19
     },
     "calling/win_pipeline.py::run": {
       "loc": 99,
@@ -211,7 +175,6 @@
     "calling/domains/_res_doctrines.py": 3,
     "calling/domains/_res_slots.py": 1,
     "calling/domains/_res_start.py": 3,
-    "calling/domains/air_navy.py": 4,
     "calling/events_sub/loc.py": 2,
     "calling/events_sub/loc_resolve.py": 1,
     "calling/events_sub/reader.py": 1,
@@ -268,8 +231,6 @@
     "calling/staff_industry.py": 2,
     "calling/statemeta.py": 2,
     "calling/techdata.py": 1,
-    "calling/templedit.py": 3,
-    "calling/trade_win.py": 1,
     "calling/variant_sub/catalog.py": 2,
     "calling/variant_sub/constants.py": 1,
     "engine_abi/version_gate.py": 3,
