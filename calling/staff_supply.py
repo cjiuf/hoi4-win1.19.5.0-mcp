@@ -8,14 +8,14 @@ import os
 import sys
 
 import session_state as _SS
-from _supply_plan import (
+from staff_sub.supply_plan import (
     build_province_rows,
     build_state_saturation,
     compute_front_budget,
     fit_calibration,
     plan_evacuation_moves,
 )
-from _supply_static import (
+from staff_sub.supply_static import (
     compute_capacity,
     compute_hub_distance,
     compute_land_reachable,

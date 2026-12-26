@@ -1,13 +1,13 @@
 """陆战自动调度器的伞兵豁免与集团军角色隔离（line_holder / spearhead / manual）。
 
-角色表持久化与孤儿裁剪逻辑已下沉至 `_divreserve_roles.py`，本模块保留全部公开 API、
+角色表持久化与孤儿裁剪逻辑已下沉至 `land_sub/divreserve_roles.py`，本模块保留全部公开 API、
 常量及伞兵/受保护师查询判定，且不引入对 `game` / `armyops` 的顶层导入以防循环依赖。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-import _divreserve_roles as _DR
+from land_sub import divreserve_roles as _DR
 import session_state as _SS
 
 # CDivision / COrderInstance 偏移布局（PE 1.19.5.0 已验证）

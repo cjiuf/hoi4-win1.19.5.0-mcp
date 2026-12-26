@@ -1,14 +1,14 @@
 """P3.2 情报机构（La Résistance）Windows PE 1.19.5.0 只读与原生命令层。
 
 全部结构体偏移与命令虚表均统一收口于 `calling/offsets_win.py`；只读解析与目录查找已下沉至
-`calling/_intel_read.py`，本模块保留全部偏移常量重导出与原生三态写命令通道。
+`calling/pe_sub/intel_read.py`，本模块保留全部偏移常量重导出与原生三态写命令通道。
 """
 from __future__ import annotations
 
 import struct
 from typing import Any, Dict, List, Optional, Tuple
 
-import _intel_read as _IR
+from pe_sub import intel_read as _IR
 import offsets_win as _OW
 from pdx_parser import find_game_dir as _find_game_dir
 

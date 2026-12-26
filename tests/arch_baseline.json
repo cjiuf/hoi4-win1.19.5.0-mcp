@@ -4,12 +4,11 @@
     "max_new_func_branches": 18,
     "max_new_file_loc": 500
   },
-  "giant_files": {
-    "calling/navalops_win.py": 564,
-    "calling/playbooks.py": 522,
-    "calling/process/windows.py": 552,
-    "calling/projects_win.py": 522
+  "calling_root_layout": {
+    "py_files": 90,
+    "private_py_files": 11
   },
+  "giant_files": {},
   "giant_funcs": {
     "calling/advisors.py::load_advisors": {
       "loc": 112,
@@ -46,10 +45,6 @@
     "calling/profile.py::load": {
       "loc": 105,
       "branches": 15
-    },
-    "calling/projects_win.py::special_projects_status": {
-      "loc": 121,
-      "branches": 22
     },
     "calling/session.py::pause": {
       "loc": 135,
@@ -209,7 +204,6 @@
     "calling/micro/spearhead.py": 1,
     "calling/micro/state_io.py": 2,
     "calling/milestones.py": 1,
-    "calling/navalops_win.py": 5,
     "calling/navalregions.py": 1,
     "calling/offsets_win.py": 1,
     "calling/paradrop_sub/coastal_checks.py": 3,
@@ -221,8 +215,6 @@
     "calling/peacewin_sub/finish.py": 2,
     "calling/peacewin_sub/reader.py": 3,
     "calling/pecmd.py": 1,
-    "calling/process/windows.py": 2,
-    "calling/projects_win.py": 4,
     "calling/rtti_win.py": 2,
     "calling/safe_cache.py": 4,
     "calling/session.py": 2,

@@ -310,12 +310,18 @@ def _collect_metrics() -> Dict[str, object]:
             silent_except_passes[rel] = silent_except_cnt
 
     cycles = _tarjan_scc(import_graph)
+    calling_root_py = [rel for rel, _ in all_files if rel.startswith("calling/") and rel.count("/") == 1]
+    calling_root_priv = [rel for rel in calling_root_py if os.path.basename(rel).startswith("_") and rel != "calling/__init__.py"]
 
     return {
         "limits": {
             "max_new_func_loc": MAX_NEW_FUNC_LOC,
             "max_new_func_branches": MAX_NEW_FUNC_BRANCHES,
             "max_new_file_loc": MAX_NEW_FILE_LOC,
+        },
+        "calling_root_layout": {
+            "py_files": len(calling_root_py),
+            "private_py_files": len(calling_root_priv),
         },
         "giant_files": dict(sorted(giant_files.items())),
         "giant_funcs": dict(sorted(giant_funcs.items())),
@@ -432,6 +438,23 @@ class TestArchitectureGuard(unittest.TestCase):
                 regressions.append(f"新增静默吞异常 {rel}: {cap} -> {cnt}")
         self.assertEqual(regressions, [], "\n".join(regressions))
 
+    def test_no_calling_root_proliferation(self):
+        """禁止继续向 calling/ 根目录平铺新 .py 或 _*.py 私有文件（拆解应按主题归入子包）。"""
+        base_lay = self.baseline.get("calling_root_layout")
+        if not isinstance(base_lay, dict):
+            return
+        cur_lay = self.current["calling_root_layout"]
+        regressions = []
+        if cur_lay["py_files"] > base_lay.get("py_files", cur_lay["py_files"]):
+            regressions.append(
+                f"calling/ 顶层 .py 文件数增长: {base_lay['py_files']} -> {cur_lay['py_files']}（请按主题归入子包）"
+            )
+        if cur_lay["private_py_files"] > base_lay.get("private_py_files", cur_lay["private_py_files"]):
+            regressions.append(
+                f"calling/ 顶层私有 _*.py 文件数增长: {base_lay['private_py_files']} -> {cur_lay['private_py_files']}（请按主题归入子包）"
+            )
+        self.assertEqual(regressions, [], "\n".join(regressions))
+
 
 class TestTarjanScc(unittest.TestCase):
     def test_detects_multi_node_cycle_not_only_two_node_pairs(self):
@@ -473,6 +496,8 @@ if __name__ == "__main__":
             f"inline_rva_files={len(snap['inline_rvas'])}",
             f"sys_path_mutations={sum(snap['sys_path_mutations'].values())}",
             f"silent_except_passes={sum(snap['silent_except_passes'].values())}",
+            f"calling_root_py={snap['calling_root_layout']['py_files']}",
+            f"calling_root_priv={snap['calling_root_layout']['private_py_files']}",
         )
         raise SystemExit(0)
     unittest.main()

@@ -2,7 +2,7 @@
 """装备升级属性差分、换装回本估算及库存过剩/空军缺口/燃油枯竭告警辅助（拆自 equipmeta.py）。"""
 from __future__ import annotations
 
-from _equipmeta_parse import STAT_LABELS
+from .equipmeta_parse import STAT_LABELS
 
 SURPLUS_PER_DIV = (
     ("infantry_equipment", 200.0, 5000.0),

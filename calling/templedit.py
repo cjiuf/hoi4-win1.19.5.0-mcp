@@ -1,6 +1,6 @@
 """师编制编辑命令（CUpdateDivisionTemplateCommand，Windows PE 1.19.5.0）。
 
-兵种池扫描与网格差分规划已分别下沉至 `_templedit_pool.py` 与 `_templedit_plan.py`，
+兵种池扫描与网格差分规划已分别下沉至 `land_sub/templedit_pool.py` 与 `land_sub/templedit_plan.py`，
 本模块保留全部偏移常量、缓存容器、命令组装与对外入口，100% 兼容历史测试。
 """
 from __future__ import annotations
@@ -8,8 +8,8 @@ from __future__ import annotations
 from collections import Counter as _Counter
 import struct
 
-import _templedit_plan as _TPLAN
-import _templedit_pool as _TPOOL
+from land_sub import templedit_plan as _TPLAN
+from land_sub import templedit_pool as _TPOOL
 import offsets_win as _OW
 import session_state as _SS
 

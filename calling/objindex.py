@@ -1,6 +1,6 @@
 """扫描进程内存中的 RTTI vtable 指针，构建 class -> objects 对象索引。
 
-底层扫描引擎与磁盘缓存逻辑已分别下沉至 `_objindex_scan.py` 与 `_objindex_cache.py`，
+底层扫描引擎与磁盘缓存逻辑已分别下沉至 `runtime_sub/objindex_scan.py` 与 `runtime_sub/objindex_cache.py`，
 本模块保持 `ObjectIndex` 及所有历史模块级符号（`_NP` / `_np` / `_scan_regions_for_vptrs` 等）
 100% 向后兼容。
 """
@@ -13,8 +13,8 @@ import struct
 import time as _time
 from array import array
 
-import _objindex_cache as _OC
-import _objindex_scan as _SC
+from runtime_sub import objindex_cache as _OC
+from runtime_sub import objindex_scan as _SC
 
 _NP = None
 

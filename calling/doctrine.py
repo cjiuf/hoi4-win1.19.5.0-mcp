@@ -1,13 +1,13 @@
 """战术学说数值引擎：基于游戏原生地形、堆叠、渡河、掘壕、包围与补给参数。
 
-图论连通域与包围切口搜索已下沉至 `_doctrine_cuts.py`，本模块保留全部常量、
+图论连通域与包围切口搜索已下沉至 `land_sub/doctrine_cuts.py`，本模块保留全部常量、
 `Theatre` 战区只读快照、战斗修正/投入兵力计算及对外统一符号导出。
 """
 from __future__ import annotations
 
 import struct
 
-import _doctrine_cuts as _DC
+from land_sub import doctrine_cuts as _DC
 import mapdata
 import offsets as O
 import session_state as _SS

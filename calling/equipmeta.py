@@ -8,8 +8,8 @@ from __future__ import annotations
 import glob
 import os
 
-import _equipmeta_alerts as _EA
-import _equipmeta_parse as _EP
+from staff_sub import equipmeta_alerts as _EA
+from staff_sub import equipmeta_parse as _EP
 import session_state as _SS
 from pdx_parser import find_game_dir as _pdx_find_game_dir
 

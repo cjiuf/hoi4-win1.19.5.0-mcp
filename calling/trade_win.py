@@ -1,13 +1,13 @@
 """Windows PE 1.19.5.0 资源贸易读写与 CCreateTradeCommand 发令模块。
 
-纯只读账本扫描、卖方推荐与资源指针收集已下沉至 `_trade_read.py`，
+纯只读账本扫描、卖方推荐与资源指针收集已下沉至 `pe_sub/trade_read.py`，
 本模块保留全部偏移常量、`_RES_PTR_CACHE`、`create_trade` 发令流水线与完整向后兼容导出。
 """
 from __future__ import annotations
 
 import time as _time
 
-import _trade_read as _TR
+from pe_sub import trade_read as _TR
 import offsets_win as _OW
 import session_state as _SS
 

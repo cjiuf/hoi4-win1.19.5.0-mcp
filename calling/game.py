@@ -1,7 +1,7 @@
 """宏观游戏入口层：薄 Facade 聚合 `calling/domains/` 领域 Mixin 与运行期辅助。
 
 本模块仅保留 `Game` 组装壳、向后兼容 Mixin 别名与常量重导出，
-运行期索引/缓存/RTTI 扫描逻辑已下沉至 `_game_runtime.py`。
+运行期索引/缓存/RTTI 扫描逻辑已下沉至 `runtime_sub/game_runtime.py`。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import autopilot_hooks as _aph
 from commands import CommandLayer
 from explore import cstring
 import frontd as _frontd
-import _game_runtime as _GR
+from runtime_sub import game_runtime as _GR
 from housekeep import HousekeepMixin
 import legality
 from objindex import ObjectIndex

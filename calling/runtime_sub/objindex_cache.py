@@ -5,7 +5,7 @@ import sys
 import time as _time
 from array import array
 
-import _objindex_scan as _SC
+from . import objindex_scan as _SC
 
 
 def to_rel(base_int: int, m, np_mod=None) -> dict:

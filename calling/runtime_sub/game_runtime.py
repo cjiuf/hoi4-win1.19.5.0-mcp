@@ -131,7 +131,7 @@ def rtti_classes(game_cls) -> dict:
     """惰性加载 PE MSVC RTTI 类型描述符映射表。"""
     if game_cls._VT_RTTI is None:
         import safe_cache
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         game_cls._VT_RTTI = safe_cache.load(
             os.path.join(root, "research", "windows", "rtti_win.pkl")
         )["classes"]
