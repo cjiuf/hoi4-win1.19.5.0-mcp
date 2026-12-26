@@ -306,14 +306,18 @@ def run_tests():
         check("新增本国决议触发 NEW_DECISION，限时任务触发 ACTIVE_MISSION",
               "NEW_DECISION" in bcodes and "ACTIVE_MISSION" in bcodes, str(bcodes))
 
-        # 严控三项拒绝普通 ack，允许 force=True 最长 7 天
-        r_deny = RD.ack(g, "PENDING_EVENT", "等一下再点", snooze_days=30, force=False, persist=False)
-        check("PENDING_EVENT 拒绝普通 ack", not r_deny["ok"] and r_deny.get("blocked_by") == "strict_red_dot")
-        r_empty = RD.ack(g, "NEW_DECISION", " ", persist=False)
-        check("空理由拒绝签收", not r_empty["ok"])
-        r_force = RD.ack(g, "PENDING_EVENT", "等待前线落位再决定", snooze_days=30, force=True, persist=False)
-        check("PENDING_EVENT 带 force=True 签收成功且上限截断为 7 天",
-              r_force["ok"] and r_force["acked"]["snooze_days"] == 7, str(r_force))
+        # 严格模式下严控三项拒绝普通 ack，允许 force=True 最长 7 天
+        RD.configure(strict_anti_gaming=True)
+        try:
+            r_deny = RD.ack(g, "PENDING_EVENT", "等一下再点", snooze_days=30, force=False, persist=False)
+            check("PENDING_EVENT 拒绝普通 ack", not r_deny["ok"] and r_deny.get("blocked_by") == "strict_red_dot")
+            r_empty = RD.ack(g, "NEW_DECISION", " ", persist=False)
+            check("空理由拒绝签收", not r_empty["ok"])
+            r_force = RD.ack(g, "PENDING_EVENT", "等待前线落位再决定", snooze_days=30, force=True, persist=False)
+            check("PENDING_EVENT 带 force=True 签收成功且上限截断为 7 天",
+                  r_force["ok"] and r_force["acked"]["snooze_days"] == 7, str(r_force))
+        finally:
+            RD.configure(strict_anti_gaming=False)
 
         # 弹出新事件 -> 签名变化立刻破冷却复触发！
         state["events_pending"].append({"event_id": "germany.5", "slot": 4})

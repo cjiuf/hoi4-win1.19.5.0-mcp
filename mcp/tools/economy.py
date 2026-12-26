@@ -11,17 +11,22 @@ def _production(a):
 
 @tool("hoi4_set_production_amount",
       "Set how many factories a production line gets. Verifies the change actually landed. "
-      "When increasing military factories with 0 idle, auto_reclaim=true (default) automatically "
-      "reclaims spare factories from severely over-stockpiled surplus lines first and reports `reclaimed_from`.",
+      "Pass reserve_overflow=true to set requested_factories above currently idle factories (grey overflow slots), "
+      "so newly built/captured factories flow automatically into this line without micromanagement. "
+      "When reserve_overflow=false and idle=0, auto_reclaim=true (default) reclaims spare factories from surplus lines.",
       dict(TAG, line=_INT, amount=_INT,
            auto_reclaim={"type": "boolean",
-                         "description": "Auto-reclaim factories from surplus lines when idle=0 (default true)"}),
+                         "description": "Auto-reclaim factories from surplus lines when idle=0 (default true unless reserve_overflow=true)"},
+           reserve_overflow={"type": "boolean",
+                             "description": "Reserve grey overflow factory slots above current idle count for future factories (default false)"}),
       ["line", "amount"])
 def _set_prod(a):
-    return game().set_production_amount(
-        a["line"], a["amount"], a.get("tag"),
-        auto_reclaim=bool(a.get("auto_reclaim", True)),
-    )
+    kw = {}
+    if "auto_reclaim" in a and a.get("auto_reclaim") is not None:
+        kw["auto_reclaim"] = bool(a["auto_reclaim"])
+    if a.get("reserve_overflow"):
+        kw["reserve_overflow"] = True
+    return game().set_production_amount(a["line"], a["amount"], a.get("tag"), **kw)
 
 
 @tool("hoi4_set_production_line_equipment",

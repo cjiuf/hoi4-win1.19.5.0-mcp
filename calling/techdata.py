@@ -5,7 +5,7 @@ prerequisite table; the live CTechnologyStatus only supplies what is already
 researched / currently in a slot.
 """
 from __future__ import annotations
-import os, pickle, re
+import os, re
 
 import config
 
@@ -245,15 +245,8 @@ def tech_info(tech_id, defs=None):
         "special_project_gated": bool(d.get("special_project_gated", False)),
     }
 
-def score_tech(tech_id, folder, categories, start_year, current_year, tag=None):
-    """Veteran priority score (higher = research first).
-
-    2026-11-05: the old rule was `year_gap <= 1: score += 120`, so a 1937 tech
-    researched in 1936 (year_gap = -1) received exactly the same bonus as an
-    on-time 1936 tech. Four slots went straight into 300+ day ahead-of-time
-    projects. Ahead-of-time research is now punished hard; only the on-time
-    column is rewarded.
-    """
+def score_tech(tech_id, folder, categories, start_year, current_year, tag=None, use_playbook=False):
+    """科技通用价值评分（默认客观评分，不绑定特定国家历史剧本；传 use_playbook=True 启用老手年份加权）。"""
     score = 0
     year_gap = int(current_year) - int(start_year or 1936)
     if year_gap < 0:
@@ -285,8 +278,8 @@ def score_tech(tech_id, folder, categories, start_year, current_year, tag=None):
                                 "amphibious", "mine")):
         score -= 200
 
-    # Veteran per-year list from calling/playbooks.py gets absolute priority.
-    if tag:
+    # 仅在显式开启 use_playbook=True 时叠加热门国家老手年份剧本加权，避免默认绑死强 LLM 路线
+    if use_playbook and tag:
         try:
             import playbooks
             by_yr = (playbooks.get_playbook(tag) or {}).get("research_by_year") or {}

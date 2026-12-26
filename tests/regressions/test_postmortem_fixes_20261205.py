@@ -362,7 +362,8 @@ class TestPostmortemFixes20261205(unittest.TestCase):
         }
         st = RD._get_state(g)
         st["daily_ack_log"]["5000"] = ["A", "B", "C", "D"]
-        with mock.patch.object(RD, "evaluate", return_value=fake_ev):
+        with mock.patch.object(RD, "evaluate", return_value=fake_ev), \
+             mock.patch.dict(RD.CONFIG, {"strict_anti_gaming": True}):
             r_blk = RD.ack(g, "PP_CAP", "等下周换动员法需要留点", snooze_days=30, force=False, persist=False)
             self.assertFalse(r_blk["ok"])
             self.assertEqual(r_blk["blocked_by"], "ack_budget_exceeded")

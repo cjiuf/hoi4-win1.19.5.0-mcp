@@ -66,8 +66,9 @@ SIZE_SET_GAME_SPEED = _OW.CMD_SIZE_SET_GAME_SPEED
 CANEXEC_SET_GAME_SPEED = _OW.CMD_CANEXEC_SET_GAME_SPEED
 VT_INCREASE_GAME_SPEED = _OW.CMD_VT_INCREASE_GAME_SPEED
 
-# 工具层最高允许引擎 3 档（UI 4 速），严禁开启无节流 UI 5 速
-MAX_TOOL_ENGINE_SPEED = 3
+# 工具层默认放开全部 5 档合法速度（0..4 对应 UI 1..5 速）；如需旧版 UI 4 速硬上限，设 HOI4_CLAMP_MAX_SPEED=1
+import os as _os
+MAX_TOOL_ENGINE_SPEED = 3 if _os.environ.get("HOI4_CLAMP_MAX_SPEED", "0").strip().lower() in ("1", "true", "yes", "on") else 4
 _DEFAULT_SPEED_SECONDS = (2.0, 0.5, 0.2, 0.1, 0.0)
 
 # --------------------------------------------------------- 通用多态外交动作表

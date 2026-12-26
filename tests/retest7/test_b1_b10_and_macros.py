@@ -384,7 +384,7 @@ def test_anti_cheese_reddots_and_declare_war():
     old_sp = RD.STATE_PATH
     RD.STATE_PATH = os.path.join(tmp_dir, "rd.json")
     RD.reset_state(persist=False)
-    RD.configure(**RD.DEFAULT_CONFIG)
+    RD.configure(**{**RD.DEFAULT_CONFIG, "strict_anti_gaming": True})
 
     fake_eval = {
         "ok": True,
@@ -436,16 +436,17 @@ def test_anti_cheese_reddots_and_declare_war():
                   (ok_s2, r_s3))
     finally:
         RD.STATE_PATH = old_sp
+        RD.configure(**RD.DEFAULT_CONFIG)
         RD.reset_state(persist=False)
 
-    # MCP hoi4_declare_war schema 不暴露 override_checks，且强传被拦截
+    # MCP hoi4_declare_war schema 默认开放 override_checks/confirm_escalation，设 HOI4_LOCK_DECLARE_WAR=1 时仍可锁定
     tool_map = {t["name"]: t for t in MCP.TOOLS}
     dw_props = tool_map["hoi4_declare_war"]["inputSchema"]["properties"]
-    check("MCP hoi4_declare_war schema 已移除 override_checks",
-          "override_checks" not in dw_props, list(dw_props.keys()))
-    with mock.patch.dict(os.environ, {"HOI4_ALLOW_OVERRIDE_CHECKS": "0"}):
+    check("MCP hoi4_declare_war schema 暴露 override_checks 与 confirm_escalation",
+          "override_checks" in dw_props and "confirm_escalation" in dw_props, list(dw_props.keys()))
+    with mock.patch.dict(os.environ, {"HOI4_LOCK_DECLARE_WAR": "1"}):
         r_ov = MCP._declare_war({"target": "FRA", "override_checks": True})
-    check("强传 override_checks=True 被 override_checks_disabled 硬拒",
+    check("HOI4_LOCK_DECLARE_WAR=1 时强传 override_checks=True 被 override_checks_disabled 硬拒",
           not r_ov["ok"] and r_ov.get("blocked_by") == "override_checks_disabled", r_ov)
 
 

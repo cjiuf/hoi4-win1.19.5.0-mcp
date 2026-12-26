@@ -60,14 +60,17 @@ class OverviewMixin:
             "seconds_per_hour": sph,
         }
 
-    def set_game_speed(self, speed: int, measure_seconds=None, use_command: bool = False):
-        """设置游戏速度（工具层最高允许 engine 3 = UI 4 速；传 4/5 自动钳位至 3），并返回回读/速率验证结果。"""
+    def set_game_speed(
+        self, speed: int, measure_seconds=None, use_command: bool = False, allow_max_speed=None,
+    ):
+        """设置游戏速度（默认支持 0..4 / UI 1..5 速，allow_max_speed=False 钳位至 UI 4 速），并返回回读/速率验证结果。"""
         speed = int(speed)
         if not 0 <= speed <= 5:
             raise ValueError("speed must be between 0 and 5")
         import cmdwin
         return cmdwin.set_game_speed(
-            self, speed, measure_seconds=measure_seconds, use_command=use_command
+            self, speed, measure_seconds=measure_seconds, use_command=use_command,
+            allow_max_speed=allow_max_speed,
         )
 
     def _air_snapshot(self, max_age=25.0):

@@ -190,7 +190,10 @@ def _window_guard(g):
         return False, "window_minimized", ws
     if ws.get("visible") is False:
         return False, "window_hidden", ws
-    if ws.get("focused") is False:
+    require_focus = os.environ.get("HOI4_REQUIRE_FOREGROUND_FOCUS", "0").strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+    if require_focus and ws.get("focused") is False:
         return False, "window_not_foreground", ws
     return True, None, ws
 

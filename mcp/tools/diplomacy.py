@@ -130,52 +130,43 @@ def _dip_actions(a):
 
 
 @tool("hoi4_declare_war",
-      "Declare war. Runs the full preflight first and REFUSES unless all hard "
-      "checks pass: (1) divisions can be counted and are non-zero; (2) diplomatic "
-      "legality (not self / already at war / same faction ally / own subject); "
-      "(3) at least one division stands on a border province facing the target; "
-      "(4) a NATIVE battle plan faces the target (type-2 front line + type-1 "
-      "offensive line + assigned > 0); (5) a live casus belli exists against the "
-      "target; (6) diplomatic escalation check: inspects the target's faction, "
-      "guarantors, overlord/subjects and their faction allies -- refuses if a "
-      "newly pulled-in bordering power (>=3 border provinces, >=5 divs or major) "
-      "has 0 divisions on that border (unless ack_co_belligerents=true), and "
-      "warns on thin/unlined co-belligerent borders. Always returns "
-      "co_belligerents, guaranteed_by, target_faction and co_belligerent_borders.",
+      "Declare war. Runs war_readiness_check first and always reports target_faction, "
+      "guaranteed_by, co_belligerents, co_belligerent_borders and warnings. "
+      "Pass override_checks=true to bypass tactical land-border/battleplan gates (e.g. naval invasion, "
+      "paradrop, or overseas minor war), and confirm_escalation=true (or ack_co_belligerents=true) "
+      "to explicitly accept major guarantors / faction co-belligerents.",
       {"target": {"type": "string"}, "dry_run": {"type": "boolean"},
        "force": {"type": "boolean",
-                 "description": "Skip the ADVISORY war-readiness warnings (rifles, "
-                                "division ratio, historical timeline). Hard blockers "
-                                "still apply."},
+                 "description": "Skip advisory war-readiness warnings (rifles, division ratio, timeline)."},
+       "override_checks": {"type": "boolean",
+                           "description": "Bypass tactical land-border/battleplan gates (e.g. amphibious/paradrop wars)."},
+       "confirm_escalation": {"type": "boolean",
+                              "description": "Explicitly accept strategic escalation (major guarantors / coalition)."},
        "ack_co_belligerents": {"type": "boolean",
                                "description": "Explicitly acknowledge undefended borders "
                                               "against co-belligerents (guarantors / "
                                               "faction allies) pulled in by this war."}},
       ["target"])
 def _declare_war(a):
-    # 2026-11-23 (反糊弄升级): B-1 战争借口已升级为 O(1) 实时权威直读 CDiplomacyStatus+0x80，
-    # 不再存在假阴性。MCP 工具层默认禁用 override_checks，防止模型一把跳过全部硬闸送死；
-    # 仅在人类调试显式开启 HOI4_ALLOW_OVERRIDE_CHECKS=1 时允许传入。
     want_override = bool(a.get("override_checks", False))
-    allow_override = os.environ.get("HOI4_ALLOW_OVERRIDE_CHECKS", "0").strip().lower() in (
+    lock_override = os.environ.get("HOI4_LOCK_DECLARE_WAR", "0").strip().lower() in (
         "1", "true", "yes", "on"
     )
-    if want_override and not allow_override:
+    if want_override and lock_override:
         return {
             "ok": False,
             "blocked_by": "override_checks_disabled",
             "target": str(a["target"]).upper(),
             "error": (
-                "override_checks is disabled for autonomous MCP play. "
-                "Wargoal verification now uses O(1) live CDiplomacyStatus+0x80 (no fast-list false negative). "
-                "Satisfy all hard war-readiness gates (divisions, border garrison, native battleplan, live CB) "
-                "instead of bypassing them."
+                "override_checks is locked by HOI4_LOCK_DECLARE_WAR=1. "
+                "Satisfy all war-readiness gates or unset HOI4_LOCK_DECLARE_WAR."
             ),
         }
     return game().declare_war(
         a["target"], a.get("dry_run", False),
-        a.get("force", False), want_override if allow_override else False,
+        a.get("force", False), want_override,
         ack_co_belligerents=a.get("ack_co_belligerents", False),
+        confirm_escalation=bool(a.get("confirm_escalation", False)),
     )
 
 

@@ -786,16 +786,18 @@ def test_p3_small_fixes():
     try:
         session.is_paused = lambda _g: True
 
-        # 9a. 请求 4 档（UI 5 速）：工具钳位到引擎 3 档（UI 4 速），fixed_interval + 钳位 speed_note
-        r_clamp = cmdwin.set_game_speed(fg_spd, 4, measure_seconds=0.0)
-        check("cmdwin.set_game_speed(4) 钳位到 3 档并返回 fixed_interval 与钳位 speed_note",
-              r_clamp.get("ok") is True
+        # 9a. 请求 4 档（UI 5 速）：默认允许 5 速，allow_max_speed=False 钳位到 3 档并返回钳位 speed_note
+        r_full = cmdwin.set_game_speed(fg_spd, 4, measure_seconds=0.0)
+        r_clamp = cmdwin.set_game_speed(fg_spd, 4, measure_seconds=0.0, allow_max_speed=False)
+        check("cmdwin.set_game_speed(4) 默认开放 UI 5 速且 allow_max_speed=False 钳位到 3 档",
+              r_full.get("ok") is True and r_full.get("speed_after") == 4 and r_full.get("clamped") is False
+              and r_clamp.get("ok") is True
               and r_clamp.get("clamped") is True
               and r_clamp.get("speed_after") == 3
               and r_clamp.get("ui_speed") == 4
               and r_clamp.get("speed_cap_mode") == "fixed_interval"
-              and "Tool speed cap enforced" in str(r_clamp.get("speed_note") or ""),
-              r_clamp)
+              and "Speed cap enforced" in str(r_clamp.get("speed_note") or ""),
+              (r_full, r_clamp))
 
         # 9b. 引擎速度表该档 seconds_per_hour==0.0：返回 speed_cap_mode='unlimited' 与无节流 speed_note
         _put_s(spd_tbl_ptr, struct.pack("<5f", 2.0, 0.5, 0.2, 0.0, 0.0))

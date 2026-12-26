@@ -231,18 +231,22 @@ def _send_factory_delta_step(game, p, line, packed_line, step, has_req_field, ta
 
 
 def _execute_factory_step_loop(
-    game, p, line, h, target_amount, before, req_before, has_req_field, is_naval, tag
+    game, p, line, h, target_amount, before, req_before, has_req_field, is_naval, tag,
+    reserve_overflow=False,
 ):
-    """执行最多 32 轮分步加/减厂指令，兼容单舰船坞硬上限缩步（max_step=1）与防叠灰格。"""
+    """执行最多 32 轮分步加/减厂指令，支持单舰船坞缩步与溢出产能灰格预占位。"""
     steps, tray = [], []
     hit_line_cap = False
     cur_assigned, cur_req, max_step = before, req_before, 5
     packed_line = (h["id"] << 32) | (h["type"] & 0xFFFFFFFF)
+    use_req_target = bool(reserve_overflow and has_req_field)
 
     for _ in range(32):
-        # 缩减或清理灰格时以 requested 为准；增加时以 assigned 为准。
-        ref = cur_req if (has_req_field and target_amount <= cur_req) else cur_assigned
-        if cur_assigned == target_amount and (not has_req_field or cur_req == target_amount):
+        # 溢出预占位或缩减/清灰格时以 requested 为准；常规增厂以 assigned 为准。
+        ref = cur_req if (use_req_target or (has_req_field and target_amount <= cur_req)) else cur_assigned
+        if use_req_target and cur_req == target_amount:
+            break
+        if (not use_req_target) and cur_assigned == target_amount and (not has_req_field or cur_req == target_amount):
             break
         step = target_amount - ref
         if step == 0:
@@ -255,7 +259,7 @@ def _execute_factory_step_loop(
             game, p, line, packed_line, step, has_req_field, tag
         )
         steps.append(step)
-        tray.append(nxt_assigned)
+        tray.append(nxt_req if use_req_target else nxt_assigned)
 
         unchanged = nxt_assigned == cur_assigned and (not has_req_field or nxt_req == cur_req)
         if unchanged:
@@ -263,9 +267,9 @@ def _execute_factory_step_loop(
             if abs(step) > 1:
                 max_step = 1
                 continue
-            hit_line_cap = bool(step > 0 and is_naval)
+            hit_line_cap = bool(step > 0 and (is_naval or use_req_target))
             break
-        if step > 0 and nxt_assigned == cur_assigned:
+        if (not use_req_target) and step > 0 and nxt_assigned == cur_assigned:
             nxt_assigned = _wait_assigned_after_step(
                 game, p, line, target_amount, nxt_assigned, nxt_req, has_req_field, tray
             )
@@ -328,9 +332,16 @@ def _is_naval_cap_hit(hit_line_cap, line_cap, after, target_amount, delta, is_na
 def _format_shortfall_note(
     line_index, target_amount, before, after, req_before, req_after,
     has_req_field, delta, is_naval, fac_kind, hit_line_cap, line_cap,
-    idle_fac, paused, alloc,
+    idle_fac, paused, alloc, reserve_overflow=False,
 ):
-    """未达到目标工厂数时构造精准原因说明，区分单舰船坞上限、无空闲工厂与暂停未消费。"""
+    """未达到目标工厂数时构造精准原因说明，区分溢出预占位、单舰船坞上限、无空闲工厂与暂停未消费。"""
+    if reserve_overflow and has_req_field and req_after == target_amount:
+        reserved = max(0, int(req_after) - int(after))
+        return (
+            "requested_factories set to %d (%d active + %d overflow slots reserved for incoming %s)"
+            % (req_after, after, reserved, fac_kind)
+            if reserved > 0 else ""
+        ), hit_line_cap
     if after == target_amount:
         return "", hit_line_cap
     extra_dock = _format_dock_extra(is_naval, alloc)
@@ -378,13 +389,18 @@ def _attach_obsolete_metadata(game, tag_str, line_index, out):
 
 
 def _build_set_amount_result(ctx, after, req_after, paused, alloc, idle_fac, line_cap, note, hit_line_cap):
-    """组装 set_production_amount 完整返回体，按条件附加船坞明细与抽厂记录。"""
+    """组装 set_production_amount 完整返回体，按条件附加溢出预占位、船坞明细与抽厂记录。"""
+    reserve_mode = bool(ctx.get("reserve_overflow"))
+    ok_flag = (req_after == ctx["target"]) if (reserve_mode and ctx["has_req"]) else (after == ctx["target"])
     out = {
-        "ok": after == ctx["target"], "line": ctx["line_index"],
+        "ok": ok_flag, "line": ctx["line_index"],
         "before": ctx["before"], "after": after, "requested": ctx["target"],
         "idle_factories": idle_fac, "hit_line_cap": bool(hit_line_cap),
         "steps": ctx["steps"], "readback": ctx["tray"], "paused": paused, "note": note,
     }
+    if reserve_mode:
+        out["reserve_overflow"] = True
+        out["reserved_overflow"] = max(0, int(req_after) - int(after)) if ctx["has_req"] else 0
     if line_cap is not None:
         out["line_cap"] = line_cap
         out["reached_cap"] = bool(after >= line_cap)
@@ -407,9 +423,10 @@ class EconomySetAmountMixin:
     """产线工厂数量调整与自动超储抽厂回收子 Mixin。"""
 
     def set_production_amount(
-        self, line_index=None, amount: int = 0, tag=None, auto_reclaim: bool = True, equipment=None,
+        self, line_index=None, amount: int = 0, tag=None, auto_reclaim=None, equipment=None,
+        reserve_overflow: bool = False,
     ):
-        """调整指定产线分配的军工工厂或船坞数量（自动处理增量步长、超储抽厂与防错行校验）。"""
+        """调整指定产线分配的军工工厂或船坞数量（支持溢出产能灰格预占位、超储抽厂与防错行校验）。"""
         p = self.p
         c = self._c(tag)
         lines = _arr(p, p.u64(c.ptr + CO_PRODUCTION), PS_MIL_LINES)
@@ -434,16 +451,18 @@ class EconomySetAmountMixin:
 
         is_naval = h["type"] in (57, 71)
         fac_kind = "dockyards" if is_naval else "military factories"
+        eff_reclaim = (not reserve_overflow) if auto_reclaim is None else bool(auto_reclaim)
         reclaimed_from = (
             _auto_reclaim_surplus_factories(self, c, line_index, delta, tag)
-            if (auto_reclaim and delta > 0 and h["type"] == 56) else []
+            if (eff_reclaim and delta > 0 and h["type"] == 56) else []
         )
         pre_alloc, pre_idle = _probe_pre_idle_factories(self, c.tag, is_naval)
-        if delta > 0 and pre_idle == 0:
+        if delta > 0 and pre_idle == 0 and not reserve_overflow:
             steps, tray, hit_line_cap = [], [], False
         else:
             steps, tray, hit_line_cap = _execute_factory_step_loop(
-                self, p, line, h, target_amount, before, req_before, has_req_field, is_naval, tag
+                self, p, line, h, target_amount, before, req_before, has_req_field, is_naval, tag,
+                reserve_overflow=bool(reserve_overflow),
             )
 
         after, req_after, paused, alloc, idle_fac, line_cap = _read_post_factory_state(
@@ -452,11 +471,13 @@ class EconomySetAmountMixin:
         note, hit_line_cap = _format_shortfall_note(
             line_index, target_amount, before, after, req_before, req_after,
             has_req_field, delta, is_naval, fac_kind, hit_line_cap, line_cap, idle_fac, paused, alloc,
+            reserve_overflow=bool(reserve_overflow),
         )
         ctx = {
             "line_index": line_index, "target": target_amount, "before": before,
             "req_before": req_before, "has_req": has_req_field, "is_naval": is_naval,
             "steps": steps, "tray": tray, "reclaimed_from": reclaimed_from,
+            "reserve_overflow": bool(reserve_overflow),
         }
         out = _build_set_amount_result(ctx, after, req_after, paused, alloc, idle_fac, line_cap, note, hit_line_cap)
         _attach_obsolete_metadata(self, c.tag, line_index, out)

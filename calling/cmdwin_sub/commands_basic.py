@@ -236,12 +236,21 @@ def get_game_speed(game):
     return int(p.i32(gs + getattr(O, "GS_GAME_SPEED", 0x4BC)))
 
 
-def make_set_game_speed(game, speed):
-    """构造 CSetGameSpeedCommand（超 3 强制钳位到 UI 4 速）。"""
+def _effective_max_engine_speed(allow_max_speed=None):
+    """解析当前允许的最高引擎速度档位（默认 4=UI 5 速；allow_max_speed=False 钳至 3=UI 4 速）。"""
+    if allow_max_speed is True:
+        return 4
+    if allow_max_speed is False:
+        return 3
+    return int(C.MAX_TOOL_ENGINE_SPEED)
+
+
+def make_set_game_speed(game, speed, allow_max_speed=None):
+    """构造 CSetGameSpeedCommand（默认支持 0..4 / UI 1..5 速，超 4 钳位至最高合法档）。"""
     speed = int(speed)
     if not 0 <= speed <= 5:
         raise ValueError("speed must be between 0 and 5")
-    engine_speed = min(speed, C.MAX_TOOL_ENGINE_SPEED)
+    engine_speed = min(speed, _effective_max_engine_speed(allow_max_speed))
     return cw_hook("build_by_vt", build_by_vt)(
         game, C.VT_SET_GAME_SPEED, C.SIZE_SET_GAME_SPEED, [(0x28, "<i", engine_speed)]
     )
@@ -309,9 +318,10 @@ def _sample_live_clock_rate(game, was_paused, m_sec):
 
 def _format_speed_response(
     requested, engine_speed, speed_before, speed_after, mem_ok, method, posted,
-    sec_per_hour, was_paused, measure_tuple, cmd_error,
+    sec_per_hour, was_paused, measure_tuple, cmd_error, max_engine_speed=None,
 ):
     """组装 set_game_speed 的结构化回执字典（含 speed_cap_mode / speed_note / 钳位说明）。"""
+    cap_spd = int(C.MAX_TOOL_ENGINE_SPEED if max_engine_speed is None else max_engine_speed)
     clamped = (engine_speed != requested)
     theo_dps = (round(1.0 / (sec_per_hour * 24.0), 4) if (sec_per_hour and sec_per_hour > 0) else None)
     m_rate, m_hours, m_sec_act, verify_mode, measure_note = measure_tuple
@@ -319,7 +329,7 @@ def _format_speed_response(
         "ok": bool(mem_ok), "verified": bool(mem_ok), "verify_mode": verify_mode, "method": method,
         "requested": requested, "speed": speed_after, "engine_speed": engine_speed,
         "ui_speed": speed_after + 1 if 0 <= speed_after <= 4 else None,
-        "max_engine_speed": C.MAX_TOOL_ENGINE_SPEED, "max_ui_speed": C.MAX_TOOL_ENGINE_SPEED + 1,
+        "max_engine_speed": cap_spd, "max_ui_speed": cap_spd + 1,
         "clamped": clamped, "speed_before": speed_before, "speed_after": speed_after,
         "changed": speed_after != speed_before, "seconds_per_hour": sec_per_hour,
         "speed_cap_mode": ("unlimited" if sec_per_hour == 0.0 else "fixed_interval") if sec_per_hour is not None else None,
@@ -333,12 +343,12 @@ def _format_speed_response(
         )
     elif clamped:
         out["speed_note"] = (
-            "Tool speed cap enforced: max allowed is UI speed 4 (engine_speed=3, fixed_interval 0.1s/hour). "
-            "UI speed 5 (engine_speed=4) is disabled because it runs uncapped on CPU and overshoots red-dot brakes."
+            "Speed cap enforced: max allowed is UI speed %d (engine_speed=%d)."
+            % (cap_spd + 1, cap_spd)
         )
         out["note"] = (
-            "tool max game speed is capped at engine speed %d (UI speed %d); requested %d clamped to %d (UI speed 5 is disabled)"
-            % (C.MAX_TOOL_ENGINE_SPEED, C.MAX_TOOL_ENGINE_SPEED + 1, requested, engine_speed)
+            "tool max game speed is capped at engine speed %d (UI speed %d); requested %d clamped to %d"
+            % (cap_spd, cap_spd + 1, requested, engine_speed)
         )
     if measure_note:
         out["measure_note"] = measure_note
@@ -347,20 +357,21 @@ def _format_speed_response(
     return out
 
 
-def set_game_speed(game, speed, measure_seconds=None, use_command=False):
-    """设置游戏速度（上限锁 UI 4 速），回读验证并按需采样真实日推进速率。"""
+def set_game_speed(game, speed, measure_seconds=None, use_command=False, allow_max_speed=None):
+    """设置游戏速度（默认支持 0..4 / UI 1..5 速），回读验证并按需采样真实日推进速率。"""
     requested = int(speed)
     if not 0 <= requested <= 5:
         raise ValueError("speed must be between 0 and 5")
-    engine_speed = min(requested, C.MAX_TOOL_ENGINE_SPEED)
+    cap_spd = _effective_max_engine_speed(allow_max_speed)
+    engine_speed = min(requested, cap_spd)
     p = game.p
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     gs = p.u64(p.base + O.G_GAMESTATE)
     if not gs:
         return {
             "ok": False, "verified": False, "requested": requested, "speed": engine_speed,
-            "ui_speed": engine_speed + 1, "max_engine_speed": C.MAX_TOOL_ENGINE_SPEED,
-            "max_ui_speed": C.MAX_TOOL_ENGINE_SPEED + 1, "error": "no CCurrentGameState (not in a game yet)",
+            "ui_speed": engine_speed + 1, "max_engine_speed": cap_spd,
+            "max_ui_speed": cap_spd + 1, "error": "no CCurrentGameState (not in a game yet)",
         }
 
     off = getattr(O, "GS_GAME_SPEED", 0x4BC)
@@ -393,5 +404,5 @@ def set_game_speed(game, speed, measure_seconds=None, use_command=False):
 
     return _format_speed_response(
         requested, engine_speed, speed_before, speed_after, mem_ok, method, posted,
-        sec_per_hour, was_paused, measure_tuple, cmd_error,
+        sec_per_hour, was_paused, measure_tuple, cmd_error, max_engine_speed=cap_spd,
     )

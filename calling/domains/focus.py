@@ -177,14 +177,15 @@ class FocusMixin:
         """调用 Windows PE CSetNationalFocusCommand::CanExecute 判定国策当前是否可启动。"""
         return self._can_start_focus_win(focus_ptr, tag_id)
 
-    def selectable_focuses(self, tag=None, allow_civil_war=False):
-        """筛选并按史实 AI 计划、雪球优先级与引擎探针排序当前可点国策。"""
+    def selectable_focuses(self, tag=None, allow_civil_war=True, use_playbook=False):
+        """筛选并排序当前可点国策（默认不屏蔽非历史/内战路线，传 use_playbook=True 可启用史实剧本加权）。"""
         return compute_selectable_focuses(
             self,
             tag=tag,
             allow_civil_war=allow_civil_war,
             arr_fn=_arr,
             name_fn=item_name,
+            use_playbook=use_playbook,
         )
 
     def completed_focuses(self, tag=None):

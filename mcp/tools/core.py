@@ -247,10 +247,8 @@ register_tools([
     ("hoi4_date", "Current in-game date.", None, None, lambda a: game().date()),
     (
         "hoi4_set_game_speed",
-        "Set game speed (0 = slowest / UI 1-bar .. 3 = UI 4-bar, which is the tool hard cap; "
-        "4 and 5 are clamped to engine 3 / UI speed 4 because UI speed 5 runs uncapped on CPU "
-        "and overshoots red-dot brakes). Writes CCurrentGameState+0x4BC directly "
-        "(0-injection, works while paused or backgrounded) and verifies by readback. "
+        "Set game speed (0 = UI 1-bar .. 4 = UI 5-bar full speed; pass allow_max_speed=false to cap at UI 4-bar). "
+        "Writes CCurrentGameState+0x4BC directly (0-injection, works while paused or backgrounded) and verifies by readback. "
         "When running (unpaused), also samples live clock rate (~2.2s) for "
         "`measured_rate` (days/sec); pass `measure_seconds` (0..20) to override.",
         {"speed": _INT,
@@ -258,11 +256,13 @@ register_tools([
                              "description": "Optional clock sampling seconds (0 = skip, "
                                             ">0 = sample live days/sec; if paused, briefly "
                                             "unpauses and restores pause)."},
+         "allow_max_speed": dict(_BOOL, description="Optional: set false to cap at UI speed 4 (default true)."),
          "use_command": dict(_BOOL, description="Optional: send CSetGameSpeedCommand instead of direct write.")},
         ["speed"],
         lambda a: game().set_game_speed(
             a["speed"], measure_seconds=a.get("measure_seconds"),
             use_command=bool(a.get("use_command", False)),
+            allow_max_speed=a.get("allow_max_speed"),
         ),
     ),
 ])

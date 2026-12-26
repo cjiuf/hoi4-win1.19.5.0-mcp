@@ -373,12 +373,12 @@ class TestD20DeclareWarEscalationAndAnschluss(unittest.TestCase):
              mock.patch.object(focusplan, "load", return_value=fake_meta), \
              mock.patch.object(_cb, "at_war", side_effect=lambda _g, _t: g._at_war):
             # 和平期 42 师：不再因过时 54 师阈值静态隐藏 GER_anschluss
-            res_peace = g.selectable_focuses("GER")
+            res_peace = g.selectable_focuses("GER", use_playbook=True)
             self.assertIn("GER_anschluss", res_peace["focuses"])
-            # 战时：必须因 has_war=no 被拦截
+            # 战时开启史实剧本模式：必须因 has_war=no 被拦截
             g._at_war = True
             g._sel_cache = None
-            res_war = g.selectable_focuses("GER")
+            res_war = g.selectable_focuses("GER", use_playbook=True)
             self.assertNotIn("GER_anschluss", res_war["focuses"])
             self.assertTrue(any("has_war=no" in b for b in res_war["blocked"]))
 

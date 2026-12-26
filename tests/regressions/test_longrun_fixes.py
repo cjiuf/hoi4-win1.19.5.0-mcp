@@ -214,11 +214,12 @@ class TestLongRunFixes(unittest.TestCase):
 
         g = _FakeGame()
         g._mock_wargoals = [{"owner_tag": "GER", "target_tag": "HOL", "wargoal": "take_state", "valid": True, "ptr": "0x5555"}]
-        with mock.patch("combat.enemy_tags", return_value=[]):
+        with mock.patch("combat.enemy_tags", return_value=[]), \
+             mock.patch.dict(RD.CONFIG, {"strict_anti_gaming": True}):
             ev = RD.evaluate(g, fast=True)
             codes = [x["code"] for x in ev["blocking"]]
             self.assertIn("CB_AVAILABLE", codes)
-            # 普通 ack 必须拒绝
+            # 严格模式下普通 ack 必须拒绝
             deny = RD.ack(g, "CB_AVAILABLE", "稍后等装甲师到位再宣战", force=False, persist=False)
             self.assertFalse(deny["ok"])
             self.assertEqual(deny.get("blocked_by"), "strict_red_dot")

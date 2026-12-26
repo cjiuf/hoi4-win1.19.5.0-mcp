@@ -102,35 +102,37 @@ def test_speed_fixes():
           and cmdwin.SPEC_PATCH["CSetGameSpeedCommand"]["size"] == 0x30
           and cmdwin.SPEC_PATCH["CSetGameSpeedCommand"]["fields"][0]["offset"] == 0x28)
 
-    # 暂停态直写：设为 3（UI 4 速，工具硬上限）立即生效、不偷跑时钟
+    # 暂停态直写：设为 3（UI 4 速）立即生效、不偷跑时钟
     g1 = _FakeSpeedGame(initial_speed=1, paused=True)
     with mock.patch("time.sleep", lambda _s: None):
         r1 = cmdwin.set_game_speed(g1, 3)
     check("paused set_game_speed(3) ok & verified (UI 4)",
           r1["ok"] and r1["verified"] and r1["speed_before"] == 1 and r1["speed_after"] == 3
           and r1["ui_speed"] == 4 and r1["clamped"] is False and r1["paused"] is True
-          and r1["max_engine_speed"] == 3 and r1["max_ui_speed"] == 4
+          and r1["max_engine_speed"] == 4 and r1["max_ui_speed"] == 5
           and r1["seconds_per_hour"] == 0.1 and r1["speed_cap_mode"] == "fixed_interval"
           and r1["measured_rate"] is None and g1.p.paused == 1,
           r1)
 
-    # 传入 4（原 UI 5 速）强制钳位到工具上限 3（UI 4 速）
+    # 默认放开 4（UI 5 速）；传入 allow_max_speed=False 仍可钳位到 3（UI 4 速）
     g1b = _FakeSpeedGame(initial_speed=1, paused=True)
     with mock.patch("time.sleep", lambda _s: None):
         r1b = cmdwin.set_game_speed(g1b, 4)
-    check("set_game_speed(4) clamped to engine 3 (UI 4)",
-          r1b["ok"] and r1b["requested"] == 4 and r1b["speed"] == 3 and r1b["engine_speed"] == 3
-          and r1b["ui_speed"] == 4 and r1b["clamped"] is True
-          and r1b["seconds_per_hour"] == 0.1 and "speed_note" in r1b and "note" in r1b,
-          r1b)
+        r1b_cap = cmdwin.set_game_speed(g1b, 4, allow_max_speed=False)
+    check("set_game_speed(4) allows UI 5 by default and clamps when allow_max_speed=False",
+          r1b["ok"] and r1b["requested"] == 4 and r1b["speed"] == 4 and r1b["ui_speed"] == 5
+          and r1b["clamped"] is False and r1b["seconds_per_hour"] == 0.0 and "speed_note" in r1b
+          and r1b_cap["ok"] and r1b_cap["speed"] == 3 and r1b_cap["ui_speed"] == 4
+          and r1b_cap["clamped"] is True and "note" in r1b_cap,
+          (r1b, r1b_cap))
 
-    # 传入 5 同样强制钳位到工具上限 3（UI 4 速）
+    # 传入 5 钳位到最高合法引擎档 4（UI 5 速）
     g2 = _FakeSpeedGame(initial_speed=0, paused=True)
     with mock.patch("time.sleep", lambda _s: None):
         r2 = cmdwin.set_game_speed(g2, 5)
-    check("set_game_speed(5) clamped to engine 3 (UI 4)",
-          r2["ok"] and r2["requested"] == 5 and r2["speed"] == 3 and r2["engine_speed"] == 3
-          and r2["ui_speed"] == 4 and r2["clamped"] is True and r2["seconds_per_hour"] == 0.1,
+    check("set_game_speed(5) clamped to engine 4 (UI 5)",
+          r2["ok"] and r2["requested"] == 5 and r2["speed"] == 4 and r2["engine_speed"] == 4
+          and r2["ui_speed"] == 5 and r2["clamped"] is True and r2["seconds_per_hour"] == 0.0,
           r2)
 
     # 写后回弹检测：不能假报 ok=True

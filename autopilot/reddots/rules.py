@@ -63,6 +63,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "guard_enabled": os.environ.get("HOI4_RED_DOT_GUARD", "1") != "0",
     "guard_poll_seconds": 1.5,
     "peace_air_navy_block": os.environ.get("HOI4_RED_DOT_PEACE_AIR_NAVY", "0") == "1",
+    # 默认启用强 LLM 宽松信任档（关闭文案审查/单日上限/连签封死）；设 HOI4_RED_DOT_STRICT=1 恢复旧严苛模式
+    "strict_anti_gaming": os.environ.get("HOI4_RED_DOT_STRICT", "0").strip().lower() in ("1", "true", "yes", "on"),
     "pp_tiers": (500, 800, 1200, 1600),
     "xp_tiers": (150, 280, 400, 480),
     "idle_mil_min": 1,

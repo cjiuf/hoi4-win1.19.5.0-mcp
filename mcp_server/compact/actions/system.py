@@ -8,7 +8,10 @@ from . import register_action
 
 @register_action("set_game_speed")
 def _act_set_game_speed(g, args, t):
-    return g.set_game_speed(int(args["speed"]), measure_seconds=args.get("measure_seconds"))
+    kw = {}
+    if "allow_max_speed" in args and args.get("allow_max_speed") is not None:
+        kw["allow_max_speed"] = bool(args["allow_max_speed"])
+    return g.set_game_speed(int(args["speed"]), measure_seconds=args.get("measure_seconds"), **kw)
 
 
 @register_action("pause")

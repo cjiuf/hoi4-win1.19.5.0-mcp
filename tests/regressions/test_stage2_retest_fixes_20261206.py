@@ -424,7 +424,7 @@ class TestRetestFixes20261206(unittest.TestCase):
         self.assertTrue(r_ok["ok"], r_ok)
         self.assertEqual(r_ok["acked"]["snooze_days"], 30)
 
-        # 3) 若存在明确可雇顾问，则仍执行 ack_streak_exceeded 防糊弄硬拦
+        # 3) 严格模式下若存在明确可雇顾问，则仍执行 ack_streak_exceeded 防糊弄硬拦
         g_some = _CatG(has_actionable=True)
         RD._STATES.clear()
         ev2 = RD.evaluate(g_some, fast=True)
@@ -432,7 +432,8 @@ class TestRetestFixes20261206(unittest.TestCase):
         self.assertFalse(pp_it2["detail"].get("no_clear_spend"))
         st2 = RD._get_state(g_some)
         st2["ack_streaks"]["PP_CAP"] = 3
-        r_blk = RD.ack(g_some, "PP_CAP", "继续推迟雇佣顾问", snooze_days=30, force=False, persist=False)
+        with mock.patch.dict(RD.CONFIG, {"strict_anti_gaming": True}):
+            r_blk = RD.ack(g_some, "PP_CAP", "继续推迟雇佣顾问", snooze_days=30, force=False, persist=False)
         self.assertFalse(r_blk["ok"])
         self.assertEqual(r_blk.get("blocked_by"), "ack_streak_exceeded")
 

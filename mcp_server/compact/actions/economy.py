@@ -21,9 +21,16 @@ def _act_remove_construction(g, args, t):
 @register_action("set_production")
 def _act_set_production(g, args, t):
     line_arg, eq_arg, amt = args.get("line"), args.get("equipment"), int(args["amount"])
+    kw = {}
     if eq_arg is not None or not isinstance(line_arg, int):
+        kw["equipment"] = eq_arg
+    if "auto_reclaim" in args and args.get("auto_reclaim") is not None:
+        kw["auto_reclaim"] = bool(args["auto_reclaim"])
+    if args.get("reserve_overflow"):
+        kw["reserve_overflow"] = True
+    if kw:
         try:
-            return g.set_production_amount(line_arg, amt, t, equipment=eq_arg)
+            return g.set_production_amount(line_arg, amt, t, **kw)
         except TypeError:
             pass
     return g.set_production_amount(int(line_arg), amt, t)

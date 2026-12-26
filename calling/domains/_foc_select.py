@@ -49,13 +49,13 @@ def _read_completed_set(p, prog, arr_fn, name_fn):
 
 
 def _load_blacklist(tag, allow_civil_war):
-    """加载国家国策黑名单，并在未允许内战时拦截德国反希特勒内战线。"""
+    """加载国家国策警示/黑名单（默认 allow_civil_war=True 仅作提示，不再隐藏合法可选国策）。"""
     try:
         import playbooks
         blacklist = set(playbooks.blacklist(tag))
     except Exception:
         blacklist = set()
-    if tag == "GER" and not allow_civil_war:
+    if tag == "GER":
         blacklist |= {"GER_oppose_hitler", "GER_oppose_hitler_ww"}
     return blacklist
 
@@ -86,8 +86,8 @@ def _safe_playbook_scores(tag, yr, my_divs, at_war):
         return {}
 
 
-def _build_selection_context(g, c, allow_civil_war, arr_fn):
-    """汇总筛选与排序阶段所需的黑名单、脚本元数据、师数、年份、战时状态与攻略分。"""
+def _build_selection_context(g, c, allow_civil_war, arr_fn, use_playbook=False):
+    """汇总筛选与排序阶段所需的黑名单、脚本元数据、师数、年份、战时状态与可选攻略分。"""
     import focusplan
     data = focusplan.load()
     meta = data.get("focuses", {})
@@ -96,14 +96,18 @@ def _build_selection_context(g, c, allow_civil_war, arr_fn):
     my_divs = len(arr_fn(g.p, c.ptr, CO_ARMIES))
     yr = _safe_current_year(g)
     at_war = _safe_at_war(g, c.tag)
+    caution_set = _load_blacklist(c.tag, allow_civil_war)
     return {
-        "blacklist": _load_blacklist(c.tag, allow_civil_war),
+        "allow_civil_war": bool(allow_civil_war),
+        "use_playbook": bool(use_playbook),
+        "blacklist": set() if allow_civil_war else caution_set,
+        "caution_set": caution_set,
         "meta": meta,
         "plan_pos": plan_pos,
         "my_divs": my_divs,
         "yr": yr,
         "at_war": at_war,
-        "pb_scores": _safe_playbook_scores(c.tag, yr, my_divs, at_war),
+        "pb_scores": _safe_playbook_scores(c.tag, yr, my_divs, at_war) if use_playbook else {},
     }
 
 
@@ -185,9 +189,9 @@ def _apply_ger_overrides(g, key, base_score, ctx):
 
 
 def _apply_ger_and_playbook_overrides(g, tag, key, base_score, ctx):
-    """应用德国雪球/开局/低优覆写及老手攻略时间轴加分；若被拦则返回阻塞文案。"""
+    """按需应用德国史实雪球与老手攻略时间轴加分（仅 use_playbook=True 时生效，避免绑死强 LLM 路线）。"""
     scored = base_score
-    if tag == "GER":
+    if ctx.get("use_playbook") and tag == "GER":
         scored, block_msg = _apply_ger_overrides(g, key, scored, ctx)
         if block_msg is not None:
             return None, block_msg
@@ -236,6 +240,8 @@ def _evaluate_candidate_focus(g, c, f, completed, current, ctx, name_fn):
         "reason": reason,
         "_plan": ctx["plan_pos"].get(k, 999),
     }
+    if k in ctx.get("caution_set", ()):
+        row["advisory_note"] = "civil_war_or_alt_history_branch"
     return row, None
 
 
@@ -341,9 +347,9 @@ def _build_selectable_response(
 
 
 def compute_selectable_focuses(
-    g, tag=None, allow_civil_war=False, arr_fn=_arr, name_fn=item_name
+    g, tag=None, allow_civil_war=True, arr_fn=_arr, name_fn=item_name, use_playbook=False
 ):
-    """筛选并按史实 AI 计划、雪球优先级与引擎 CanExecute 探针排序当前可点国策。"""
+    """筛选并客观排序当前可点国策（默认不屏蔽非历史/内战分支；传 use_playbook=True 启用史实剧本加权）。"""
     p = g.p
     c = g._c(tag)
     prog = p.u64(c.ptr + CO_FOCUS_PROGRESS)
@@ -351,13 +357,13 @@ def compute_selectable_focuses(
         return _empty_selectable_result()
     completed = _read_completed_set(p, prog, arr_fn, name_fn)
     current = p.u64(prog + FP_CURRENT)
-    # 按进程/国家/日期/当前国策/已完成数五元组缓存，避免单日重复扫描整棵国策树。
-    ckey = (p.pid, c.tag, g.date_raw(), current, len(completed))
+    # 按进程/国家/日期/当前国策/已完成数/筛选模式六元组缓存，避免单日重复扫描整棵国策树。
+    ckey = (p.pid, c.tag, g.date_raw(), current, len(completed), bool(allow_civil_war), bool(use_playbook))
     cached = getattr(g, "_sel_cache", None)
-    if cached and cached[0] == ckey and not allow_civil_war:
+    if cached and cached[0] == ckey:
         return cached[1]
 
-    ctx = _build_selection_context(g, c, allow_civil_war, arr_fn)
+    ctx = _build_selection_context(g, c, allow_civil_war, arr_fn, use_playbook=use_playbook)
     rows, blocked = _collect_candidate_rows(g, tag, c, completed, current, ctx, name_fn)
     rows, engine_checked, engine_unknown = _probe_candidates_with_engine(
         g, c, rows, current, blocked
@@ -365,6 +371,5 @@ def compute_selectable_focuses(
     res = _build_selectable_response(
         p, rows, blocked, current, engine_checked, engine_unknown, name_fn
     )
-    if not allow_civil_war:
-        g._sel_cache = (ckey, res)
+    g._sel_cache = (ckey, res)
     return res

@@ -301,7 +301,9 @@
       ],
       "optional": [
         "line",
-        "equipment"
+        "equipment",
+        "auto_reclaim",
+        "reserve_overflow"
       ],
       "aliases": {
         "line_index": "line"
@@ -309,7 +311,9 @@
       "types": {
         "line": "int_or_str",
         "amount": "nonneg_int",
-        "equipment": "str"
+        "equipment": "str",
+        "auto_reclaim": "bool",
+        "reserve_overflow": "bool"
       }
     },
     "upgrade_production": {
@@ -1427,12 +1431,14 @@
         "speed"
       ],
       "optional": [
-        "measure_seconds"
+        "measure_seconds",
+        "allow_max_speed"
       ],
       "aliases": {},
       "types": {
         "speed": "nonneg_int",
-        "measure_seconds": "float"
+        "measure_seconds": "float",
+        "allow_max_speed": "bool"
       }
     },
     "pause": {
