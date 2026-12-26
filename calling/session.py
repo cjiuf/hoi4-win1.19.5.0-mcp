@@ -113,7 +113,7 @@ def info(g):
     # made hoi4_session_info blow the 50 s watchdog after every restart -- twice,
     # because remote_players() and this line each called it.  The class name is
     # cosmetic; do not pay a process scan for it.
-    net, netcls = None, None
+    netcls = None
     me = g.player_tag()
     try:
         import combat as _cb

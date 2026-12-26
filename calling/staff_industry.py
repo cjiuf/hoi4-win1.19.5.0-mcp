@@ -290,7 +290,6 @@ def apply(g, tag=None, plan_doc=None):
     counts as queued when it appears in the queue, a production change only when
     the line's factory count moved. Anything else is reported, never assumed.
     """
-    c = cfg()
     plan_doc = plan_doc or plan(g, tag)
     out = {"production": [], "construction": [], "ok": True}
     prod = plan_doc.get("production") or {}

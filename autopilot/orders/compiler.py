@@ -155,19 +155,19 @@ def _load_static_focus_keys(g, tag):
         for f in g.focuses(tag) or ():
             keys.add(f["key"] if isinstance(f, dict) and f.get("key") else f) if (isinstance(f, str) or (isinstance(f, dict) and f.get("key"))) else None
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_static_focus_keys', _exc)
+        _diag_warn('autopilot.orders.compiler._load_static_focus_keys', _exc)
     if not keys:
         try:
             for r in ((g.selectable_focuses(tag) or {}).get("selectable") or ()):
                 if isinstance(r, dict) and (r.get("key") or r.get("id")):
                     keys.add(r.get("key") or r.get("id"))
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\compiler._load_static_focus_keys', _exc)
+            _diag_warn('autopilot.orders.compiler._load_static_focus_keys', _exc)
     try:
         import focusplan as _fp
         keys.update(((_fp.load() or {}).get("focuses") or {}).keys())
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_static_focus_keys', _exc)
+        _diag_warn('autopilot.orders.compiler._load_static_focus_keys', _exc)
     return keys
 
 
@@ -194,7 +194,7 @@ def _load_idea_and_advisor_lookup(g, tag):
                 if it.get("idea_token"):
                     lookup.setdefault(str(it["idea_token"]).lower(), it)
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_idea_and_advisor_lookup', _exc)
+        _diag_warn('autopilot.orders.compiler._load_idea_and_advisor_lookup', _exc)
     try:
         import advisors as _adv
         for k, meta in (_adv.load_ideas_catalog() or {}).items():
@@ -207,7 +207,7 @@ def _load_idea_and_advisor_lookup(g, tag):
             if tok:
                 lookup.setdefault(tok.lower(), rec)
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_idea_and_advisor_lookup', _exc)
+        _diag_warn('autopilot.orders.compiler._load_idea_and_advisor_lookup', _exc)
     return lookup
 
 
@@ -219,13 +219,13 @@ def _load_known_decisions(g, tag):
                 if isinstance(d, dict) and d.get("key"):
                     keys.add(d["key"])
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_known_decisions', _exc)
+        _diag_warn('autopilot.orders.compiler._load_known_decisions', _exc)
     try:
         import decisions_meta as _dm
         if hasattr(_dm, "load"):
             keys.update((_dm.load() or {}).keys())
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\compiler._load_known_decisions', _exc)
+        _diag_warn('autopilot.orders.compiler._load_known_decisions', _exc)
     return keys
 
 

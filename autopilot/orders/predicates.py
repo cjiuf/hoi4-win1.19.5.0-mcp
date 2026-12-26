@@ -32,7 +32,7 @@ def _safe_date_default(g):
                 "day": int(d.get("day") or 1), "raw": d.get("raw"), "text": d.get("text"),
             }
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\predicates._safe_date_default', _exc)
+        _diag_warn('autopilot.orders.predicates._safe_date_default', _exc)
     try:
         raw = g.date_raw()
     except Exception:

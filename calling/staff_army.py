@@ -346,7 +346,6 @@ def plan(g, tag=None):
                             "destructive": True})
     # 换编 3/3: armies of divs_per_army
     per = c["divs_per_army"]
-    armies = (snap.get("armies") or {}).get("count") if isinstance(snap.get("armies"), dict) else None
     unassigned = snap.get("unassigned")
     if unassigned:
         groups = []

@@ -8,8 +8,8 @@ CALLING = str(ROOT / "calling")
 if CALLING not in sys.path:
     sys.path.insert(0, CALLING)
 
-from _projects_rewards import INVALID_REWARD_TOKEN, resolve_option_token_id
-from _templedit_grid import SUBUNIT_GROUP_TOKEN_OFF, SUPPORT_GROUP_TOKEN, place_line_battalions, plan_regimental_support
+from pe_sub.projects_rewards import INVALID_REWARD_TOKEN, resolve_option_token_id
+from land_sub.templedit_grid import SUBUNIT_GROUP_TOKEN_OFF, SUPPORT_GROUP_TOKEN, place_line_battalions, plan_regimental_support
 
 
 class _FakeProc:

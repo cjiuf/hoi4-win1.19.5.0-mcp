@@ -189,7 +189,7 @@ def load_persisted(state_path: str) -> None:
             row["territory_ring"] = list(st.get("territory_ring") or ())
             _STATES[key] = row
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\rules.load_persisted', _exc)
+        _diag_warn('autopilot.reddots.rules.load_persisted', _exc)
 
 
 def save_persisted(state_path: str) -> None:
@@ -215,7 +215,7 @@ def save_persisted(state_path: str) -> None:
             json.dump(payload, fh, ensure_ascii=False, indent=2)
         os.replace(tmp, state_path)
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\rules.save_persisted', _exc)
+        _diag_warn('autopilot.reddots.rules.save_persisted', _exc)
 
 
 def _tier_for(value: Any, tiers: Any) -> Optional[int]:
@@ -236,12 +236,12 @@ def _date_info(g: Any) -> Tuple[Optional[str], Optional[int]]:
             date_text = d.get("text")
             date_raw = d.get("raw")
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\rules._date_info', _exc)
+        _diag_warn('autopilot.reddots.rules._date_info', _exc)
     if date_raw is None:
         try:
             date_raw = g.date_raw()
         except Exception as _exc:
-            _diag_warn('autopilot\\reddots\\rules._date_info', _exc)
+            _diag_warn('autopilot.reddots.rules._date_info', _exc)
     return date_text, date_raw
 
 
@@ -260,7 +260,7 @@ def _force_pause_safe(g: Any) -> Optional[bool]:
         if ok:
             return True
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\rules._force_pause_safe', _exc)
+        _diag_warn('autopilot.reddots.rules._force_pause_safe', _exc)
     try:
         import session as _sess
 
@@ -305,7 +305,7 @@ def _oi_ready(g: Any, fast: bool = False) -> bool:
             _ = g.oi
             return getattr(g, "_oi", None) is not None
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\rules._oi_ready', _exc)
+        _diag_warn('autopilot.reddots.rules._oi_ready', _exc)
     return False
 
 

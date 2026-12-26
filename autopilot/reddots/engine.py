@@ -159,7 +159,7 @@ def _scan_raw_body(g: Any, fast: bool = False) -> Dict[str, Any]:
         try:
             items.extend(detector(ctx) or ())
         except Exception as _exc:
-            _diag_warn('autopilot\\reddots\\engine._scan_raw_body', _exc)
+            _diag_warn('autopilot.reddots.engine._scan_raw_body', _exc)
     return {"ok": True, "tag": tag, "date": date_text, "date_raw": date_raw, "at_war": ctx.at_war, "items": items}
 
 

@@ -230,7 +230,7 @@ def detect_focus(ctx: RedDotContext) -> List[Dict[str, Any]]:
             cands, source = list(sel_data.get("focuses") or [])[:8], "live_selectable_focuses"
             has_selectable = sel_data.get("count") != 0
         except Exception as _exc:
-            _diag_warn('autopilot\\reddots\\detectors_politics.detect_focus', _exc)
+            _diag_warn('autopilot.reddots.detectors_politics.detect_focus', _exc)
     if cands:
         _LAST_FOCUS_CANDS[fk_key] = (time.time(), list(cands))
     elif fk_key in _LAST_FOCUS_CANDS and (time.time() - _LAST_FOCUS_CANDS[fk_key][0]) <= 60.0:
@@ -265,7 +265,7 @@ def detect_research(ctx: RedDotContext) -> List[Dict[str, Any]]:
                     for x in recs[:8]
                 ]
         except Exception as _exc:
-            _diag_warn('autopilot\\reddots\\detectors_politics.detect_research', _exc)
+            _diag_warn('autopilot.reddots.detectors_politics.detect_research', _exc)
     if not has_avail:
         return []
     return [_make_item(
@@ -327,7 +327,7 @@ def detect_pp_cap(ctx: RedDotContext) -> List[Dict[str, Any]]:
     try:
         adv_cnt, law_cnt, no_spend = _count_pp_spends(ctx)
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\detectors_politics.detect_pp_cap', _exc)
+        _diag_warn('autopilot.reddots.detectors_politics.detect_pp_cap', _exc)
     detail: Dict[str, Any] = {"political_power": round(pp, 1), "tier": pp_tier}
     if adv_cnt is not None:
         detail.update(actionable_advisors=adv_cnt, actionable_laws=law_cnt, no_clear_spend=no_spend)

@@ -84,7 +84,7 @@ class TestP0Fixes(unittest.TestCase):
 
     def test_p0_2_select_prototype_reward_reads_live_rewards_and_maps_index(self) -> None:
         """special_projects_status 暴露 prototype_rewards，select_prototype_reward 自动把 option_index 映射为 token_id。"""
-        import _projects_rewards as pr
+        from pe_sub import projects_rewards as pr
         import projects_win as pw
 
         g = FakeGame()
@@ -296,7 +296,7 @@ class TestP1Fixes(unittest.TestCase):
 
     def test_p1_5_templedit_grid_overflow_and_zero_null_ptr_guards(self) -> None:
         """编制网格满员必须报错而非静默吞营；null_ptr=0 时允许满列连续追加、禁止跨组混列。"""
-        from _templedit_grid import SUBUNIT_GROUP_TOKEN_OFF, place_line_battalions, resolve_support_group_token
+        from land_sub.templedit_grid import SUBUNIT_GROUP_TOKEN_OFF, place_line_battalions, resolve_support_group_token
 
         class _P:
             def __init__(self, m):

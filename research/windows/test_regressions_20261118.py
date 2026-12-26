@@ -284,15 +284,16 @@ def test_army_group_constants():
           AW.ARMY_GROUP_SIZE >= 0x80)
     # The ctor must really write that vtable: look for the RIP-relative LEA whose
     # target is ARMY_GROUP_VT inside the first 0x40 bytes of the function.
-    exe = r"D:\SteamLibrary\steamapps\common\Hearts of Iron IV\hoi4.exe"
-    ok, why = False, "exe not found"
-    if os.path.exists(exe):
+    import config
+    exe = config.binary_path(required=False)
+    if exe and os.path.exists(exe):
         data = open(exe, "rb").read()
         pe = struct.unpack_from("<I", data, 0x3C)[0]
         nsec = struct.unpack_from("<H", data, pe + 6)[0]
         opt_size = struct.unpack_from("<H", data, pe + 20)[0]
         opt = pe + 24
         sec = opt + opt_size
+        ok, why = False, "section not found"
         for i in range(nsec):
             off = sec + i * 40
             vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, off + 8)
@@ -308,7 +309,9 @@ def test_army_group_constants():
                             ok, why = True, "LEA at +0x%x" % j
                             break
                 break
-    check("ctor prologue really loads the army-group vtable", ok, why)
+        check("ctor prologue really loads the army-group vtable", ok, why)
+    else:
+        print("  SKIP  ctor prologue PE check (hoi4.exe not installed on this host)")
     check("create_army_group refuses an empty list without touching the game",
           AW.create_army_group(None, [])[:2] == (False, "no armies to group"))
 
@@ -318,35 +321,39 @@ def test_create_template_cost():
     print("\n[create template]  CanExecute = 0x1C2DBF0, price helper = 0x1C2BD70")
     import config
 
-    data = open(config.binary_path(required=True), "rb").read()
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    nsec = struct.unpack_from("<H", data, pe + 6)[0]
-    opt_size = struct.unpack_from("<H", data, pe + 20)[0]
-    sec = pe + 24 + opt_size
-    body = None
-    for i in range(nsec):
-        off = sec + i * 40
-        vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, off + 8)
-        if vaddr <= 0x1C2DBF0 < vaddr + max(vsize, rsize):
-            foff = raddr + (0x1C2DBF0 - vaddr)
-            body = data[foff:foff + 0xC0]
-            break
-    check("CanExecute body is mapped in .text", body is not None)
+    exe = config.binary_path(required=False)
+    if exe and os.path.exists(exe):
+        data = open(exe, "rb").read()
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        nsec = struct.unpack_from("<H", data, pe + 6)[0]
+        opt_size = struct.unpack_from("<H", data, pe + 20)[0]
+        sec = pe + 24 + opt_size
+        body = None
+        for i in range(nsec):
+            off = sec + i * 40
+            vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, off + 8)
+            if vaddr <= 0x1C2DBF0 < vaddr + max(vsize, rsize):
+                foff = raddr + (0x1C2DBF0 - vaddr)
+                body = data[foff:foff + 0xC0]
+                break
+        check("CanExecute body is mapped in .text", body is not None)
 
-    found_call = False
-    if body:
-        for j in range(len(body) - 5):
-            if body[j] == 0xE8:
-                rel = struct.unpack_from("<i", body, j + 1)[0]
-                if 0x1C2DBF0 + j + 5 + rel == 0x1C2BD70:
-                    found_call = True
-                    break
-    check("CanExecute calls the price helper 0x1C2BD70", found_call)
+        found_call = False
+        if body:
+            for j in range(len(body) - 5):
+                if body[j] == 0xE8:
+                    rel = struct.unpack_from("<i", body, j + 1)[0]
+                    if 0x1C2DBF0 + j + 5 + rel == 0x1C2BD70:
+                        found_call = True
+                        break
+        check("CanExecute calls the price helper 0x1C2BD70", found_call)
 
-    # the comparison itself: cmp qword [rsp+0x40], rax ; jl -> return false
-    gate = b"\x48\x39\x44\x24\x40"
-    check("CanExecute compares army XP against the price",
-          body is not None and gate in body)
+        # the comparison itself: cmp qword [rsp+0x40], rax ; jl -> return false
+        gate = b"\x48\x39\x44\x24\x40"
+        check("CanExecute compares army XP against the price",
+              body is not None and gate in body)
+    else:
+        print("  SKIP  create-template PE byte checks (hoi4.exe not installed on this host)")
 
     import game as G
     check("Game exposes _pe_create_template_cost", hasattr(G.Game, "_pe_create_template_cost"))
@@ -620,28 +627,32 @@ def test_event_option_scope():
 
     # the CEventScope vtable the factory installs at +0x38
     import config
-    data = open(config.binary_path(required=True), "rb").read()
-    pe = struct.unpack_from("<I", data, 0x3C)[0]
-    nsec = struct.unpack_from("<H", data, pe + 6)[0]
-    opt_size = struct.unpack_from("<H", data, pe + 20)[0]
-    sec = pe + 24 + opt_size
-    body2 = None
-    for i in range(nsec):
-        off = sec + i * 40
-        vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, off + 8)
-        if vaddr <= 0x57BEE0 < vaddr + max(vsize, rsize):
-            foff = raddr + (0x57BEE0 - vaddr)
-            body2 = data[foff:foff + 0x20]
-            break
-    ok = False
-    if body2:
-        for j in range(len(body2) - 7):
-            if body2[j] == 0x48 and body2[j + 1] == 0x8D and body2[j + 2] == 0x05:
-                disp = struct.unpack_from("<i", body2, j + 3)[0]
-                if 0x57BEE0 + j + 7 + disp == 0x2852168:
-                    ok = True
-                    break
-    check("0x57BEE0 really loads the CEventScope vtable 0x2852168", ok)
+    exe = config.binary_path(required=False)
+    if exe and os.path.exists(exe):
+        data = open(exe, "rb").read()
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        nsec = struct.unpack_from("<H", data, pe + 6)[0]
+        opt_size = struct.unpack_from("<H", data, pe + 20)[0]
+        sec = pe + 24 + opt_size
+        body2 = None
+        for i in range(nsec):
+            off = sec + i * 40
+            vsize, vaddr, rsize, raddr = struct.unpack_from("<IIII", data, off + 8)
+            if vaddr <= 0x57BEE0 < vaddr + max(vsize, rsize):
+                foff = raddr + (0x57BEE0 - vaddr)
+                body2 = data[foff:foff + 0x20]
+                break
+        ok = False
+        if body2:
+            for j in range(len(body2) - 7):
+                if body2[j] == 0x48 and body2[j + 1] == 0x8D and body2[j + 2] == 0x05:
+                    disp = struct.unpack_from("<i", body2, j + 3)[0]
+                    if 0x57BEE0 + j + 7 + disp == 0x2852168:
+                        ok = True
+                        break
+        check("0x57BEE0 really loads the CEventScope vtable 0x2852168", ok)
+    else:
+        print("  SKIP  CEventScope vtable PE check (hoi4.exe not installed on this host)")
 
 
 def test_production_line_specs():

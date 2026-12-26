@@ -99,7 +99,7 @@ def _pe_template_arrays(g, t):
             "data": data, "cap": cap, "size": size, "dims": dims,
             "ptrs": ptrs, "names": [subunit_name(p, e) for e in ptrs],
         }
-    from _templedit_grid import read_regimental_array
+    from land_sub.templedit_grid import read_regimental_array
     out["regimental_support"] = read_regimental_array(p, t, subunit_name)
     return out
 
@@ -141,7 +141,7 @@ def _pe_build(g, t, line_slots, supp_slots, tag, reg_slots=None):
     """不调用外部 ctor，直接组装 CUpdateDivisionTemplateCommand 并挂接 fake_vtable。"""
     import cmdwin
     from commands import BASE_INIT
-    from _templedit_grid import apply_regimental_to_blob
+    from land_sub.templedit_grid import apply_regimental_to_blob
     p = g.p
     blob = bytearray(UPDATE_TEMPLATE_SIZE)
     struct.pack_into("<Q", blob, 0, p.base + VT_UPDATE_TEMPLATE)
@@ -180,7 +180,7 @@ def _plan_all_sections(g, p, arrs, line_counts, support_counts, regimental_count
         return None, {"ok": False, "applied": False, "error": str(supp_info or supp_slots or "invalid support plan"), "stage": "support"}
     reg_slots, reg_info = None, None
     if regimental_counts:
-        from _templedit_grid import plan_regimental_support
+        from land_sub.templedit_grid import plan_regimental_support
         pool = country_subunit_pool(g, tag=tag_str) or live_pool(g)
         reg_slots, reg_info = plan_regimental_support(p, arrs.get("regimental_support") or {}, regimental_counts, pool, tag=tag_str)
         if reg_slots is None or not isinstance(reg_info, dict):

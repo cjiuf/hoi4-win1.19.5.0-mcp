@@ -132,7 +132,7 @@ def run_pre_wait_gates(g, pause_fn, signals, respect_red_dots, ignore_red_dots, 
                     "peace_open": True, "date": _safe_date_text(g),
                 }
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.run_pre_wait_gates', _exc)
+            _diag_warn('autopilot.turnloop.watchers.run_pre_wait_gates', _exc)
 
     if respect_red_dots:
         try:
@@ -148,7 +148,7 @@ def run_pre_wait_gates(g, pause_fn, signals, respect_red_dots, ignore_red_dots, 
                 gate["timed_out"] = False
                 return gate
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.run_pre_wait_gates', _exc)
+            _diag_warn('autopilot.turnloop.watchers.run_pre_wait_gates', _exc)
     return None
 
 
@@ -160,13 +160,13 @@ def apply_fast_forward(g, fast_forward, fast_forward_speed):
         if hasattr(g, "set_game_speed"):
             g.set_game_speed(min(3, max(0, int(fast_forward_speed or 3))), measure_seconds=0)
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\watchers.apply_fast_forward', _exc)
+        _diag_warn('autopilot.turnloop.watchers.apply_fast_forward', _exc)
     try:
         import session as _sess_ff
         if _sess_ff.is_paused(g):
             _sess_ff.pause(g, False)
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\watchers.apply_fast_forward', _exc)
+        _diag_warn('autopilot.turnloop.watchers.apply_fast_forward', _exc)
 
 
 def check_stuck_paused(g, cur, st: WaitState, respect_red_dots, ignore_red_dots):
@@ -198,7 +198,7 @@ def check_stuck_paused(g, cur, st: WaitState, respect_red_dots, ignore_red_dots)
             g.dismiss_popups_and_unpause()
             st.auto_unpaused += 1
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.check_stuck_paused', _exc)
+            _diag_warn('autopilot.turnloop.watchers.check_stuck_paused', _exc)
     st.stuck_paused = 0
 
 
@@ -252,7 +252,7 @@ def poll_assault_machines(g, cur, reasons):
             coastal_woke, coastal_event = True, c_res
             reasons.append(c_res.get("wake_reason") or "coastal_assault_triggered")
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\watchers.poll_assault_machines', _exc)
+        _diag_warn('autopilot.turnloop.watchers.poll_assault_machines', _exc)
     return paradrop_woke, paradrop_event, coastal_woke, coastal_event
 
 
@@ -300,7 +300,7 @@ def step_red_dots_and_obsolete(
                     for it in red_dot_blocking[:5]:
                         reasons.append("red_dot[%s]: %s" % (it["code"], it["title"]))
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.step_red_dots_and_obsolete', _exc)
+            _diag_warn('autopilot.turnloop.watchers.step_red_dots_and_obsolete', _exc)
 
     obsolete_unlocked = _detect_obsolete_on_tech_done(g, prev, cur, obs_acked, reasons)
     return cur, red_dot_blocking, obsolete_unlocked, ap_floor_woke
@@ -316,7 +316,7 @@ def _detect_obsolete_on_tech_done(g, prev, cur, obs_acked, reasons):
             if rset:
                 done_techs = [t for t in done_techs if t in rset]
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers._detect_obsolete_on_tech_done', _exc)
+            _diag_warn('autopilot.turnloop.watchers._detect_obsolete_on_tech_done', _exc)
     if not done_techs:
         return []
     try:
@@ -367,13 +367,13 @@ def step_housekeep_and_wartime(
         try:
             g.front_changes(enemy, reset=False)
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.step_housekeep_and_wartime', _exc)
+            _diag_warn('autopilot.turnloop.watchers.step_housekeep_and_wartime', _exc)
         st.war_baseline = True
     if st.last_war_tick is None or (now_h - st.last_war_tick) >= int(wartime_interval_days) * 24:
         try:
             st.war_changed += int((g.front_changes(enemy, reset=False) or {}).get("changed_count") or 0)
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\watchers.step_housekeep_and_wartime', _exc)
+            _diag_warn('autopilot.turnloop.watchers.step_housekeep_and_wartime', _exc)
         try:
             st.war_last = g.wartime_step(enemy, max_attacks=2)
             st.war_steps += 1

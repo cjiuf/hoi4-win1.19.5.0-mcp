@@ -87,41 +87,53 @@ def test_trade_win():
 
     # ... and that is genuinely the file order, not a guess.
     import config
-    path = os.path.join(config.find_game_dir(), "common", "resources",
-                        "00_resources.txt")
-    txt = io.open(path, encoding="utf-8", errors="replace").read()
-    order = re.findall(r"^\s*([a-z_]+)\s*=\s*\{", txt, re.M)
-    order = [x for x in order if x != "resources"]
-    check("00_resources.txt order matches RESOURCE_NAMES",
-          order == TW.RESOURCE_NAMES, "%r vs %r" % (order, TW.RESOURCE_NAMES))
+    gdir = config.find_game_dir()
+    if gdir:
+        path = os.path.join(gdir, "common", "resources", "00_resources.txt")
+        if os.path.isfile(path):
+            txt = io.open(path, encoding="utf-8", errors="replace").read()
+            order = re.findall(r"^\s*([a-z_]+)\s*=\s*\{", txt, re.M)
+            order = [x for x in order if x != "resources"]
+            check("00_resources.txt order matches RESOURCE_NAMES",
+                  order == TW.RESOURCE_NAMES, "%r vs %r" % (order, TW.RESOURCE_NAMES))
+        else:
+            print("  SKIP  00_resources.txt order check (file not present)")
+    else:
+        print("  SKIP  00_resources.txt order check (game dir not found)")
 
     # CResourceExchange really is the class the book points at.
-    import pedis
-    check("vtable 0x29D8E60 is CResourceExchange",
-          vt_class(0x29D8E60) == "CResourceExchange", str(vt_class(0x29D8E60)))
+    ex_cls = vt_class(0x29D8E60)
+    if ex_cls != "<no rtti_win>":
+        check("vtable 0x29D8E60 is CResourceExchange", ex_cls == "CResourceExchange", str(ex_cls))
+    else:
+        print("  SKIP  CResourceExchange RTTI check (rtti_win.pkl not cached)")
 
-    # The ctor allocates/clears 0xF0 bytes: `mov edx, 0xf0` at 0xD052C8.
-    check("CResourceExchange size is 0xF0 (ctor mov edx,0xf0)",
-          has(0xD052C8, "BA F0 00 00 00"))
+    if config.binary_path(required=False):
+        import pedis
+        # The ctor allocates/clears 0xF0 bytes: `mov edx, 0xf0` at 0xD052C8.
+        check("CResourceExchange size is 0xF0 (ctor mov edx,0xf0)",
+              has(0xD052C8, "BA F0 00 00 00"))
 
-    # CCreateTradeCommand proves the container: it is the only writer.
-    check("CCreateTradeCommand vtable +0x48 is CanExecute 0x16DABF0",
-          pedis.u64(0x2A5F388 + 0x48) - pedis.IMAGE_BASE == 0x16DABF0,
-          hex(pedis.u64(0x2A5F388 + 0x48)))
-    check("CCreateTradeCommand vtable +0x50 is Execute 0x16DA8A0",
-          pedis.u64(0x2A5F388 + 0x50) - pedis.IMAGE_BASE == 0x16DA8A0,
-          hex(pedis.u64(0x2A5F388 + 0x50)))
-    # Execute -> worker 0xD15640, and the worker is where every offset is used:
-    check("worker reads [rax+0x11F8] (CCountryResources)",
-          has(0xD1566E, "48 8B B0 F8 11 00 00"))
-    check("worker reads [rsi+0x728] (trade book data)",
-          has(0xD15681, "48 8B 86 28 07 00 00"))
-    check("worker reads slot size at +0x0C",
-          has(0xD1568C, "48 63 44 C8 0C"))
-    check("worker compares the partner tag at +0x88",
-          has(0xD156A3, "48 8D 8F 88 00 00 00"))
-    check("worker scales the amount by 100000 (imul r9,r15,0x186a0)",
-          has(0xD157DB, "4D 69 CF A0 86 01 00"))
+        # CCreateTradeCommand proves the container: it is the only writer.
+        check("CCreateTradeCommand vtable +0x48 is CanExecute 0x16DABF0",
+              pedis.u64(0x2A5F388 + 0x48) - pedis.IMAGE_BASE == 0x16DABF0,
+              hex(pedis.u64(0x2A5F388 + 0x48)))
+        check("CCreateTradeCommand vtable +0x50 is Execute 0x16DA8A0",
+              pedis.u64(0x2A5F388 + 0x50) - pedis.IMAGE_BASE == 0x16DA8A0,
+              hex(pedis.u64(0x2A5F388 + 0x50)))
+        # Execute -> worker 0xD15640, and the worker is where every offset is used:
+        check("worker reads [rax+0x11F8] (CCountryResources)",
+              has(0xD1566E, "48 8B B0 F8 11 00 00"))
+        check("worker reads [rsi+0x728] (trade book data)",
+              has(0xD15681, "48 8B 86 28 07 00 00"))
+        check("worker reads slot size at +0x0C",
+              has(0xD1568C, "48 63 44 C8 0C"))
+        check("worker compares the partner tag at +0x88",
+              has(0xD156A3, "48 8D 8F 88 00 00 00"))
+        check("worker scales the amount by 100000 (imul r9,r15,0x186a0)",
+              has(0xD157DB, "4D 69 CF A0 86 01 00"))
+    else:
+        print("  SKIP  CCreateTradeCommand PE checks (hoi4.exe not installed)")
 
 
 # ---------------------------------------------------------------- air wings
@@ -132,11 +144,13 @@ def test_air_ownership():
     check("SA_OWNER constant is 0x90", AW.SA_OWNER == 0x90)
     check("CAirWing vtable is 0x29F7748", AW.VT_AIRWING_MAIN == 0x29F7748)
     check("CAirWingPool vtable is 0x29F77D8", AW.VT_AIRWINGPOOL == 0x29F77D8)
-    check("vtable 0x29F7748 is CAirWing",
-          vt_class(AW.VT_AIRWING_MAIN) == "CAirWing", str(vt_class(AW.VT_AIRWING_MAIN)))
-    check("vtable 0x29F77D8 is CAirWingPool",
-          vt_class(AW.VT_AIRWINGPOOL) == "CAirWingPool",
-          str(vt_class(AW.VT_AIRWINGPOOL)))
+    wing_cls = vt_class(AW.VT_AIRWING_MAIN)
+    pool_cls = vt_class(AW.VT_AIRWINGPOOL)
+    if wing_cls != "<no rtti_win>":
+        check("vtable 0x29F7748 is CAirWing", wing_cls == "CAirWing", str(wing_cls))
+        check("vtable 0x29F77D8 is CAirWingPool", pool_cls == "CAirWingPool", str(pool_cls))
+    else:
+        print("  SKIP  CAirWing/CAirWingPool RTTI check (rtti_win.pkl not cached)")
 
     # 离线行为验证：german_wings 接受显式 tag 并委托 country_wings，
     # 严格按 CStrategicAir+0x90 == tag_id 过滤，绝不按 id-1 连续段猜测。

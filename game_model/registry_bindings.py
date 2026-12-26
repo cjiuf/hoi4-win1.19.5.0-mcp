@@ -96,7 +96,7 @@ def op_hide_decryption(game: Any, args: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @operation(
-    action="transport_unit",
+    action="transport_units",
     tool="hoi4_transport_units",
     capability="military",
     tier=1,
@@ -113,6 +113,7 @@ def op_hide_decryption(game: Any, args: Dict[str, Any]) -> Dict[str, Any]:
         "dry_run": _BOOL,
     },
     required=("target_province",),
+    aliases={"target": "target_province", "source": "source_province"},
 )
 def op_transport_units(game: Any, args: Dict[str, Any]) -> Dict[str, Any]:
     return _tu.transport_units(
@@ -136,6 +137,11 @@ def op_transport_units(game: Any, args: Dict[str, Any]) -> Dict[str, Any]:
     write=False,
     description="Read-only live COperationsDatabase catalog mapping operation keys to integer operation IDs.",
     properties={"filter_text": _STR},
+    aliases={"filter": "filter_text"},
 )
 def op_operations_catalog(game: Any, args: Dict[str, Any]) -> Dict[str, Any]:
-    return _oc.list_operations_catalog(game, filter_text=str(args.get("filter_text") or ""))
+    rows = _oc.read_live_operations_catalog(game)
+    flt = str(args.get("filter_text") or "").strip().lower()
+    if flt:
+        rows = [r for r in rows if flt in str(r.get("key") or "").lower()]
+    return {"ok": True, "count": len(rows), "operations": rows}

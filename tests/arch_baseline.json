@@ -5,8 +5,8 @@
     "max_new_file_loc": 500
   },
   "calling_root_layout": {
-    "py_files": 90,
-    "private_py_files": 11
+    "py_files": 89,
+    "private_py_files": 9
   },
   "giant_files": {},
   "giant_funcs": {},

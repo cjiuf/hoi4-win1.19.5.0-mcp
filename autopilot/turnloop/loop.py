@@ -146,7 +146,7 @@ class TurnLoop:
             if ok:
                 return True
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\loop._force_pause_safe', _exc)
+            _diag_warn('autopilot.turnloop.loop._force_pause_safe', _exc)
         try:
             import session as _sess
             p = getattr(g, "p", None)
@@ -156,7 +156,7 @@ class TurnLoop:
                     p.write(idler + _sess.IDLER_PAUSED, b"\x01")
                     return bool(p.u8(idler + _sess.IDLER_PAUSED))
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\loop._force_pause_safe', _exc)
+            _diag_warn('autopilot.turnloop.loop._force_pause_safe', _exc)
         return None
 
     def wait(

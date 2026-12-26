@@ -104,7 +104,7 @@ def _infer_army_role(g, gptr, role, role_rules, army_roles):
                 army_roles[gptr] = inferred
                 return inferred
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\ticks_divisions._infer_army_role', _exc)
+        _diag_warn('autopilot.orders.ticks_divisions._infer_army_role', _exc)
     return "default"
 
 
@@ -123,7 +123,7 @@ def _find_candidate_groups(g, ctx, role, max_per_army, role_rules, army_roles):
             if _dr_ap.is_protected_army(g, _parse_ptr(gptr), ctx["tag"])[0]:
                 continue
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\ticks_divisions._find_candidate_groups', _exc)
+            _diag_warn('autopilot.orders.ticks_divisions._find_candidate_groups', _exc)
         g_role = army_roles.get(gptr) or str(grp.get("role") or "") or _infer_army_role(g, gptr, role, role_rules, army_roles)
         if role == "default" or g_role == role:
             cand_groups.append(grp)

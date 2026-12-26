@@ -156,7 +156,7 @@ def _check_war_cb_floors(g, st, ctx, prev_snap, cur_snap, triggers):
                     ),
                 })
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\kernel._check_war_cb_floors', _exc)
+            _diag_warn('autopilot.orders.kernel._check_war_cb_floors', _exc)
     elif not ctx.get("at_war"):
         st.setdefault("territory_ring", []).clear()
 

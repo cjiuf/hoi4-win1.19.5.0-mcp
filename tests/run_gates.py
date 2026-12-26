@@ -27,7 +27,7 @@ import time
 from typing import List, Optional, Tuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PYFLAKES_TARGETS = ("engine_abi", "game_model", "autopilot", "mcp_server", "mcp")
+PYFLAKES_TARGETS = ("engine_abi", "game_model", "autopilot", "arena", "mcp_server", "mcp")
 RUST_MANIFESTS = (
     ("rust:hoi4_bridge", "native/hoi4_bridge/Cargo.toml"),
     ("rust:hoi4_fastmem", "native/hoi4_fastmem/Cargo.toml"),

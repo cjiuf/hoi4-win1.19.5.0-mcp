@@ -110,19 +110,13 @@ def _exec_project_cmd(
     *, cmd_name: str, wait: float = 5.0,
 ) -> Dict[str, Any]:
     """统一的 P3.3 特别工程命令发送管道（收敛至 L0 `engine_abi.command.dispatch_command`）。"""
-    import struct as _st
     import cmdwin
-    from engine_abi.command import BASE_INIT, CommandSpec, dispatch_command
+    from engine_abi.command import CommandSpec, dispatch_command
 
-    base_buf = bytearray(int(size))
-    for off, fmt, val in BASE_INIT:
-        if off + _st.calcsize(fmt) <= len(base_buf):
-            _st.pack_into(fmt, base_buf, off, val)
     spec = CommandSpec(cls=cmd_name, vt=int(vt_rva), size=int(size), can_execute=int(canexec_rva))
     raw = dispatch_command(
         g, spec,
         field_writes=fields,
-        base_init=bytes(base_buf),
         seconds=min(2.5, float(wait or 5.0)),
         backend=cmdwin,
     )
@@ -273,7 +267,7 @@ def select_prototype_reward(g: Any, project_instance_handle: Any, reward_id: int
                             dry_run: bool = False, wait: float = 5.0,
                             option_token_id: Optional[int] = None) -> Dict[str, Any]:
     """选择特别工程原型迭代奖励选项（CPrototypeRewardOptionCommand，+0x34 为 option_token_id）。"""
-    from _projects_rewards import lookup_rewards_for_project, resolve_option_token_id
+    from pe_sub.projects_rewards import lookup_rewards_for_project, resolve_option_token_id
     co = g._c(tag)
     proj_h = _pack_handle(project_instance_handle)
     if not proj_h:

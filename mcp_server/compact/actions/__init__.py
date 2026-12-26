@@ -39,7 +39,20 @@ def parse_ptr_list(divs_raw):
     ]
 
 
-def dispatch_action(g, op, args, tag):
+def _dispatch_l1_registry(reg, g, op, args, tag, *, capabilities=None):
+    """通过 L1 `game_model.REGISTRY` 分发动作，并自动为写命令绑定默认 cmdwin 通道。"""
+    spec = reg.action_spec(op)
+    args_with_tag = dict(args)
+    if tag and not args_with_tag.get("tag"):
+        args_with_tag["tag"] = tag
+    backend = None
+    if spec is not None and spec.write:
+        import cmdwin
+        backend = cmdwin
+    return reg.dispatch_action(g, op, args_with_tag, capabilities=capabilities, backend=backend)
+
+
+def dispatch_action(g, op, args, tag, *, capabilities=None):
     """将单条高层 Plan 动词归一化校验后路由至对应领域处理器。"""
     norm, errs = _normalize_action_args(op, args)
     if errs:
@@ -48,22 +61,37 @@ def dispatch_action(g, op, args, tag):
     fn = ACTION_HANDLERS.get(op)
     if fn is not None:
         return fn(g, norm, t)
-    # 统一 L1 game_model `@operation` 注册表路由
+    # 统一 L1 game_model `@operation` 注册表路由（兼容动态注册动作）
     try:
         from game_model import ensure_operations_loaded
         reg = ensure_operations_loaded()
     except ImportError:
         reg = None
     if reg is not None and reg.action_spec(op) is not None:
-        args_with_tag = dict(norm)
-        if t and not args_with_tag.get("tag"):
-            args_with_tag["tag"] = t
-        return reg.dispatch_action(g, op, args_with_tag)
+        return _dispatch_l1_registry(reg, g, op, norm, t, capabilities=capabilities)
     raise ValueError("unsupported op: %s" % op)
 
 
-# 导入各领域子模块触发装饰器注册
+def _bind_l1_registry_actions() -> None:
+    """将 L1 `game_model.REGISTRY` 已声明的 Compact 动作自动桥接至 `ACTION_HANDLERS` 单源。"""
+    try:
+        from game_model import ensure_operations_loaded
+        reg = ensure_operations_loaded()
+    except ImportError:
+        return
+    for action_name in reg.action_names():
+        if action_name in ACTION_HANDLERS:
+            continue
+
+        def _bridge(g, args, t, _op=action_name, _reg=reg):
+            return _dispatch_l1_registry(_reg, g, _op, args, t)
+
+        ACTION_HANDLERS[action_name] = _bridge
+
+
+# 导入各领域子模块触发装饰器注册，并桥接 L1 `@operation` 声明式动作
 from . import diplomacy, economy, military, politics, system
+_bind_l1_registry_actions()
 
 __all__ = [
     "ACTION_HANDLERS",

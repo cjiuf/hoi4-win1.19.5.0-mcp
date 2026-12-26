@@ -432,12 +432,26 @@ def _t_templates(g, q, tag):
     return {"ok": True, "tag": tag, "count": len(enriched), "templates": enriched}
 
 
+def _load_l1_registry():
+    try:
+        from game_model import ensure_operations_loaded
+        return ensure_operations_loaded()
+    except ImportError:
+        return None
+
+
 def _run_inspect_one(g, topic, q, tag):
-    """按注册表分发单条深查主题。"""
+    """按注册表分发单条深查主题（未命中内置表时自动回落 L1 `@operation` topic）。"""
     fn = TOPIC_HANDLERS.get(topic)
-    if fn is None:
-        raise ValueError("unknown topic: %s" % topic)
-    return fn(g, q, tag)
+    if fn is not None:
+        return fn(g, q, tag)
+    reg = _load_l1_registry()
+    if reg is not None and reg.topic_spec(topic) is not None:
+        query = dict(q or {})
+        if tag and not query.get("tag"):
+            query["tag"] = tag
+        return reg.dispatch_topic(g, topic, query)
+    raise ValueError("unknown topic: %s" % topic)
 
 
 def inspect_topics(g, queries, max_queries=MAX_INSPECT_QUERIES, tag=None):
@@ -447,15 +461,19 @@ def inspect_topics(g, queries, max_queries=MAX_INSPECT_QUERIES, tag=None):
     truncated = len(queries) > max_queries
     results = []
     run_one = _runner_attr("_run_inspect_one", _run_inspect_one)
+    reg = _load_l1_registry()
+    allowed = set(ALLOWED_INSPECT_TOPICS)
+    if reg is not None:
+        allowed.update(reg.topic_names())
     for q in queries[:max_queries]:
         if not isinstance(q, dict) or not q.get("topic"):
             results.append({"ok": False, "error": "查询项缺少 topic", "query": q})
             continue
         topic = str(q["topic"]).strip().lower()
-        if topic not in ALLOWED_INSPECT_TOPICS:
+        if topic not in allowed:
             results.append({
                 "ok": False, "topic": topic,
-                "error": "不支持的 topic；允许值: " + ", ".join(sorted(ALLOWED_INSPECT_TOPICS)),
+                "error": "不支持的 topic；允许值: " + ", ".join(sorted(allowed)),
             })
             continue
         try:

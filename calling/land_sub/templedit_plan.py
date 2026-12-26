@@ -1,7 +1,7 @@
 """编制编辑器网格差异规划辅助模块（将原 `_pe_plan` 拆为清晰的无状态步骤）。"""
 from __future__ import annotations
 
-from _templedit_grid import apply_slot_addition
+from .templedit_grid import apply_slot_addition
 
 
 def _resolve_pool(g, tag, country_pool_fn, live_pool_fn):

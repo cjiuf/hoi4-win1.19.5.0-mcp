@@ -78,7 +78,7 @@ def deployment_status(g):
             if target > 0 and prog >= target * 0.995:
                 ready += 1
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot.deployment_status', _exc)
+            _diag_warn('autopilot.turnloop.snapshot.deployment_status', _exc)
     return {"queued": len(q), "ready": ready}
 
 
@@ -161,7 +161,7 @@ def _snap_focus(g, s):
         if fp.get("percent") is not None:
             s["focus_percent"] = fp.get("percent")
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\snapshot._snap_focus', _exc)
+        _diag_warn('autopilot.turnloop.snapshot._snap_focus', _exc)
 
 
 def _snap_wargoals(g, s):
@@ -171,13 +171,13 @@ def _snap_wargoals(g, s):
         src = s["enemies"] if ("enemies" in s and s["enemies"] is not None) else (combat.enemy_tags(g, me) or ())
         enemies_now = {str(x).upper() for x in src if x}
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\snapshot._snap_wargoals', _exc)
+        _diag_warn('autopilot.turnloop.snapshot._snap_wargoals', _exc)
     non_decl = set(enemies_now)
     try:
         import diplomacy as _dip
         non_decl |= set(_dip.non_declarable_friendly_tags(g, tag=me) or ())
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\snapshot._snap_wargoals', _exc)
+        _diag_warn('autopilot.turnloop.snapshot._snap_wargoals', _exc)
     try:
         import diplomacy as _dip
         wg_rows, wg_ok = _dip.country_wargoals_fast(g, tag=me, valid_only=True)
@@ -188,7 +188,7 @@ def _snap_wargoals(g, s):
                 if r.get("target_tag") and str(r.get("target_tag") or "").upper() not in non_decl
             )
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\snapshot._snap_wargoals', _exc)
+        _diag_warn('autopilot.turnloop.snapshot._snap_wargoals', _exc)
     try:
         import diplomacy as _dip
         just_rows = _dip.justifying_fast(g, tag=me) or []
@@ -198,7 +198,7 @@ def _snap_wargoals(g, s):
             if r.get("target") and str(r.get("target") or "").upper() not in non_decl
         )
     except Exception as _exc:
-        _diag_warn('autopilot\\turnloop\\snapshot._snap_wargoals', _exc)
+        _diag_warn('autopilot.turnloop.snapshot._snap_wargoals', _exc)
 
 
 def _snap_misc_signals(g, s, signals):
@@ -211,30 +211,30 @@ def _snap_misc_signals(g, s, signals):
             )
             s["research_free"] = sum(1 for sl in slots if not sl.get("slot_busy"))
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_misc_signals', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_misc_signals', _exc)
     if "decisions" in signals:
         try:
             s["decisions"] = frozenset(
                 d.get("key") for d in g.decisions(which="visible", rich=True) if d.get("mine", True)
             )
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_misc_signals', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_misc_signals', _exc)
     if "events" in signals:
         try:
             import events_win as _ew
             s["events"] = frozenset(str(r.get("event_id")) for r in (_ew.pending(g) or []) if r.get("event_id"))
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_misc_signals', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_misc_signals', _exc)
     if "production" in signals or "construction" in signals:
         try:
             s["factories"] = factory_status(g)
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_misc_signals', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_misc_signals', _exc)
     if "deployment" in signals:
         try:
             s["deployment"] = deployment_status(g)
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_misc_signals', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_misc_signals', _exc)
 
 
 def _snap_war_and_housekeep(g, s, signals):
@@ -245,7 +245,7 @@ def _snap_war_and_housekeep(g, s, signals):
             s["combats"] = len(recs)
             s["combat_provinces"] = frozenset(r["province"] for r in recs)
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_war_and_housekeep', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_war_and_housekeep', _exc)
     if "peace" in signals or "war" in signals:
         try:
             import peacewin as _pw
@@ -258,7 +258,7 @@ def _snap_war_and_housekeep(g, s, signals):
         try:
             s["political_power"] = g.player().political_power
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_war_and_housekeep', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_war_and_housekeep', _exc)
     if "housekeep" in signals:
         try:
             slots, fs = g.research_slots(), factory_status(g)
@@ -271,7 +271,7 @@ def _snap_war_and_housekeep(g, s, signals):
                 "unassigned": len(g.unassigned_divisions()),
             }
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot._snap_war_and_housekeep', _exc)
+            _diag_warn('autopilot.turnloop.snapshot._snap_war_and_housekeep', _exc)
 
 
 def snapshot(g, signals=ALL_SIGNALS):
@@ -285,7 +285,7 @@ def snapshot(g, signals=ALL_SIGNALS):
         try:
             s["date_raw"] = g.date_raw()
         except Exception as _exc:
-            _diag_warn('autopilot\\turnloop\\snapshot.snapshot', _exc)
+            _diag_warn('autopilot.turnloop.snapshot.snapshot', _exc)
     try:
         s["tag"] = g.player_tag()
     except Exception:

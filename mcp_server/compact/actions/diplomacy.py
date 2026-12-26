@@ -189,34 +189,3 @@ def _act_send_volunteer(g, args, t):
         dry_run=bool(args.get("dry_run", False)),
         cmdwin_mod=cmdwin,
     )
-
-
-@register_action("set_decryption")
-def _act_set_decryption(g, args, t):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.set_decryption(
-        g, str(args["target"]).upper(),
-        start=bool(args.get("start", True)), tag=t,
-        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
-    )
-
-
-@register_action("activate_decryption_bonus")
-def _act_activate_decryption_bonus(g, args, t):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.activate_decryption_bonus(
-        g, str(args["target"]).upper(), tag=t,
-        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
-    )
-
-
-@register_action("hide_decryption")
-def _act_hide_decryption(g, args, t):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.hide_decryption(
-        g, str(args["target"]).upper(), tag=t,
-        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
-    )

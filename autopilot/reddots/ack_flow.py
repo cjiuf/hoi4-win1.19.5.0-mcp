@@ -66,7 +66,7 @@ def _compute_ack_tier_and_days(code: str, matched: Optional[Dict[str, Any]], sno
                 try:
                     days = max(1, min(int(snooze_days), eff_cap))
                 except Exception as _exc:
-                    _diag_warn('autopilot\\reddots\\ack_flow._compute_ack_tier_and_days', _exc)
+                    _diag_warn('autopilot.reddots.ack_flow._compute_ack_tier_and_days', _exc)
     return ack_tier, days
 
 

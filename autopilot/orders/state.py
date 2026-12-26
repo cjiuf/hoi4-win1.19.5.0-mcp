@@ -68,7 +68,7 @@ def _load_persisted():
                 continue
             _MEM_STATES[key] = st
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\state._load_persisted', _exc)
+        _diag_warn('autopilot.orders.state._load_persisted', _exc)
 
 
 def _save_persisted():
@@ -81,7 +81,7 @@ def _save_persisted():
             json.dump(payload, fh, ensure_ascii=False, indent=2)
         os.replace(tmp, path)
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\state._save_persisted', _exc)
+        _diag_warn('autopilot.orders.state._save_persisted', _exc)
 
 
 def _check_session_continuity(g, st):
@@ -157,7 +157,7 @@ def _read_ack_baselines(g, tag):
             if pol.get("political_power") is not None:
                 out["political_power"] = float(pol["political_power"])
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\state._read_ack_baselines', _exc)
+        _diag_warn('autopilot.orders.state._read_ack_baselines', _exc)
     return out
 
 
@@ -193,7 +193,7 @@ def _sync_ack_state_locked(g, st, d, my_tag, cur_base, reason, extend_max_days):
                 st["territory_ring"] = [[int(d["raw"]) // 24, int(d["raw"]), int(cur_land)]]
                 synced["territory_provinces"] = int(cur_land)
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\state._sync_ack_state_locked', _exc)
+            _diag_warn('autopilot.orders.state._sync_ack_state_locked', _exc)
     st["last_wake_trigger"] = None
     if reason:
         jdet = {"reason": str(reason)[:200], "extend_max_days": extended}

@@ -95,8 +95,8 @@ class OperationRegistry:
         return sorted(self._tools)
 
     def validate_args(self, spec: OperationSpec, raw_args: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:
-        """归一化参数别名并按 schema 校验必填项与基础类型。"""
-        args = dict(raw_args or {})
+        """剥离内部保留键、归一化参数别名并按 schema 校验必填项与基础类型。"""
+        args = {k: v for k, v in (raw_args or {}).items() if not str(k).startswith("_")}
         for old_k, new_k in spec.aliases.items():
             if old_k in args and new_k not in args:
                 args[new_k] = args.pop(old_k)
@@ -116,6 +116,7 @@ class OperationRegistry:
         raw_args: Dict[str, Any],
         *,
         capabilities: Any = None,
+        backend: Any = None,
     ) -> Dict[str, Any]:
         """按注册表分发单条 Compact Plan DSL 动作，自动执行能力门禁与参数校验。"""
         spec = self._actions.get(action_name)
@@ -126,6 +127,30 @@ class OperationRegistry:
         args, err = self.validate_args(spec, raw_args)
         if err:
             return {"ok": False, "error": err, "action": action_name}
+        if spec.write and backend is not None:
+            args["_backend"] = backend
+        return spec.handler(game, args)
+
+    def dispatch_tool(
+        self,
+        game: Any,
+        tool_name: str,
+        raw_args: Dict[str, Any],
+        *,
+        capabilities: Any = None,
+        backend: Any = None,
+    ) -> Dict[str, Any]:
+        """按注册表分发单条 Full 模式 MCP 工具调用，自动隔离内部控制参数并校验 schema。"""
+        spec = self._tools.get(tool_name)
+        if spec is None:
+            return {"ok": False, "error": f"unregistered L1 tool: {tool_name}"}
+        if capabilities is not None and not capabilities.is_available(spec.capability):
+            return {"ok": False, "error": f"能力域 {spec.capability!r} 在当前游戏版本已熔断", "tool": tool_name}
+        args, err = self.validate_args(spec, raw_args)
+        if err:
+            return {"ok": False, "error": err, "tool": tool_name}
+        if spec.write and backend is not None:
+            args["_backend"] = backend
         return spec.handler(game, args)
 
     def dispatch_topic(

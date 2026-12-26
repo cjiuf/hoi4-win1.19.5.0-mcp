@@ -27,7 +27,7 @@ jobs:
         run: python -m pip install --upgrade pip pyflakes
 
       - name: Run unified Python gates
-        run: python tests/run_gates.py --with-pyflakes
+        run: python tests/run_gates.py --with-pyflakes --no-legacy
 
   rust-tests:
     name: Rust 核心底座单测 (windows-latest)

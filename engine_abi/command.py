@@ -151,6 +151,21 @@ def _resolve_backend(backend: Any) -> Any:
     return chosen
 
 
+def _build_header_blob(spec: CommandSpec, image_base: int, base_init: Optional[bytes]) -> bytes:
+    """组装命令初始内存块（默认自动填充 CCommand 基类 BASE_INIT 并写入 +0x00 虚表指针）。"""
+    buf = bytearray(spec.size)
+    if base_init is not None:
+        chunk = bytes(base_init)[: spec.size]
+        buf[: len(chunk)] = chunk
+    else:
+        for off, fmt, val in BASE_INIT:
+            if off + struct.calcsize(fmt) <= spec.size:
+                struct.pack_into(fmt, buf, off, val)
+    if spec.size >= 8:
+        struct.pack_into("<Q", buf, 0, int(image_base) + int(spec.vt))
+    return bytes(buf)
+
+
 def _prepare_cmd_memory(
     game: Any,
     backend: Any,
@@ -166,10 +181,7 @@ def _prepare_cmd_memory(
         return 0, []
     aux_ptrs: list[int] = []
     try:
-        p.write(cmd_ptr, b"\x00" * spec.size)
-        if base_init:
-            p.write(cmd_ptr, base_init[: spec.size])
-        p.write(cmd_ptr, struct.pack("<Q", p.base + spec.vt))
+        p.write(cmd_ptr, _build_header_blob(spec, p.base, base_init))
         _write_fields(p, cmd_ptr, field_writes)
         if string_fields:
             aux_ptrs.extend(_write_stdstring_fields(game, backend, cmd_ptr, string_fields))

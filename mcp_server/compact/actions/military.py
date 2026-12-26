@@ -338,21 +338,3 @@ def _act_set_area_defense_setting(g, args, t):
         tag=t,
         dry_run=bool(args.get("dry_run", False)),
     )
-
-
-@register_action("transport_units")
-def _act_transport_units(g, args, t):
-    import cmdwin
-    from game_model import transport_unit as _tu
-    return _tu.transport_units(
-        g,
-        int(args["target_province"]),
-        divisions=args.get("divisions"),
-        orders_group=args.get("orders_group"),
-        source_province=args.get("source_province"),
-        force_move=bool(args.get("force_move", False)),
-        clear_existing=bool(args.get("clear_existing", True)),
-        tag=t,
-        dry_run=bool(args.get("dry_run", False)),
-        backend=cmdwin,
-    )

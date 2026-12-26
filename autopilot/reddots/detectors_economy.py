@@ -119,7 +119,7 @@ def _read_manpower(c: Any) -> Optional[float]:
             if isinstance(ms, (int, float)):
                 return float(ms)
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\detectors_economy._read_manpower', _exc)
+        _diag_warn('autopilot.reddots.detectors_economy._read_manpower', _exc)
     return None
 
 
@@ -130,7 +130,7 @@ def detect_training_balance(ctx: RedDotContext) -> List[Dict[str, Any]]:
         stock_totals = (ctx.g.equipment_stockpile(ctx.tag) or {}).get("totals_by_equipment") or {}
         rifles = sum(float(v or 0.0) for k, v in stock_totals.items() if "infantry_equipment" in str(k).lower())
     except Exception as _exc:
-        _diag_warn('autopilot\\reddots\\detectors_economy.detect_training_balance', _exc)
+        _diag_warn('autopilot.reddots.detectors_economy.detect_training_balance', _exc)
     if rifles is None:
         return []
 
@@ -169,7 +169,7 @@ def detect_training_balance(ctx: RedDotContext) -> List[Dict[str, Any]]:
                 if ratios:
                     avg_eq = sum(ratios) / len(ratios)
             except Exception as _exc:
-                _diag_warn('autopilot\\reddots\\detectors_economy.detect_training_balance', _exc)
+                _diag_warn('autopilot.reddots.detectors_economy.detect_training_balance', _exc)
         if low_rifles or (avg_eq is not None and avg_eq < float(ctx.config["deficit_equip_ratio_max"]) and zero_core):
             conv_bd = [
                 {k: cv.get(k) for k in ("ptr", "template", "lines", "progress", "equipment_ratio", "stall_reason")}

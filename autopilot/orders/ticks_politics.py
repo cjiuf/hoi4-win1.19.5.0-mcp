@@ -52,7 +52,7 @@ def _focus_block_why(g, fk, tag, blocked_list):
             if r:
                 return r
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\ticks_politics._focus_block_why', _exc)
+            _diag_warn('autopilot.orders.ticks_politics._focus_block_why', _exc)
     return "not selectable right now"
 
 
@@ -189,7 +189,7 @@ def _load_avail_research(g, ctx, max_ahead):
             if rows:
                 return rows
         except Exception as _exc:
-            _diag_warn('autopilot\\orders\\ticks_politics._load_avail_research', _exc)
+            _diag_warn('autopilot.orders.ticks_politics._load_avail_research', _exc)
     out = []
     try:
         import techdata as _td
@@ -204,7 +204,7 @@ def _load_avail_research(g, ctx, max_ahead):
             if ahead <= max_ahead + 1e-6:
                 out.append({"key": nm, "start_year": ti["start_year"], "ahead_years": round(ahead, 2), "category": ti["category"], "xor": ti["xor"], "score": 0})
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\ticks_politics._load_avail_research', _exc)
+        _diag_warn('autopilot.orders.ticks_politics._load_avail_research', _exc)
     return out
 
 

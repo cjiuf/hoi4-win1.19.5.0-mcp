@@ -309,6 +309,8 @@ try:
 except ImportError:
     _register_live_proc_type = None
 
+__all__ = ["Backend", "find_pid", "Proc"]
+
 
 if __name__ == "__main__":
     p = Proc()

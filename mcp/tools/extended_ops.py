@@ -9,19 +9,16 @@ _STR_ARR = {"type": "array", "items": _STR}
 
 
 def _dispatch_registry_tool(tool_name: str, a: dict):
-    import cmdwin
     from game_model import ensure_operations_loaded
     reg = ensure_operations_loaded()
     spec = reg.tool_spec(tool_name)
     if spec is None:
         return {"ok": False, "error": f"unregistered L1 tool: {tool_name}"}
-    payload = dict(a or {})
+    backend = None
     if spec.write:
-        payload["_backend"] = cmdwin
-    args, err = reg.validate_args(spec, payload)
-    if err:
-        return {"ok": False, "error": err, "tool": tool_name}
-    return spec.handler(game(), args)
+        import cmdwin
+        backend = cmdwin
+    return reg.dispatch_tool(game(), tool_name, a or {}, backend=backend)
 
 
 @tool(

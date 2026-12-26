@@ -102,7 +102,7 @@ def _compute_surplus_ratios(lines, mil, stock_t, total_mil, divs_n, thresh):
             if "line" in srow and val is not None:
                 ratios[int(srow["line"])] = float(val)
     except Exception as _exc:
-        _diag_warn('autopilot\\orders\\ticks_production._compute_surplus_ratios', _exc)
+        _diag_warn('autopilot.orders.ticks_production._compute_surplus_ratios', _exc)
     inf_safe = max(12000.0, max(divs_n, 24) * 150.0)
     inf_stock = sum(float(v or 0.0) for k, v in stock_t.items() if _prod_group(k) == "inf")
     if inf_stock >= inf_safe * thresh:

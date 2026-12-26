@@ -181,7 +181,7 @@ def _read_project_pool(g: Any, p: Any, ps: int, tag_id: int, project_limit: int,
         return projects, 0
 
     lim = min(p_cnt, max(1, int(project_limit or 64)))
-    from _projects_rewards import enrich_project_entry
+    from .projects_rewards import enrich_project_entry
     from game_model.special_projects_meta import load_special_project_defs
     sp_defs = load_special_project_defs(g)
     mapped_sp = len(sp_defs) == p_cnt

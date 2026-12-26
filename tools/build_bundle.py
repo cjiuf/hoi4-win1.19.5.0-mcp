@@ -57,7 +57,10 @@ SKIP_FILES = {
 BIG_PKL_LIMIT = 1 << 20          # 1 MB
 
 # only these top-level trees go in
-TREES = ["assets", "calling", "mcp", "native", "research", "docs", "tests"]
+TREES = [
+    "assets", "engine_abi", "game_model", "autopilot", "arena",
+    "mcp_server", "calling", "mcp", "native", "research", "docs", "tests",
+]
 ROOT_FILES = ["README.md", "README_EN.md", "INSTALL.md", "requirements.txt", "LICENSE", "clausewitz.py"]
 DOCS = []
 
@@ -74,6 +77,8 @@ def walk():
     picked = []
     for tree in TREES:
         base = os.path.join(ROOT, tree)
+        if not os.path.isdir(base):
+            continue
         for dirpath, dirnames, filenames in os.walk(base):
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
             for fn in filenames:

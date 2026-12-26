@@ -23,7 +23,6 @@ named -- no per-command ctor port.
 from __future__ import annotations
 
 import os
-import pickle
 import re
 import struct
 import sys
