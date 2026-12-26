@@ -134,11 +134,11 @@ class _Win32PipeIO:
         last_err = 0
         while time.monotonic() < deadline:
             handle = k32.CreateFileW(pipe_name, generic_rw, 0, None, open_existing, 0, None)
-            if handle != invalid:
+            if handle and handle != invalid:
                 break
             last_err = ctypes.get_last_error()
             time.sleep(0.03)
-        if handle == invalid:
+        if not handle or handle == invalid:
             raise BridgeError(f"连接 Named Pipe 失败: {pipe_name} (winerr={last_err})")
         self._handle = handle
 
@@ -228,6 +228,8 @@ def attach_dll(pid: int, dll_path: Optional[str] = None, wait_timeout_s: float =
     k32.CreateRemoteThread.restype = wintypes.HANDLE
     k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
     k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.GetExitCodeThread.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.GetExitCodeThread.restype = wintypes.BOOL
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.CloseHandle.restype = wintypes.BOOL
 
@@ -239,6 +241,7 @@ def attach_dll(pid: int, dll_path: Optional[str] = None, wait_timeout_s: float =
     wide_bytes = (resolved_dll + "\x00").encode("utf-16le")
     remote_buf = None
     hthread = None
+    safe_to_free_remote = True
     try:
         remote_buf = k32.VirtualAllocEx(hproc, None, len(wide_bytes), 0x3000, 0x04)
         if not remote_buf:
@@ -253,11 +256,18 @@ def attach_dll(pid: int, dll_path: Optional[str] = None, wait_timeout_s: float =
         hthread = k32.CreateRemoteThread(hproc, None, 0, load_lib, remote_buf, 0, ctypes.byref(tid))
         if not hthread:
             raise BridgeError(f"CreateRemoteThread 失败 (winerr={ctypes.get_last_error()})")
-        k32.WaitForSingleObject(hthread, 5000)
+        wait_rc = int(k32.WaitForSingleObject(hthread, 10000))
+        if wait_rc != 0:
+            # 远程 LoadLibraryW 仍在运行，绝不可释放其正在读取的路径缓冲以防目标进程 UAF 崩溃
+            safe_to_free_remote = False
+            raise BridgeError(f"远程 LoadLibraryW 线程等待超时 (wait_rc={wait_rc})")
+        exit_code = wintypes.DWORD(0)
+        if k32.GetExitCodeThread(hthread, ctypes.byref(exit_code)) and exit_code.value == 0:
+            raise BridgeError(f"目标进程 LoadLibraryW 返回 NULL，请检查 DLL 架构或运行库依赖: {resolved_dll}")
     finally:
         if hthread:
             k32.CloseHandle(hthread)
-        if remote_buf:
+        if remote_buf and safe_to_free_remote:
             k32.VirtualFreeEx(hproc, remote_buf, 0, 0x8000)
         k32.CloseHandle(hproc)
 

@@ -197,7 +197,8 @@ class TestM3ProvidersAndTelemetry(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertIn("Bearer k-oa", calls[0][1]["Authorization"])
         self.assertEqual(calls[1][1]["x-api-key"], "k-ant")
-        self.assertIn("key=k-gem", calls[2][0])
+        self.assertEqual(calls[2][1]["x-goog-api-key"], "k-gem")
+        self.assertNotIn("k-gem", calls[2][0])
 
         # 缺 Key 时启用降级启发式应平滑返回而非崩溃
         with mock.patch.dict(os.environ, {}, clear=True):

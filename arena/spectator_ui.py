@@ -138,7 +138,7 @@ function renderState(d) {
     const c = latest[t] || {};
     const r = roster[t] || {};
     const col = r.color || "#38bdf8";
-    const war = c.at_war ? `<span style="color:#ef4444">交战(${(c.enemies||[]).join(",")})</span>` : `<span style="color:#22c55e">和平</span>`;
+    const war = c.at_war ? `<span style="color:#ef4444">交战(${esc((c.enemies||[]).join(","))})</span>` : `<span style="color:#22c55e">和平</span>`;
     return `<tr><td><span class="dot" style="background:${esc(col)}"></span><b>${esc(t)}</b></td><td>${esc(r.model_label||"")}</td><td>${c.civ||0} / ${c.mic||0} / ${c.dockyards||0}</td><td>${c.divisions||0}</td><td>${c.states||0}</td><td>${c.cq_len||0}</td><td>${war}</td></tr>`;
   }).join("");
 

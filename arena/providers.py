@@ -220,9 +220,11 @@ def _call_provider_text(
     if spec.provider == "gemini":
         tmpl = spec.base_url or _DEFAULT_URLS["gemini"]
         url = tmpl.format(model=spec.model)
-        sep = "&" if "?" in url else "?"
-        url = f"{url}{sep}key={api_key}"
-        headers = {"Content-Type": "application/json"}
+        # 通过请求头 x-goog-api-key 鉴权，避免把密钥拼进 URL query 在错误日志中泄露
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        }
         body = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],

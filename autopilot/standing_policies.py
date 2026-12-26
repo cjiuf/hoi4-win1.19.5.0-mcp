@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 _EQUIPMENT_ALIASES: Dict[str, Tuple[str, ...]] = {
     "fighter": ("fighter", "small_plane_airframe", "cv_small_plane_airframe"),
@@ -128,7 +128,7 @@ def _line_resource_blocked(line: Mapping[str, Any], shortages: Mapping[str, floa
 
 
 def _line_cap(line: Mapping[str, Any], *, is_naval: bool, max_per_line: int) -> int:
-    explicit = line.get("line_cap")
+    explicit = line.get("line_cap") if line.get("line_cap") is not None else line.get("max_dockyards")
     if explicit is not None and int(explicit) > 0:
         return int(explicit)
     if not is_naval:
@@ -275,16 +275,27 @@ def plan_research_assignments(
     slots: Sequence[Mapping[str, Any]],
     available_techs: Sequence[Mapping[str, Any]],
     policy: Optional[ResearchAutoPolicy] = None,
+    *,
+    existing_techs: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
-    """纯函数为所有空科研槽规划 3 层优先级续研清单，返回 `[{slot, tech_key, reason}]`。"""
+    """纯函数为所有空科研槽规划 3 层优先级续研清单（含已研/在研/同批 XOR 互斥拦截）。"""
     pol = policy or ResearchAutoPolicy()
     empty_slots = [int(s["slot"]) for s in slots if isinstance(s, Mapping) and not s.get("slot_busy") and s.get("slot") is not None]
     if not empty_slots or not available_techs:
         return []
 
+    existing_set = {str(k).strip() for k in (existing_techs or ()) if str(k).strip()}
+    for s in slots:
+        if isinstance(s, Mapping) and s.get("researching"):
+            existing_set.add(str(s["researching"]).strip())
+
     by_key = {str(t.get("key")): t for t in available_techs if isinstance(t, Mapping) and t.get("key")}
     picked_keys: set = set()
     blocked_xor: set = set()
+    for k, t in by_key.items():
+        xor_peers = {str(x).strip() for x in (t.get("xor") or ()) if str(x).strip()}
+        if (k in existing_set) or (xor_peers & existing_set):
+            blocked_xor.add(k)
     assignments: List[Dict[str, Any]] = []
 
     def _can_pick(k: str) -> bool:

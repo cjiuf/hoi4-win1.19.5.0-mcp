@@ -8,6 +8,12 @@ from arena.agent import (
     apply_ai_masks,
     clear_ai_masks,
 )
+from arena.cli import (
+    build_arg_parser,
+    parse_country_specs,
+    probe_gateway_models,
+    run_arena_cli,
+)
 from arena.clocks import (
     IdlerPauseController,
     LockstepDriver,
@@ -40,8 +46,12 @@ __all__ = [
     "RealtimeAsyncDriver",
     "SpectatorWebServer",
     "apply_ai_masks",
+    "build_arg_parser",
     "build_llm_brain",
     "build_strategy_prompt",
     "clear_ai_masks",
     "parse_brain_decision",
+    "parse_country_specs",
+    "probe_gateway_models",
+    "run_arena_cli",
 ]

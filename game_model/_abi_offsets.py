@@ -105,8 +105,8 @@ def read_array_ptrs(proc: Any, obj_ptr: int, arr_off: int, *, limit: int = 2048)
     if not obj_ptr or proc is None:
         return []
     sc = load_scalars()
-    data_off = int(sc.get("PDXARRAY_DATA", 0x08))
-    size_off = int(sc.get("PDXARRAY_SIZE", 0x14))
+    data_off = int(sc.get("PDXARRAY_DATA", 0x00))
+    size_off = int(sc.get("PDXARRAY_SIZE", 0x0C))
     try:
         cnt = int(proc.i32(int(obj_ptr) + int(arr_off) + size_off))
         data_ptr = int(proc.u64(int(obj_ptr) + int(arr_off) + data_off))

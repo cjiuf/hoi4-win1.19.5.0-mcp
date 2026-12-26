@@ -43,7 +43,10 @@ def _resolve_building_type_id(game: Any, raw: Any) -> int:
     if callable(btypes_fn):
         bmap = btypes_fn() or {}
         if isinstance(bmap, dict) and key in bmap:
-            return int(bmap[key])
+            entry = bmap[key]
+            bid = entry.get("id") if isinstance(entry, dict) else entry
+            if bid is not None:
+                return int(bid)
     raise ValueError(f"无法解析建筑类型: {raw!r}")
 
 
@@ -230,6 +233,52 @@ class FastIntentExecutor:
             return int(by_name[tech_key] or 0)
         return 0
 
+    def _read_resource_shortages(self, tag: str) -> Dict[str, Any]:
+        res_fn = getattr(self.game, "resources", None)
+        if not callable(res_fn):
+            return {}
+        try:
+            res_raw = res_fn(tag, include_trade=False, include_ledger=True)
+        except TypeError:
+            res_raw = res_fn(tag)
+        return (res_raw.get("shortages") or {}) if isinstance(res_raw, dict) else {}
+
+    def _dispatch_factory_steps(
+        self, spec: CommandSpec, tag: str, item: Dict[str, Any], packed: int
+    ) -> List[Dict[str, Any]]:
+        """分步加厂（步长 5 遇拒自动缩步为 1，适配海军单舰 5/10/15 船坞硬上限）。"""
+        reports: List[Dict[str, Any]] = []
+        rem = int(item["delta"])
+        max_step = 5
+        while rem > 0:
+            step = min(max_step, rem)
+            res = self.bridge.dispatch_command_spec(
+                spec,
+                fn_post_rva=self.fn_post_rva,
+                field_writes=[(0x28, "<Q", packed), (0x30, "<i", step)],
+                dry_run=self.dry_run,
+            )
+            if not res.get("ok") and step > 1:
+                max_step = 1
+                continue
+            reports.append({
+                "intent_id": f"{tag}:auto_factory:{item['line_index']}",
+                "tag": tag,
+                "kind": "auto_factory_overflow",
+                "status": "executed" if res.get("ok") else "failed",
+                "detail": {
+                    "line_index": item["line_index"],
+                    "equipment": item.get("equipment"),
+                    "delta": step,
+                    "policy_tier": item["reason"],
+                    **res,
+                },
+            })
+            if not res.get("ok"):
+                break
+            rem -= step
+        return reports
+
     def apply_factory_overflow_for(self, tag: str) -> List[Dict[str, Any]]:
         """0-Token 自动将指定国家全部空闲军工/船坞按 3 层优先级分配至产线。"""
         alloc_fn = getattr(self.game, "factory_allocation", None)
@@ -251,9 +300,7 @@ class FastIntentExecutor:
         stock_fn = getattr(self.game, "equipment_stockpile", None)
         stock_raw = stock_fn(tag) if callable(stock_fn) else {}
         stock_totals = (stock_raw.get("totals_by_equipment") or {}) if isinstance(stock_raw, dict) else {}
-        res_fn = getattr(self.game, "resources", None)
-        res_raw = res_fn(tag) if callable(res_fn) else {}
-        shortages = (res_raw.get("shortages") or {}) if isinstance(res_raw, dict) else {}
+        shortages = self._read_resource_shortages(tag)
 
         pol = self.policy_store.get_factory_policy(tag)
         plans = plan_factory_overflow(
@@ -264,34 +311,17 @@ class FastIntentExecutor:
         reports: List[Dict[str, Any]] = []
         for item in plans:
             packed = self._resolve_line_handle(tag, int(item["line_index"]))
-            if not packed:
-                continue
-            rem = int(item["delta"])
-            while rem > 0:
-                step = min(5, rem)
-                res = self.bridge.dispatch_command_spec(
-                    spec,
-                    fn_post_rva=self.fn_post_rva,
-                    field_writes=[(0x28, "<Q", packed), (0x30, "<i", step)],
-                    dry_run=self.dry_run,
-                )
-                reports.append({
-                    "intent_id": f"{tag}:auto_factory:{item['line_index']}",
-                    "tag": tag,
-                    "kind": "auto_factory_overflow",
-                    "status": "executed" if res.get("ok") else "failed",
-                    "detail": {"line_index": item["line_index"], "equipment": item.get("equipment"), "delta": step, "policy_tier": item["reason"], **res},
-                })
-                if not res.get("ok"):
-                    break
-                rem -= step
+            if packed:
+                reports.extend(self._dispatch_factory_steps(spec, tag, item, packed))
         return reports
 
     def apply_research_auto_for(self, tag: str) -> List[Dict[str, Any]]:
-        """0-Token 自动将指定国家的全部空科研槽按 3 层优先级填满。"""
+        """0-Token 自动将指定国家的全部空科研槽按 3 层优先级填满（含已研/在研 XOR 互斥防违规）。"""
         slots_fn = getattr(self.game, "research_slots", None)
         avail_fn = getattr(self.game, "available_research_detailed", None)
         if not (callable(slots_fn) and callable(avail_fn)):
+            return []
+        if getattr(self.game, "_tech_scan_pending", False):
             return []
         slots = slots_fn(tag) or []
         if not any(isinstance(s, dict) and not s.get("slot_busy") for s in slots):
@@ -305,8 +335,10 @@ class FastIntentExecutor:
         if tag_id <= 0:
             return []
         avail = avail_fn(tag) or []
+        res_fn = getattr(self.game, "researched", None)
+        researched_now = (res_fn(tag) or ()) if callable(res_fn) else ()
         pol = self.policy_store.get_research_policy(tag)
-        picks = plan_research_assignments(slots, avail, pol)
+        picks = plan_research_assignments(slots, avail, pol, existing_techs=researched_now)
         reports: List[Dict[str, Any]] = []
         for item in picks:
             tech_ptr = self._resolve_tech_ptr(item["tech_key"])
@@ -372,7 +404,7 @@ class FastIntentExecutor:
         for item in due:
             try:
                 status, detail = self.execute_one(item)
-            except (ValueError, KeyError, RuntimeError, OSError) as exc:
+            except (ValueError, KeyError, TypeError, RuntimeError, OSError) as exc:
                 status, detail = "failed", {"reason": str(exc)}
             board.mark_outcome(item, status=status, reason=str(detail.get("reason") or status))
             reports.append({

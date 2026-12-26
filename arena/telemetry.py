@@ -27,6 +27,7 @@ class ArenaTelemetry:
         self._max_events = max(32, int(max_events))
         self._log_path = log_jsonl_path
         self._lock = threading.Lock()
+        self._io_lock = threading.Lock()
         self._started_at = time.time()
         self._meta: Dict[str, Any] = {
             "date": "",
@@ -48,11 +49,12 @@ class ArenaTelemetry:
     def _append_jsonl(self, record: Dict[str, Any]) -> None:
         if not self._log_path:
             return
-        parent = os.path.dirname(os.path.abspath(self._log_path))
-        if parent and not os.path.isdir(parent):
-            os.makedirs(parent, exist_ok=True)
-        with open(self._log_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        with self._io_lock:
+            parent = os.path.dirname(os.path.abspath(self._log_path))
+            if parent and not os.path.isdir(parent):
+                os.makedirs(parent, exist_ok=True)
+            with open(self._log_path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     def register_country(
         self,
@@ -132,17 +134,20 @@ class ArenaTelemetry:
             "date_raw": date_raw,
             "countries": point_countries,
         }
+        is_new_point = False
         with self._lock:
             self._meta["date"] = date_text
             self._meta["date_raw"] = date_raw
             self._latest_countries = point_countries
             if not self._timeline or self._timeline[-1].get("date_raw") != date_raw:
                 self._timeline.append(entry)
+                is_new_point = True
                 if len(self._timeline) > self._max_points:
                     del self._timeline[: len(self._timeline) - self._max_points]
             else:
                 self._timeline[-1] = entry
-        self._append_jsonl({"type": "world_point", **entry})
+        if is_new_point:
+            self._append_jsonl({"type": "world_point", **entry})
 
     def record_thought(
         self,
@@ -171,6 +176,7 @@ class ArenaTelemetry:
             if len(self._thoughts) > self._max_events:
                 del self._thoughts[: len(self._thoughts) - self._max_events]
 
+            new_cables: List[Dict[str, Any]] = []
             for raw_msg in report.get("diplomatic_messages") or []:
                 if not isinstance(raw_msg, dict):
                     continue
@@ -187,13 +193,17 @@ class ArenaTelemetry:
                     "content": content,
                 }
                 self._diplomacy.append(cable)
+                new_cables.append(cable)
             if len(self._diplomacy) > self._max_events:
                 del self._diplomacy[: len(self._diplomacy) - self._max_events]
         self._append_jsonl({"type": "thought", **item})
+        for cable in new_cables:
+            self._append_jsonl({"type": "diplomacy", **cable})
 
     def record_executions(
         self, exec_reports: Dict[str, List[Dict[str, Any]]], *, date: str = ""
     ) -> None:
+        new_rows: List[Dict[str, Any]] = []
         with self._lock:
             cur_date = date or self._meta.get("date", "")
             for tag, items in (exec_reports or {}).items():
@@ -210,8 +220,11 @@ class ArenaTelemetry:
                         "reason": det.get("reason") or det.get("aborted_reason") or det.get("error"),
                     }
                     self._executions.append(row)
+                    new_rows.append(row)
             if len(self._executions) > self._max_events:
                 del self._executions[: len(self._executions) - self._max_events]
+        for row in new_rows:
+            self._append_jsonl({"type": "execution", **row})
 
     def inbox_for(self, tag: str, *, limit: int = 8) -> List[Dict[str, Any]]:
         """返回发给目标国家的最近秘密外交电报（不泄露无关第三国密电）。"""

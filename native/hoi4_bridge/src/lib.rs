@@ -55,8 +55,10 @@ struct BridgeConfig {
 static BRIDGE_CFG: OnceLock<Mutex<BridgeConfig>> = OnceLock::new();
 static CFG_SNAP_OP_NEW: AtomicU64 = AtomicU64::new(0);
 static CFG_SNAP_OP_DEL: AtomicU64 = AtomicU64::new(0);
+static CFG_SNAP_STATE_OFF: AtomicU64 = AtomicU64::new(0x30);
 static CFG_SNAP_EXEC_BUSY: AtomicU64 = AtomicU64::new(0x6CC);
 static CFG_SNAP_BUSY_725: AtomicU64 = AtomicU64::new(0x725);
+static CFG_SNAP_GUARD_741: AtomicU64 = AtomicU64::new(0x741);
 static CFG_SNAP_SP_BYPASS: AtomicU64 = AtomicU64::new(0x3C);
 static CFG_SNAP_MACHINE_ID: AtomicU64 = AtomicU64::new(0x84);
 static CFG_SNAP_AI_GET_CO: AtomicU64 = AtomicU64::new(0);
@@ -108,7 +110,10 @@ impl Drop for InflightGuard {
 // ======================== AI 静音掩码表操作 ========================
 
 fn ai_mask_clear_all() -> usize {
-    let _g = AI_MASK_WRITE_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let _g = AI_MASK_WRITE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     for i in 0..MAX_AI_MASKS {
         AI_MASK_VALS[i].store(0, Ordering::Release);
         AI_MASK_PTRS[i].store(0, Ordering::Release);
@@ -118,7 +123,10 @@ fn ai_mask_clear_all() -> usize {
 }
 
 fn ai_mask_set_entry(country_ptr: u64, mask: u8) -> Result<usize, String> {
-    let _g = AI_MASK_WRITE_LOCK.get_or_init(|| Mutex::new(())).lock().unwrap();
+    let _g = AI_MASK_WRITE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let masked = mask & 0x0F;
     let mut existing: Option<usize> = None;
     let mut free_idx: Option<usize> = None;
@@ -174,21 +182,28 @@ extern "system" fn detour_session_update(session: *mut u8) -> u8 {
     let _guard = InflightGuard::enter(&H1_INFLIGHT);
     let seq = H1_FRAME_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
 
-    if !session.is_null() && HAS_PENDING_BATCH.load(Ordering::Acquire) {
+    let has_batch = HAS_PENDING_BATCH.load(Ordering::Acquire);
+    let has_masks = AI_MASK_ACTIVE.load(Ordering::Acquire) > 0;
+    if !session.is_null() && (has_batch || has_masks) {
         unsafe {
-            let state = ptr::read_unaligned(session.add(0x30) as *const i32);
+            let state_off = CFG_SNAP_STATE_OFF.load(Ordering::Relaxed) as usize;
+            let guard_off = CFG_SNAP_GUARD_741.load(Ordering::Relaxed) as usize;
+            let state = ptr::read_unaligned(session.add(state_off) as *const i32);
             let exec_busy = *session.add(CFG_SNAP_EXEC_BUSY.load(Ordering::Relaxed) as usize);
             let _flag_725 = *session.add(CFG_SNAP_BUSY_725.load(Ordering::Relaxed) as usize);
-            let flag_741 = *session.add(0x741);
+            let flag_741 = *session.add(guard_off);
             let sp_bypass = *session.add(CFG_SNAP_SP_BYPASS.load(Ordering::Relaxed) as usize);
             let machine_id =
                 ptr::read_unaligned(session.add(CFG_SNAP_MACHINE_ID.load(Ordering::Relaxed) as usize) as *const i32);
 
-            // 单机硬护栏：联机态（sp_bypass==0 或 machine_id!=1）立即 Fail-Closed 并清空 H3 静音表
+            // 单机硬护栏（无论是否有微批，只要开启 H3 静音或收到写批均实时检测联机并 Fail-Closed）
             if sp_bypass == 0 || machine_id != 1 {
-                ai_mask_clear_all();
-                let (lock, cv) = batch_sync();
-                if let Ok(mut slot) = lock.lock() {
+                if has_masks {
+                    ai_mask_clear_all();
+                }
+                if has_batch {
+                    let (lock, cv) = batch_sync();
+                    let mut slot = lock.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(pb) = slot.as_mut() {
                         if !pb.done {
                             pb.result = Some(vm::BatchResult {
@@ -208,27 +223,26 @@ extern "system" fn detour_session_update(session: *mut u8) -> u8 {
                         }
                     }
                 }
-            } else if state == 2 && exec_busy == 0 && flag_741 == 0 {
-                // 主线程安全点（实机验证 observe 旁观者模式下 +0x725 为 0，不作为阻塞条件）：
+            } else if has_batch && state == 2 && exec_busy == 0 && flag_741 == 0 {
+                // 主线程安全点（observe 旁观者模式下 +0x725 为 0，不作为阻塞条件）：
                 // 单机护栏 + 对局运行态 state==2 + 非重入 exec_busy==0 && flag_741==0 满足即同帧原子执行微批
                 let (lock, cv) = batch_sync();
-                if let Ok(mut slot) = lock.lock() {
-                    if let Some(pb) = slot.as_mut() {
-                        if !pb.done {
-                            let t0 = Instant::now();
-                            let res = vm::execute_batch(
-                                &pb.ops,
-                                session as u64,
-                                CFG_SNAP_OP_NEW.load(Ordering::Relaxed),
-                                CFG_SNAP_OP_DEL.load(Ordering::Relaxed),
-                            );
-                            pb.elapsed_us = t0.elapsed().as_micros() as u64;
-                            pb.frame_seq = seq;
-                            pb.result = Some(res);
-                            pb.done = true;
-                            HAS_PENDING_BATCH.store(false, Ordering::Release);
-                            cv.notify_all();
-                        }
+                let mut slot = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(pb) = slot.as_mut() {
+                    if !pb.done {
+                        let t0 = Instant::now();
+                        let res = vm::execute_batch(
+                            &pb.ops,
+                            session as u64,
+                            CFG_SNAP_OP_NEW.load(Ordering::Relaxed),
+                            CFG_SNAP_OP_DEL.load(Ordering::Relaxed),
+                        );
+                        pb.elapsed_us = t0.elapsed().as_micros() as u64;
+                        pb.frame_seq = seq;
+                        pb.result = Some(res);
+                        pb.done = true;
+                        HAS_PENDING_BATCH.store(false, Ordering::Release);
+                        cv.notify_all();
                     }
                 }
             }
@@ -337,6 +351,10 @@ enum RpcRequest {
         session_busy_off: u32,
         session_sp_bypass_off: u32,
         session_machine_id_off: u32,
+        #[serde(default = "default_session_state_off")]
+        session_state_off: u32,
+        #[serde(default = "default_session_guard_off")]
+        session_update_guard_off: u32,
         fn_ai_dispatch_modules_rva: u32,
         fn_country_ai_get_country_rva: u32,
         ai_vt_country_ai_rva: u32,
@@ -363,6 +381,14 @@ enum RpcRequest {
 
 fn default_timeout_ms() -> u64 {
     3000
+}
+
+fn default_session_state_off() -> u32 {
+    0x30
+}
+
+fn default_session_guard_off() -> u32 {
+    0x741
 }
 
 fn uninstall_all_hooks() {
@@ -413,6 +439,8 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
             session_busy_off,
             session_sp_bypass_off,
             session_machine_id_off,
+            session_state_off,
+            session_update_guard_off,
             fn_ai_dispatch_modules_rva,
             fn_country_ai_get_country_rva,
             ai_vt_country_ai_rva,
@@ -451,11 +479,16 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
                 ai_vt_political_va: base + ai_vt_political_rva as u64,
                 ai_vt_foreign_va: base + ai_vt_foreign_rva as u64,
             };
-            *BRIDGE_CFG.get_or_init(|| Mutex::new(BridgeConfig::default())).lock().unwrap() = cfg;
+            *BRIDGE_CFG
+                .get_or_init(|| Mutex::new(BridgeConfig::default()))
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = cfg;
             CFG_SNAP_OP_NEW.store(cfg.op_new_va, Ordering::Release);
             CFG_SNAP_OP_DEL.store(cfg.op_delete_va, Ordering::Release);
+            CFG_SNAP_STATE_OFF.store(session_state_off as u64, Ordering::Release);
             CFG_SNAP_EXEC_BUSY.store(cfg.session_exec_busy_off as u64, Ordering::Release);
             CFG_SNAP_BUSY_725.store(cfg.session_busy_off as u64, Ordering::Release);
+            CFG_SNAP_GUARD_741.store(session_update_guard_off as u64, Ordering::Release);
             CFG_SNAP_SP_BYPASS.store(cfg.session_sp_bypass_off as u64, Ordering::Release);
             CFG_SNAP_MACHINE_ID.store(cfg.session_machine_id_off as u64, Ordering::Release);
             CFG_SNAP_AI_GET_CO.store(cfg.fn_country_ai_get_country_va, Ordering::Release);
@@ -466,7 +499,7 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
             CFG_SNAP_AI_VT_FOR.store(cfg.ai_vt_foreign_va, Ordering::Release);
 
             let holders = HOOKS.get_or_init(|| Mutex::new(HookHolder { h1: None, h3: None }));
-            let mut hguard = holders.lock().unwrap();
+            let mut hguard = holders.lock().unwrap_or_else(|e| e.into_inner());
             if hguard.h1.is_none() {
                 let target = base + fn_session_update_rva as u64;
                 match unsafe {
@@ -519,7 +552,7 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
                 return (json!({"ok": false, "error": "H1 not installed; call handshake first"}), false);
             }
             let (lock, cv) = batch_sync();
-            let mut slot = lock.lock().unwrap();
+            let mut slot = lock.lock().unwrap_or_else(|e| e.into_inner());
             *slot = Some(PendingBatch {
                 ops,
                 done: false,
@@ -536,15 +569,16 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
                 if rem.is_zero() {
                     break;
                 }
-                let (new_slot, _to) = cv.wait_timeout(slot, rem).unwrap();
+                let (new_slot, _to) = cv
+                    .wait_timeout(slot, rem)
+                    .unwrap_or_else(|e| e.into_inner());
                 slot = new_slot;
             }
             HAS_PENDING_BATCH.store(false, Ordering::Release);
             let taken = slot.take();
             match taken {
-                Some(pb) if pb.done => {
-                    let res = pb.result.unwrap();
-                    (
+                Some(pb) if pb.done => match pb.result {
+                    Some(res) => (
                         json!({
                             "ok": res.ok,
                             "aborted_reason": res.aborted_reason,
@@ -555,8 +589,16 @@ fn handle_request(req: RpcRequest) -> (serde_json::Value, bool) {
                             "frame_seq": pb.frame_seq,
                         }),
                         false,
-                    )
-                }
+                    ),
+                    None => (
+                        json!({
+                            "ok": false,
+                            "error": "batch_done_without_result",
+                            "frame_seq": pb.frame_seq,
+                        }),
+                        false,
+                    ),
+                },
                 _ => (
                     json!({
                         "ok": false,
@@ -716,6 +758,8 @@ extern "system" fn pipe_worker_thread(_param: *mut c_void) -> u32 {
         if should_exit {
             break;
         }
+        // 客户端异常断连（未发 Shutdown）时自动清空 H3 静音表，防止受管 AI 永久瘫痪
+        ai_mask_clear_all();
     }
 
     let hmod = SELF_MODULE.load(Ordering::Acquire) as win32::HModule;
@@ -729,7 +773,7 @@ extern "system" fn pipe_worker_thread(_param: *mut c_void) -> u32 {
 pub extern "system" fn DllMain(
     h_module: win32::HModule,
     ul_reason_for_call: u32,
-    _lp_reserved: *mut c_void,
+    lp_reserved: *mut c_void,
 ) -> win32::Bool {
     match ul_reason_for_call {
         win32::DLL_PROCESS_ATTACH => {
@@ -753,7 +797,11 @@ pub extern "system" fn DllMain(
         }
         win32::DLL_PROCESS_DETACH => {
             SHUTDOWN_REQ.store(true, Ordering::Release);
-            uninstall_all_hooks();
+            // Windows Loader Lock 保护：进程终止（lp_reserved != NULL）时其他线程已被冻结，
+            // 严禁在 DllMain 中等锁或 Sleep 等待在途计数；仅在显式 FreeLibrary 且 Hook 未卸时清理。
+            if lp_reserved.is_null() {
+                uninstall_all_hooks();
+            }
             1
         }
         _ => 1,

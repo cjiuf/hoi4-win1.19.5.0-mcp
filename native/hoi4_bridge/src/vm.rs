@@ -32,8 +32,13 @@ pub enum VmOp {
     MarkEngineOwned { slot: u8 },
     /// 主动释放临时槽位（例如 ctor 临时缓冲）并移出清理表。
     FreeSlot { slot: u8 },
-    /// 若 `slots[check_slot] == 0` 则中止当前批并释放所有未移交引擎的堆分配。
-    AbortIfZero { check_slot: u8, reason: String },
+    /// 若 `slots[check_slot] == 0`（当 `low_byte_only=true` 时仅判低 8 位 `AL == 0`）则中止并释放未移交引擎的堆分配。
+    AbortIfZero {
+        check_slot: u8,
+        reason: String,
+        #[serde(default)]
+        low_byte_only: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -241,9 +246,18 @@ pub unsafe fn execute_batch(
                 slots[idx] = 0;
                 Ok(None)
             }
-            VmOp::AbortIfZero { check_slot: cs, reason } => {
+            VmOp::AbortIfZero {
+                check_slot: cs,
+                reason,
+                low_byte_only,
+            } => {
                 let idx = check_slot(*cs)?;
-                if slots[idx] == 0 {
+                let val = if *low_byte_only {
+                    slots[idx] & 0xFF
+                } else {
+                    slots[idx]
+                };
+                if val == 0 {
                     return Ok(Some(reason.clone()));
                 }
                 Ok(None)
@@ -283,5 +297,98 @@ pub unsafe fn execute_batch(
         error: None,
         slots,
         freed_count: freed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    static TEST_FREES: AtomicUsize = AtomicUsize::new(0);
+
+    extern "system" fn fake_op_new(size: u64) -> u64 {
+        let mut buf = vec![0u8; size.max(8) as usize].into_boxed_slice();
+        let ptr = buf.as_mut_ptr() as u64;
+        std::mem::forget(buf);
+        ptr
+    }
+
+    extern "system" fn fake_op_delete(_ptr: u64, _size: u64) {
+        TEST_FREES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    extern "system" fn fake_bool_false_with_dirty_upper_rax(
+        _a0: u64, _a1: u64, _a2: u64, _a3: u64, _a4: u64, _a5: u64, _a6: u64, _a7: u64,
+    ) -> u64 {
+        // 模拟 Windows x64 MSVC 返回 bool false（AL=0），高 56 位残留 64 位堆地址
+        0x0000_7FF6_1234_5600
+    }
+
+    #[test]
+    fn abort_if_zero_low_byte_catches_dirty_upper_rax_and_frees_unowned() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        TEST_FREES.store(0, Ordering::SeqCst);
+        let ops = vec![
+            VmOp::Alloc { slot: 1, size: 64 },
+            VmOp::Call {
+                out_slot: 2,
+                fn_va: fake_bool_false_with_dirty_upper_rax as *const () as usize as u64,
+                args: vec![ArgVal::Slot { slot: 1 }, ArgVal::Imm { value: 0 }],
+            },
+            VmOp::AbortIfZero {
+                check_slot: 2,
+                reason: "can_execute_false".into(),
+                low_byte_only: true,
+            },
+            VmOp::MarkEngineOwned { slot: 1 },
+        ];
+        let res = unsafe {
+            execute_batch(
+                &ops,
+                0x1000,
+                fake_op_new as *const () as usize as u64,
+                fake_op_delete as *const () as usize as u64,
+            )
+        };
+        assert!(!res.ok);
+        assert_eq!(res.aborted_reason.as_deref(), Some("can_execute_false"));
+        assert_eq!(res.freed_count, 1);
+        assert_eq!(TEST_FREES.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn abort_after_mark_engine_owned_never_double_frees() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        TEST_FREES.store(0, Ordering::SeqCst);
+        let ops = vec![
+            VmOp::Alloc { slot: 1, size: 64 },
+            VmOp::MarkEngineOwned { slot: 1 },
+            VmOp::Call {
+                out_slot: 2,
+                fn_va: fake_bool_false_with_dirty_upper_rax as *const () as usize as u64,
+                args: vec![ArgVal::Slot { slot: 0 }, ArgVal::Slot { slot: 1 }, ArgVal::Imm { value: 1 }],
+            },
+            VmOp::AbortIfZero {
+                check_slot: 2,
+                reason: "fn_post_rejected".into(),
+                low_byte_only: true,
+            },
+        ];
+        let res = unsafe {
+            execute_batch(
+                &ops,
+                0x1000,
+                fake_op_new as *const () as usize as u64,
+                fake_op_delete as *const () as usize as u64,
+            )
+        };
+        assert!(!res.ok);
+        assert_eq!(res.aborted_reason.as_deref(), Some("fn_post_rejected"));
+        // FN_POST 已接管所有权（并在拒绝路径内部自行 delete），VM 绝不可二次释放
+        assert_eq!(res.freed_count, 0);
+        assert_eq!(TEST_FREES.load(Ordering::SeqCst), 0);
     }
 }

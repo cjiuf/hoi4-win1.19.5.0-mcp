@@ -85,6 +85,14 @@ impl InlineHook {
         let back_jmp = encode_abs_jmp(target + stolen as u64);
         ptr::copy_nonoverlapping(back_jmp.as_ptr(), tramp.add(stolen), ABS_JMP_LEN);
         win32::FlushInstructionCache(win32::GetCurrentProcess(), tramp as *const c_void, tramp_size);
+        // W^X 安全收紧：trampoline 写入完毕后立即撤销写权限，仅保留 PAGE_EXECUTE_READ
+        let mut tramp_old_prot: u32 = 0;
+        let _ = win32::VirtualProtect(
+            tramp as *mut c_void,
+            tramp_size.max(64),
+            win32::PAGE_EXECUTE_READ,
+            &mut tramp_old_prot,
+        );
 
         // 先暴露合法 trampoline 地址，再修改目标函数入口，避免主线程首帧读到 0
         orig_slot.store(tramp as u64, Ordering::Release);

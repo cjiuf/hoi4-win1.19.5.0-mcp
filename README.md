@@ -1,4 +1,4 @@
-# SiliconOKW — Hearts of Iron IV (1.19.5.0) Windows 原生 MCP 自动化工具集
+# IronCouncil — Hearts of Iron IV (1.19.5.0) 多国大模型博弈竞技场与 Windows 原生 MCP 平台
 
 <p align="center">
   <b>简体中文</b> · <a href="README_EN.md">English</a>
@@ -19,8 +19,8 @@
 > 本仓库在 MIT 下保留上游署名（见 [LICENSE](LICENSE)），并在其之上完成 Windows PE 移植与功能扩展。
 
 <p align="center">
-  <b>面向 Windows x64 <code>Hearts of Iron IV 1.19.5.0</code> 的原生内存观测与合规指令自动化平台</b><br>
-  <sub>Win32 纯只读实时采集 · 引擎原生 <code>CCommandQueue</code> 合规发令 · 双模式 MCP（Full 191 合规工具 + 15 debug 隐藏 / Compact 5 工具）</sub>
+  <b>面向 Windows x64 <code>Hearts of Iron IV 1.19.5.0</code> 的原生内存观测、合规指令 MCP 与多国大模型博弈竞技场平台</b><br>
+  <sub>Win32 纯只读实时采集 · 极简 2-Hook Rust DLL 单帧微批 · AI vs AI 锁步观海 &amp; 人类不暂停实时对抗 · Web/OBS 观战台</sub>
 </p>
 
 <p align="center">
@@ -35,13 +35,19 @@
 
 ## 1. 项目简介
 
-**SiliconOKW** 是一套面向 **Windows Steam 版《钢铁雄心 IV》`1.19.5.0`（`Operation Postern v1.19.5.0.7c6c`）** 的 MCP 自动化与内存调用工具集。
+**IronCouncil**（前身 `SiliconOKW`）是一套面向 **Windows Steam 版《钢铁雄心 IV》`1.19.5.0`（`Operation Postern v1.19.5.0.7c6c`）** 的多国异构大模型博弈竞技场与原生 MCP 自动化平台。
 
 本项目通过 **Win32 `ReadProcessMemory` 零停表纯只读采集** 与 **游戏原生 `CCommandQueue` 玩家命令队列发令**，让大模型像真实玩家一样读取战局并发出合规指令：
 
 - **非作弊路径**：所有操作均构造游戏原生 `CCommand` 并通过引擎自身的 `CanExecute` 校验，禁用控制台与键鼠画面点击注入。
 - **双模式 MCP 服务端**：支持 **Full 模式（191 个细粒度合规工具；另有 15 个调试/自检工具归入 `debug` 隐藏分组，默认关闭）** 与 **Compact 5 工具极简模式（Schema < 6k 字符，含 92 项 Plan DSL 动作与 32 项按需深查主题）**，零第三方 MCP SDK 依赖。
 - **可选 Rust 原生加速**：内置 `native/hoi4_fastmem`（PyO3 + Rayon 多核 Win32 内存扫描与批量读取），缺失时自动无缝回落纯 Python/numpy 路径。
+- **多国大模型博弈底座（v2.1 极简 2-Hook Rust DLL）**：
+  - **严格单机双时钟驱动**：同一套底座同时支持 **AI vs AI 锁步观海竞技场（`LockstepDriver`）** 与 **人类不暂停实时对抗 LLM 敌国（`RealtimeAsyncDriver`，绝不替人类停表、硬拦截误静音玩家国）**；
+  - **进程内极简 2-Hook（`native/hoi4_bridge/`）**：H1 在 `CSession::Update` 帧边界以 `< 50 µs` 单帧原子执行微批命令（0 挂起线程、0 Shellcode，兼容 `observe` 旁观者模式）；H3 按「国家 × 4 大部长」无锁静音原版 AI（保留和谈自动流转）；
+  - **公平战争迷雾 + 0-Token 持久策略**：`IntelVisibilityFilter` 按情报渗透度裁剪他国视野并量化兵力/工厂区间；L2 快脑内置 **溢出军工/船坞 3 层自动分配** 与 **空科研槽 3 层自动续研**；
+  - **异构大模型 + 秘密外交 + Web/OBS 观战台**：纯标准库直连 OpenAI 兼容 / Anthropic / Gemini / 本地网关，支持 2–6 大国挂载不同模型并互发秘密外交电报，内置零 CDN 本地 Web 与 `?obs=1` 透明 OBS 叠加层。
+  - **实机花絮**：[docs/ARENA_STRESS_REPORT.md](docs/ARENA_STRESS_REPORT.md) —— 基于提交 `46e9209` 的一次压测，觉得模型之间的对话（以及 SOV 偷发 `set_game_speed` 拖慢全场）很有意思就挂进来了。
 
 ---
 
@@ -142,15 +148,43 @@ python clausewitz.py status
   ```
 - 更多 JSON 配置模板见 [mcp/config/](mcp/config/)。
 
-### 4) 可选：构建 Rust 内存扫描加速扩展
+### 4) 可选：构建 Rust 原生加速扩展与多国博弈 DLL 底座
 
 ```powershell
+# 1. 多核只读内存扫描加速（不编译会自动回落 Python/numpy）
 powershell -File native/hoi4_fastmem/build_win.ps1
+
+# 2. 多国 AI 对战 / 人类实时对抗所需的极简 2-Hook DLL（输出至 tools/win/hoi4_bridge.dll）
+powershell -File native/hoi4_bridge/build_win.ps1
 ```
 
-不编译也能运行，`calling/fastmem.py` 会自动回落到纯 Python/numpy 路径。
+### 5) 一键启动多国大模型对战 / 人类实时对抗 + Web/OBS 观战台
 
-### 5) 使用前一定要看
+游戏进入单机存档（AI 观海可切 `observe` 旁观者模式，人类对抗保持自己主控国即可）后，通过统一入口一条命令启动：
+
+```powershell
+# 探测本地 OpenAI 兼容网关可用模型
+$env:ARENA_LOCAL_KEY = "sk-your-key"
+python clausewitz.py arena --list-models --base-url http://127.0.0.1:7863/v1 --api-key-env ARENA_LOCAL_KEY
+
+# 模式 A：4 大国真实异构大模型锁步观海（自动开启 Web 观战台 http://127.0.0.1:18420/ 与 ?obs=1）
+python clausewitz.py arena --mode lockstep `
+  --countries GER:cn:deepseek-v4.1-flash,SOV:cn:kimi-k3.2-flash,USA:cn:glm-5.3-flash,JAP:cn:minimax-m3.1-flash `
+  --base-url http://127.0.0.1:7863/v1 --api-key-env ARENA_LOCAL_KEY `
+  --step-days 7 --turns 8 --host-speed 5 --web-port 18420
+
+# 模式 B：人类不暂停实时对抗 LLM 敌国（绝不停表、自动保护玩家国 GER 不被静音，Ctrl+C 优雅卸载）
+python clausewitz.py arena --mode realtime `
+  --countries SOV:cn:kimi-k3.2-flash --observer GER `
+  --base-url http://127.0.0.1:7863/v1 --api-key-env ARENA_LOCAL_KEY --web-port 18420
+
+# 模式 C：零费用启发式 4 国试跑（无需 API Key）
+python clausewitz.py arena --mode lockstep --countries GER,SOV,USA,JAP --provider heuristic --turns 4
+```
+
+> 支持混合多协议写法：`TAG`（沿用默认模型）、`TAG:model_id`（自定义模型）与 `TAG@provider:model_id`（如 `SOV@anthropic:claude-4-sonnet`）。
+
+### 6) 使用前一定要看
 
 1. **保持游戏窗口未最小化**：HOI4 最小化后模拟时钟会冻结，且 D3D 线程挂起恢复存在风险；发令前可先读取窗口状态。
 2. **读档后先清理空订单**：读档后、解暂停前执行 `hoi4_purge_orders`，消除历史遗留的 0 师订单（防 `0xB2E62E` 崩溃）。
@@ -163,16 +197,17 @@ powershell -File native/hoi4_fastmem/build_win.ps1
 
 | 路径 | 说明 |
 |---|---|
-| `clausewitz.py` | 统一入口：`serve`（`--compact`）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
-| `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`（530+ 跨版本符号规则）、`defaults_1.19.5.0.json`、版本门禁、能力域 Fail-Closed 熔断与 `CommandRunner`/`dispatch_command`（已在多条新写命令落地） |
-| `game_model/` | L1 领域服务与 `@operation` 注册表：已落地 MIO、占领法、海军总部/舰队、特别工程元数据、陆军演习、1.19.5 子学说等生产服务（工具路由当前仍由 `mcp/tools/` 与 `mcp_server/compact` 承担） |
+| `clausewitz.py` | 统一入口：`serve`（`--compact`）、`arena`（多国博弈与实时对抗一键启动）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
+| `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`（530+ 跨版本符号规则）、`defaults_1.19.5.0.json`、版本门禁、能力域熔断、`CommandRunner` 与 `transport/`（单帧微批编译与 `hoi4_bridge.dll` Named Pipe 客户端） |
+| `game_model/` | L1 领域服务、多国只读快照（`country_snapshot.py` 含运行态一致性重试）与战争迷雾过滤器（`fog.py`），以及 MIO、占领法、海军、特别工程、演习、子学说等生产服务 |
 | `calling/` | L1 核心内存读写与游戏对象模型（`game.py` + 拆解后的 `domains/` Mixin、独立命令封装 `calling/_*.py`、无环子包 `*_sub/` 与 `process/_winject_{asm,state,win32}.py`）、命令表 |
-| `autopilot/` | L2 自动驾驶：`reddots/` 红点门禁、`turnloop/` 等待循环、`orders/` Standing Orders（向 L1 `autopilot_hooks` 主动注册，零逆向依赖） |
+| `autopilot/` | L2 自动驾驶：`reddots/` 红点门禁、`turnloop/` 等待循环、`orders/` Standing Orders、`intent.py` 耐过期战略意图黑板、`standing_policies.py`（溢出产能 & 自动科研 3 层策略）与 `fast_executor.py` 0-Token 快脑落令器 |
+| `arena/` | L3 多国博弈竞技场：`agent.py`（一国一主 + H3 静音）、`clocks.py`（`LockstepDriver` / `RealtimeAsyncDriver`）、`providers.py`（异构大模型适配）、`telemetry.py`（国力曲线 & 秘密外交电报箱）、`match.py`、`spectator_web.py` / `spectator_ui.py`（Web/OBS 观战台）与 `cli.py` 一键启动器 |
 | `mcp_server/` | L3 运行时桥接（`runtime.py`）与 Compact 5 工具回合引擎（`compact/`：92 动作 / 32 深查；无工具编排器经 `python -m mcp_server.compact.orchestrator` 运行） |
 | `mcp/` | L4 零依赖 stdio MCP 服务端 `server.py`（协议内核）+ `tools/` 按域拆分的 206 工具实现与客户端配置模板 |
-| `native/` | `hoi4_fastmem`（Rust Win32 扫描扩展）与 `hoi4_recalc` v2（跨版本 PE 偏移重算：`scan` / `diff --old --new` / `assets`） |
+| `native/` | `hoi4_fastmem`（Rust Win32 扫描扩展）、`hoi4_recalc` v2（跨版本 PE 偏移重算）与 `hoi4_bridge`（极简 2-Hook 进程内单帧微批 & AI 静音 Rust DLL） |
 | `research/` | PE `1.19.5.0` 反汇编参考笔记 `WINDOWS_1.19.5.md`、离线反汇编工具链与回归测试 `research/windows/test_*.py` |
-| `docs/` | 策略参考提示词 `STRATEGY_PROMPT.md` 与定点数/动态变量说明 |
+| `docs/` | 策略参考提示词 `STRATEGY_PROMPT.md`、定点数/动态变量说明，以及多国大模型实机压测与对话实录 [ARENA_STRESS_REPORT.md](docs/ARENA_STRESS_REPORT.md) |
 | `tools/` | 独立分发压缩包构建脚本 `build_bundle.py` 与命令/工具表生成器 `generate_tables.py` |
 
 > **说明**：`engine_abi/`（L0）的 `ABIContext`/`fieldmap_win`/版本门禁/`dispatch_command` 与 `game_model/`（L1）的多项新领域服务已在生产路径使用；存量老命令的 `CommandRunner` 全量迁移与 `@operation` 统一工具路由器仍在渐进推进中。

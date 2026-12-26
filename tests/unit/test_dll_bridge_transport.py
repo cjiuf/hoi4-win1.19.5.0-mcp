@@ -119,10 +119,18 @@ class TestDllBridgeTransport(unittest.TestCase):
         self.assertEqual(calls[1]["fn_va"], base + 0x5000)
         self.assertEqual(calls[1]["args"][0], {"kind": "slot", "slot": SESSION_SLOT})
 
-        # 所有 abort_if_zero 必须严格早于 mark_engine_owned（保证失败时全释放，成功后绝不释放）
-        last_abort = max(i for i, n in enumerate(op_names) if n == "abort_if_zero")
-        first_own = min(i for i, n in enumerate(op_names) if n == "mark_engine_owned")
-        self.assertLess(last_abort, first_own)
+        # 所有权与低字节检查顺序：
+        # 1) CanExecute 的 abort_if_zero 必须早于 mark_engine_owned（拒执时由 VM 释放全部堆分配）
+        # 2) mark_engine_owned 必须严格早于 FN_POST 及其 abort_if_zero（FN_POST 内部拒绝路径会自行 delete cmd，严禁 Double-Free）
+        # 3) CanExecute 与 FN_POST 均返回 bool（AL），必须开启 low_byte_only=True
+        aborts = [(i, o) for i, o in enumerate(ops) if o["op"] == "abort_if_zero"]
+        self.assertEqual(len(aborts), 2)
+        self.assertTrue(all(o.get("low_byte_only") is True for _, o in aborts))
+        can_abort_idx = aborts[0][0]
+        post_abort_idx = aborts[1][0]
+        own_indices = [i for i, n in enumerate(op_names) if n == "mark_engine_owned"]
+        self.assertLess(can_abort_idx, min(own_indices))
+        self.assertLess(max(own_indices), post_abort_idx)
         owned = [o["slot"] for o in ops if o["op"] == "mark_engine_owned"]
         self.assertEqual(owned, alloc_slots)
 

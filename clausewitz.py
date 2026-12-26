@@ -7,6 +7,7 @@
     python3 clausewitz.py tools        list the MCP tools
     python3 clausewitz.py tables       regenerate calling/tables/*.txt
     python3 clausewitz.py shell        a Python shell with the calling layer loaded
+    python3 clausewitz.py arena ...    launch multi-country LLM arena / realtime duel + Web/OBS spectator
 
 Use `serve` when adding this to an MCP client; example configurations live in
 mcp/config/.
@@ -171,11 +172,22 @@ def cmd_shell(args):
     return 0
 
 
+def cmd_arena(args, extra_argv=()):
+    from arena.cli import run_arena_cli
+
+    return run_arena_cli(list(extra_argv))
+
+
 COMMANDS = {"serve": cmd_serve, "brief": cmd_brief, "doctor": cmd_doctor, "status": cmd_status,
-            "tools": cmd_tools, "tables": cmd_tables, "shell": cmd_shell}
+            "tools": cmd_tools, "tables": cmd_tables, "shell": cmd_shell, "arena": cmd_arena}
 
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "arena":
+        try:
+            sys.exit(cmd_arena(None, sys.argv[2:]) or 0)
+        except KeyboardInterrupt:
+            sys.exit(130)
     ap = argparse.ArgumentParser(prog="clausewitz", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="doctor", choices=sorted(COMMANDS))

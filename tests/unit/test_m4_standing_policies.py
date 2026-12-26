@@ -167,6 +167,148 @@ class TestFastExecutorPoliciesAndLLMFixes(unittest.TestCase):
             dec = brain({"observer": "GER", "date_raw": 100, "self": {}, "others": {}})
             self.assertEqual(dec.thought_summary, "来自思考链兜底")
 
+    def test_review_regressions_building_dict_max_dockyards_xor_and_realtime_cables(self):
+        """回归测试：嵌套 building_types 字典、max_dockyards 缩步、已研/在研 XOR 互斥、实时模式密电透传。"""
+        from arena.agent import BrainDecision, CountryAgent
+        from arena.clocks import RealtimeAsyncDriver
+        import time as _time
+
+        # 1) max_dockyards 键名识别（重巡实机返回 max_dockyards=5 而非 line_cap）
+        naval_lines = [
+            {"index": 0, "equipment": "ship_hull_cruiser_2", "factories": 4, "max_dockyards": 5, "class": "CNavalProductionLine"},
+            {"index": 1, "equipment": "convoy_1", "factories": 8, "max_dockyards": 15, "class": "CNavalProductionLine"},
+        ]
+        nav_plan = plan_factory_overflow(
+            naval_lines, 3, is_naval=True, policy=FactoryOverflowPolicy(dock_weights={"cruiser": 0.9, "convoy": 0.1})
+        )
+        by_idx = {x["line_index"]: x["delta"] for x in nav_plan}
+        self.assertEqual(by_idx[0], 1)
+        self.assertEqual(by_idx[1], 2)
+
+        # 2) 已研与在研槽位 XOR 互斥拦截
+        slots = [
+            {"slot": 0, "slot_busy": True, "researching": "mobile_warfare"},
+            {"slot": 1, "slot_busy": False, "researching": None},
+        ]
+        avail = [
+            {"key": "dispersed_industry", "ahead_years": 0.0, "cost_days": 120, "categories": ["industry"], "xor": ["concentrated_industry"], "score": 2000},
+            {"key": "superior_firepower", "ahead_years": 0.0, "cost_days": 120, "categories": ["land_doctrine"], "xor": ["mobile_warfare"], "score": 1900},
+            {"key": "electronic_mechanical_engineering", "ahead_years": 0.0, "cost_days": 120, "categories": ["electronics"], "xor": [], "score": 1000},
+        ]
+        picks = plan_research_assignments(slots, avail, existing_techs=["concentrated_industry"])
+        self.assertEqual(len(picks), 1)
+        self.assertEqual(picks[0]["tech_key"], "electronic_mechanical_engineering")
+
+        # 3) building_types() 嵌套字典解析 + 步长 5 遇拒自动缩步为 1 + resources(include_trade=False)
+        res_kwargs_seen = []
+        steps_seen = []
+
+        class _StepBridge:
+            image_base = 0x7FF700000000
+
+            def set_ai_mask(self, ptr, mask):
+                return {"ok": True}
+
+            def clear_all_ai_masks(self):
+                return {"ok": True}
+
+            def dispatch_command_spec(self, spec, **kwargs):
+                fw = kwargs.get("field_writes") or []
+                if spec.cls == "CAddProductionLineFactoriesCommand":
+                    delta = next(v for off, _fmt, v in fw if off == 0x30)
+                    steps_seen.append(delta)
+                    if delta > 1:
+                        return {"ok": False, "aborted_reason": "can_execute_false"}
+                return {"ok": True, "elapsed_us": 25, "frame_seq": 1}
+
+        class _LiveShapedGame:
+            def player_tag(self):
+                return "GER"
+
+            def date_raw(self):
+                return 17010000
+
+            def date(self):
+                return {"raw": 17010000, "text": "1942.06.01.01"}
+
+            def _c(self, tag):
+                return SimpleNamespace(tag=tag.upper(), tag_id=3, ptr=0x20000, summary=lambda: {"civilian_factories": 50, "military_factories": 50})
+
+            def states(self, tag):
+                return [{"id": 219}]
+
+            def divisions(self, tag):
+                return {"total": 100}
+
+            def wars(self, tag):
+                return {"at_war": False, "enemies": []}
+
+            def construction_queue(self, tag):
+                return []
+
+            def building_types(self):
+                return {"synthetic_refinery": {"id": 19999, "name": "炼油厂", "province_level": False}}
+
+            def factory_allocation(self, tag):
+                return {"military_idle": 3, "naval_idle": 0}
+
+            def production_lines(self, tag):
+                return [{"index": 0, "equipment": "fighter_equipment_2", "factories": 10, "class": "CMilitaryProductionLine"}]
+
+            def production_line_handle(self, tag, idx):
+                return (77 << 32) | 56
+
+            def resources(self, tag, *, include_trade=True, include_ledger=False):
+                res_kwargs_seen.append((include_trade, include_ledger))
+                return {"shortages": {}}
+
+        prof = make_minimal_profile(
+            anchors={"FN_POST": {"value": 0x22C4250}, "VT_BUILDING_REF": {"value": 0x3100000}},
+            commands={
+                "CAddConstructionCommand": {"vt": 0x3200100, "size": 0x58, "can_execute": 0x1100200},
+                "CAddProductionLineFactoriesCommand": {"vt": 0x3200200, "size": 56, "can_execute": 0x1100300},
+            },
+        )
+        ex = FastIntentExecutor(_LiveShapedGame(), _StepBridge(), prof)
+        bb = IntentBlackboard("SOV")
+        bb.publish([make_intent("SOV", "queue_construction", {"building": "synthetic_refinery"}, issued_date_raw=100)])
+        reps = ex.flush_blackboard(bb, current_date_raw=100)
+        self.assertEqual(reps[0]["status"], "executed")
+        self.assertEqual(reps[0]["detail"]["building_type_id"], 19999)
+        self.assertEqual(res_kwargs_seen, [(False, True)])
+        self.assertEqual(steps_seen, [3, 1, 1, 1])  # 首次步长 3 遇拒后自动缩步为 1×3 打满
+
+        # 4) RealtimeAsyncDriver 必须透传 diplomatic_messages
+        class _Clock:
+            def is_paused(self):
+                return False
+
+            def set_paused(self, _p):
+                raise AssertionError("realtime mode must never pause")
+
+            def date_raw(self):
+                return 17010000
+
+        ag = CountryAgent(
+            "SOV",
+            lambda _v: BrainDecision(
+                intents=[],
+                thought_summary="实时发报",
+                diplomatic_messages=[{"to": "USA", "content": "实时秘密电报"}],
+            ),
+        )
+        rt = RealtimeAsyncDriver(_LiveShapedGame(), _StepBridge(), ex, [ag], pause_ctrl=_Clock())
+        try:
+            rt.step_once_nonblocking()
+            _time.sleep(0.05)
+            rep2 = rt.step_once_nonblocking()
+            sov_done = rep2["completed_slow_brains"].get("SOV") or {}
+            self.assertTrue(sov_done.get("ok"))
+            self.assertEqual(sov_done.get("diplomatic_messages"), [{"to": "USA", "content": "实时秘密电报"}])
+            self.assertIn("think_ms", sov_done)
+        finally:
+            rt.stop(clear_masks=False)
+
 
 if __name__ == "__main__":
     unittest.main()

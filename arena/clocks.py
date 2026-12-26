@@ -8,7 +8,7 @@ from __future__ import annotations
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 from arena.agent import BrainDecision, CountryAgent, apply_ai_masks, clear_ai_masks
 from autopilot.fast_executor import FastIntentExecutor
@@ -217,7 +217,8 @@ class RealtimeAsyncDriver:
         self.observer_tags = _all_observed_tags(self.agents, observer_tags)
         self.pause_ctrl: PauseController = pause_ctrl or IdlerPauseController(game)
         self._pool = ThreadPoolExecutor(max_workers=min(4, max(1, len(self.agents))))
-        self._inflight: Dict[str, Future] = {}
+        self._inflight_lock = threading.Lock()
+        self._inflight: Dict[str, Tuple[float, Future]] = {}
         self._last_think_raw: Dict[str, int] = {}
         self._stop_evt = threading.Event()
         self._bg_thread: Optional[threading.Thread] = None
@@ -230,21 +231,28 @@ class RealtimeAsyncDriver:
         return apply_ai_masks(self.game, self.bridge, self.agents, allow_mute_player=False)
 
     def _collect_completed_futures(self) -> Dict[str, Dict[str, Any]]:
+        finished: List[Tuple[str, float, Future]] = []
+        with self._inflight_lock:
+            for tag in list(self._inflight):
+                t0, fut = self._inflight[tag]
+                if fut.done():
+                    self._inflight.pop(tag, None)
+                    finished.append((tag, t0, fut))
+
         done_reports: Dict[str, Dict[str, Any]] = {}
-        for tag in list(self._inflight):
-            fut = self._inflight[tag]
-            if not fut.done():
-                continue
-            self._inflight.pop(tag, None)
+        for tag, t0, fut in finished:
+            think_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             try:
                 dec: BrainDecision = fut.result()
                 done_reports[tag] = {
                     "ok": True,
                     "intents_count": len(dec.intents),
                     "thought_summary": dec.thought_summary,
+                    "diplomatic_messages": list(dec.diplomatic_messages),
+                    "think_ms": think_ms,
                 }
             except Exception as exc:
-                done_reports[tag] = {"ok": False, "error": str(exc)}
+                done_reports[tag] = {"ok": False, "error": str(exc), "think_ms": think_ms}
         return done_reports
 
     def step_once_nonblocking(self) -> Dict[str, Any]:
@@ -254,23 +262,32 @@ class RealtimeAsyncDriver:
         completed = self._collect_completed_futures()
 
         dispatched: List[str] = []
-        due_agents = [
-            ag
-            for ag in self.agents
-            if ag.tag not in self._inflight
-            and (
-                ag.tag not in self._last_think_raw
-                or (cur_raw - self._last_think_raw[ag.tag]) >= max(1, ag.think_interval_days) * 24
+        with self._inflight_lock:
+            due_agents = (
+                []
+                if self._stop_evt.is_set()
+                else [
+                    ag
+                    for ag in self.agents
+                    if ag.tag not in self._inflight
+                    and (
+                        ag.tag not in self._last_think_raw
+                        or (cur_raw - self._last_think_raw[ag.tag]) >= max(1, ag.think_interval_days) * 24
+                    )
+                ]
             )
-        ]
         if due_agents:
             world = collect_multi_country_snapshot(
                 self.game, self.observer_tags, include_queues=True, include_diplomacy=True, realtime_safe=True
             )
-            for ag in due_agents:
-                self._last_think_raw[ag.tag] = cur_raw
-                self._inflight[ag.tag] = self._pool.submit(ag.think, world)
-                dispatched.append(ag.tag)
+            with self._inflight_lock:
+                if not self._stop_evt.is_set():
+                    for ag in due_agents:
+                        if ag.tag in self._inflight:
+                            continue
+                        self._last_think_raw[ag.tag] = cur_raw
+                        self._inflight[ag.tag] = (time.perf_counter(), self._pool.submit(ag.think, world))
+                        dispatched.append(ag.tag)
 
         exec_reports = self.executor.flush_all(
             [ag.blackboard for ag in self.agents],
@@ -313,12 +330,14 @@ class RealtimeAsyncDriver:
             self._bg_thread.join(timeout=3.0)
             self._bg_thread = None
         drain_errors: Dict[str, str] = {}
-        for tag, fut in list(self._inflight.items()):
+        with self._inflight_lock:
+            pending = list(self._inflight.items())
+            self._inflight.clear()
+        for tag, (_t0, fut) in pending:
             try:
                 fut.result(timeout=2.0)
             except Exception as exc:
                 drain_errors[tag] = f"{type(exc).__name__}: {exc}"
-        self._inflight.clear()
         self._pool.shutdown(wait=False)
         if clear_masks:
             res = clear_ai_masks(self.bridge)

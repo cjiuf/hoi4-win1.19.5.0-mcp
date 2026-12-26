@@ -100,8 +100,15 @@ class FrameBatchBuilder:
     def free_slot(self, slot: int) -> None:
         self._ops.append({"op": "free_slot", "slot": int(slot)})
 
-    def abort_if_zero(self, check_slot: int, reason: str) -> None:
-        self._ops.append({"op": "abort_if_zero", "check_slot": int(check_slot), "reason": str(reason)})
+    def abort_if_zero(self, check_slot: int, reason: str, *, low_byte_only: bool = False) -> None:
+        op: Dict[str, Any] = {
+            "op": "abort_if_zero",
+            "check_slot": int(check_slot),
+            "reason": str(reason),
+        }
+        if low_byte_only:
+            op["low_byte_only"] = True
+        self._ops.append(op)
 
     def build(self) -> List[Dict[str, Any]]:
         return list(self._ops)
@@ -199,17 +206,21 @@ def build_command_batch(
 
     can_slot = None
     if spec.can_execute:
-        # 严守红线：CanExecute 第二参数必须传 NULL (0)，绝不传 CSession*
+        # 严守红线：CanExecute 第二参数必须传 NULL (0)，绝不传 CSession*；
+        # Win64 MSVC bool 返回仅保证 AL 有效，高 56 位可能残留堆指针，必须 low_byte_only=True
         can_slot = b.call(int(image_base) + int(spec.can_execute), [arg_slot(cmd_slot), arg_imm(0)])
-        b.abort_if_zero(can_slot, "can_execute_false")
+        b.abort_if_zero(can_slot, "can_execute_false", low_byte_only=True)
+
+    # 机器码实证：FN_POST 一经调用即无条件接管 cmd 及其子缓冲所有权（3 条拒绝路径均当场调 vt[0](cmd, 1) 析构释放），
+    # 必须在 FN_POST 之前标记归属引擎，严禁在 fn_post_rejected 分支二次释放造成 Double-Free 堆损坏。
+    for s in owned_slots:
+        b.mark_engine_owned(s)
 
     post_slot = b.call(
         int(image_base) + int(fn_post_rva),
         [arg_slot(SESSION_SLOT), arg_slot(cmd_slot), arg_imm(force_post)],
     )
-    b.abort_if_zero(post_slot, "fn_post_rejected")
-    for s in owned_slots:
-        b.mark_engine_owned(s)
+    b.abort_if_zero(post_slot, "fn_post_rejected", low_byte_only=True)
 
     return {
         "dry_run": False,
@@ -280,14 +291,16 @@ def build_ctor_command_batch(
     can_slot = None
     if spec.can_execute:
         can_slot = b.call(int(image_base) + int(spec.can_execute), [arg_slot(cmd_slot), arg_imm(0)])
-        b.abort_if_zero(can_slot, "can_execute_false")
+        b.abort_if_zero(can_slot, "can_execute_false", low_byte_only=True)
+
+    # 同上：FN_POST 无论成败均接管 cmd 所有权，先标记归属引擎杜绝 Double-Free
+    b.mark_engine_owned(cmd_slot)
 
     post_slot = b.call(
         int(image_base) + int(fn_post_rva),
         [arg_slot(SESSION_SLOT), arg_slot(cmd_slot), arg_imm(force_post)],
     )
-    b.abort_if_zero(post_slot, "fn_post_rejected")
-    b.mark_engine_owned(cmd_slot)
+    b.abort_if_zero(post_slot, "fn_post_rejected", low_byte_only=True)
 
     return {
         "dry_run": False,
