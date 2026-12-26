@@ -30,7 +30,7 @@ MAX_NEW_FUNC_BRANCHES = 18
 MAX_NEW_FILE_LOC = 500
 
 # 扫描的源码顶层包（随着重构逐步把 calling/ 迁入四个清晰层级）
-SCAN_DIRS = ("engine_abi", "game_model", "autopilot", "mcp_server", "calling", "mcp")
+SCAN_DIRS = ("engine_abi", "game_model", "autopilot", "mcp_server", "arena", "calling", "mcp")
 
 # 分层次序（数值越小越底层，严禁低层 import 高层）
 LAYER_ORDER = {
@@ -39,6 +39,7 @@ LAYER_ORDER = {
     "game_model": 1,
     "autopilot": 2,
     "mcp_server": 3,
+    "arena": 3,
     "mcp": 4,
 }
 
