@@ -220,6 +220,28 @@ DEFAULT_CAPABILITY_SPECS: Tuple[CapabilitySpec, ...] = (
         required_anchors=("VT_FLEET", "VT_TASKFORCE"),
         required_rtti=("CStrategicRegion", "CNavalRegionDominance", "CDominanceValues"),
     ),
+    CapabilitySpec(
+        name="dll_bridge_ai",
+        tier=1,
+        description="进程内极薄 Rust DLL 主线程安全点（H1）与 AI 四大部长静音（H2/H3）底座",
+        required_anchors=(
+            "FN_SESSION_UPDATE",
+            "SESSION_EXEC_BUSY_FLAG",
+            "SESSION_SP_BYPASS",
+            "SESSION_MACHINE_ID",
+            "FN_COUNTRY_AI_GET_COUNTRY",
+            "FN_COUNTRY_AI_IS_DISABLED",
+            "FN_AI_DISPATCH_MODULES",
+        ),
+        required_rtti=(
+            "CCountryAI",
+            "CAICore",
+            "CAIMilitaryMinister",
+            "CAIInteriorMinister",
+            "CAIPoliticalMinister",
+            "CAIForeignMinister",
+        ),
+    ),
 )
 
 

@@ -961,5 +961,334 @@ pub fn resolve_anchors(
         },
     );
 
+    // ===================================================== 7. DLL Bridge 主线程与 AI 分权锚点
+    resolve_bridge_and_ai_anchors(pe, rtti, fn_post, &mut out);
+
     out
+}
+
+/// 解析进程内 DLL Bridge 与 AI 模块静音所需的 7 项跨版本锚点（零硬编码 RVA）：
+///   - `FN_SESSION_UPDATE` (`CSession::Update`, H1)
+///   - `SESSION_EXEC_BUSY_FLAG` / `SESSION_SP_BYPASS` / `SESSION_MACHINE_ID` (H1 入口门禁)
+///   - `FN_COUNTRY_AI_GET_COUNTRY` (`CCountryAI::GetCountry`)
+///   - `FN_COUNTRY_AI_IS_DISABLED` (`CCountryAI::IsDisabled`, H2)
+///   - `FN_AI_DISPATCH_MODULES` (`CAICore::DispatchModules`, H3)
+fn resolve_bridge_and_ai_anchors(
+    pe: &PeImage,
+    rtti: &RttiMap,
+    fn_post: Option<u32>,
+    out: &mut BTreeMap<String, AnchorResult>,
+) {
+    // 7.1 FN_SESSION_UPDATE: 唯一字符串 "Update within execution. Skipping." -> .pdata fn_start
+    let mut fn_sess_update: Option<u32> = None;
+    let upd_str_rvas = pe.find_cstr_rvas("Update within execution. Skipping.");
+    if !upd_str_rvas.is_empty() {
+        let wanted: HashSet<u32> = upd_str_rvas.into_iter().collect();
+        let leas = pe.scan_text_leas(&wanted);
+        let mut fns: Vec<u32> = leas
+            .values()
+            .flatten()
+            .map(|&s| pe.fn_start(s))
+            .collect();
+        fns.sort_unstable();
+        fns.dedup();
+        if fns.len() == 1 {
+            fn_sess_update = Some(fns[0]);
+            out.insert(
+                "FN_SESSION_UPDATE".into(),
+                AnchorResult::exact(
+                    fns[0] as u64,
+                    "XRef \"Update within execution. Skipping.\" -> .pdata fn_start",
+                    None,
+                ),
+            );
+        } else if !fns.is_empty() {
+            fn_sess_update = Some(fns[0]);
+            out.insert(
+                "FN_SESSION_UPDATE".into(),
+                AnchorResult::ambiguous(
+                    fns.into_iter().map(|x| x as u64).collect(),
+                    "XRef \"Update within execution. Skipping.\" -> .pdata fn_start",
+                    None,
+                ),
+            );
+        } else {
+            out.insert(
+                "FN_SESSION_UPDATE".into(),
+                AnchorResult::missing(
+                    "XRef \"Update within execution. Skipping.\"",
+                    "no LEA reference in .text",
+                ),
+            );
+        }
+    } else {
+        out.insert(
+            "FN_SESSION_UPDATE".into(),
+            AnchorResult::missing(
+                "XRef \"Update within execution. Skipping.\"",
+                "string not found in .rdata",
+            ),
+        );
+    }
+
+    // 7.2 SESSION_EXEC_BUSY_FLAG / SESSION_SP_BYPASS / SESSION_MACHINE_ID
+    // 从 FN_POST 推导：
+    //   - `mov eax, [rbx + machine_id]; mov [rdi + 0xc], eax` -> SESSION_MACHINE_ID (+0x84)
+    //   - `Dropped (posted during command execution): ` 之前的连续 3 条 `cmp byte [rbx + off], sil`:
+    //     第 1 条为 SESSION_SP_BYPASS (+0x3c)，第 2 条为 SESSION_EXEC_BUSY_FLAG (+0x6cc)
+    let mut sess_exec_busy: Option<u32> = None;
+    let mut sess_sp_bypass: Option<u32> = None;
+    let mut sess_machine_id: Option<u32> = None;
+    if let Some(fp) = fn_post {
+        let insns = decode_fn(pe, fp, 0x600);
+        // 找 `mov eax, [reg + disp]; mov [reg2 + 0xc], eax`
+        for win in insns.windows(2) {
+            let (a, b) = (&win[0], &win[1]);
+            if sess_machine_id.is_none()
+                && a.mnemonic() == Mnemonic::Mov
+                && b.mnemonic() == Mnemonic::Mov
+                && a.op_count() == 2
+                && b.op_count() == 2
+                && a.op0_kind() == OpKind::Register
+                && a.op0_register() == Register::EAX
+                && a.op1_kind() == OpKind::Memory
+                && a.memory_index() == Register::None
+                && a.memory_base() != Register::RSP
+                && b.op0_kind() == OpKind::Memory
+                && b.memory_displacement64() == 0x0C
+                && b.op1_kind() == OpKind::Register
+                && b.op1_register() == Register::EAX
+            {
+                let d = a.memory_displacement64() as u32;
+                if (0x20..=0x200).contains(&d) {
+                    sess_machine_id = Some(d);
+                }
+            }
+        }
+        // 在 "Dropped (posted during command execution): " 的 LEA 之前回溯连续 `cmp [rbx+off], reg`
+        let drop_exec_rvas: HashSet<u32> = pe
+            .find_cstr_rvas("Dropped (posted during command execution): ")
+            .into_iter()
+            .collect();
+        if let Some(lea_idx) = insns.iter().position(|ins| {
+            ins.mnemonic() == Mnemonic::Lea
+                && ins.is_ip_rel_memory_operand()
+                && drop_exec_rvas.contains(&(ins.ip_rel_memory_address() as u32))
+        }) {
+            let lo = lea_idx.saturating_sub(24);
+            let mut cmp_offs: Vec<u32> = Vec::new();
+            for ins in &insns[lo..lea_idx] {
+                if ins.mnemonic() == Mnemonic::Cmp
+                    && ins.op_count() == 2
+                    && ins.op0_kind() == OpKind::Memory
+                    && ins.memory_index() == Register::None
+                    && ins.memory_base() != Register::RSP
+                    && ins.memory_base() != Register::RBP
+                {
+                    let d = ins.memory_displacement64() as u32;
+                    if (0x10..=0x1000).contains(&d) {
+                        cmp_offs.push(d);
+                    }
+                }
+            }
+            // 顺序固定为: sp_bypass (+0x3c), exec_busy (+0x6cc), flag_726 (+0x726)
+            if cmp_offs.len() >= 2 {
+                sess_sp_bypass = Some(cmp_offs[0]);
+                sess_exec_busy = Some(cmp_offs[1]);
+            }
+        }
+    }
+    // 交叉验证：SESSION_EXEC_BUSY_FLAG 必须在 FN_SESSION_UPDATE 中以 `mov byte [reg+off], 1` 出现
+    if let (Some(upd), Some(eb)) = (fn_sess_update, sess_exec_busy) {
+        let upd_insns = decode_fn(pe, upd, 0x1000);
+        let confirmed = upd_insns.iter().any(|ins| {
+            ins.mnemonic() == Mnemonic::Mov
+                && ins.op_count() == 2
+                && ins.op0_kind() == OpKind::Memory
+                && ins.memory_index() == Register::None
+                && ins.memory_displacement64() as u32 == eb
+                && ins.op1_kind() == OpKind::Immediate8
+                && ins.immediate8() == 1
+        });
+        if !confirmed {
+            sess_exec_busy = None;
+        }
+    }
+    out.insert(
+        "SESSION_EXEC_BUSY_FLAG".into(),
+        match sess_exec_busy {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "FN_POST exec-guard 2nd cmp cross-checked with FN_SESSION_UPDATE `mov [sess+off], 1`",
+                None,
+            ),
+            None => AnchorResult::missing("FN_POST / FN_SESSION_UPDATE", "not resolved"),
+        },
+    );
+    out.insert(
+        "SESSION_SP_BYPASS".into(),
+        match sess_sp_bypass {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "FN_POST exec-guard 1st cmp `cmp byte [sess+off], 0`",
+                None,
+            ),
+            None => AnchorResult::missing("FN_POST", "not resolved"),
+        },
+    );
+    out.insert(
+        "SESSION_MACHINE_ID".into(),
+        match sess_machine_id {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "FN_POST `mov eax, [sess+off]; mov [cmd+0xc], eax`",
+                None,
+            ),
+            None => AnchorResult::missing("FN_POST", "not resolved"),
+        },
+    );
+
+    // 7.3 FN_COUNTRY_AI_GET_COUNTRY & FN_COUNTRY_AI_IS_DISABLED (H2)
+    let mut fn_ai_get_country: Option<u32> = None;
+    let mut fn_ai_is_disabled: Option<u32> = None;
+
+    // 先从 "AI is now ON" 控制台命令提取全局 AI 开关 RVA (`cmp byte [rip+g], 0; sete al; mov [rip+g], al`)
+    let mut g_ai_enabled: Option<u32> = None;
+    let ai_on_rvas = pe.find_cstr_rvas("AI is now ON");
+    if !ai_on_rvas.is_empty() {
+        let wanted: HashSet<u32> = ai_on_rvas.into_iter().collect();
+        let leas = pe.scan_text_leas(&wanted);
+        for &site in leas.values().flatten() {
+            let fn_b = pe.fn_start(site);
+            let insns = decode_fn(pe, fn_b, 0xA00);
+            for win in insns.windows(3) {
+                let (i0, i1, i2) = (&win[0], &win[1], &win[2]);
+                if i0.mnemonic() == Mnemonic::Cmp
+                    && i1.mnemonic() == Mnemonic::Sete
+                    && i2.mnemonic() == Mnemonic::Mov
+                    && i0.is_ip_rel_memory_operand()
+                    && i2.is_ip_rel_memory_operand()
+                    && i0.ip_rel_memory_address() == i2.ip_rel_memory_address()
+                {
+                    g_ai_enabled = Some(i0.ip_rel_memory_address() as u32);
+                    break;
+                }
+            }
+            if g_ai_enabled.is_some() {
+                break;
+            }
+        }
+    }
+
+    if let Some(cai_vt) = rtti.first_vt("CCountryAI") {
+        let fn_upd_par = read_vt_slot(pe, cai_vt, 0x10);
+        let fn_hourly = read_vt_slot(pe, cai_vt, 0x20);
+        if let Some(up) = fn_upd_par {
+            let insns = decode_fn(pe, up, 0x100);
+            let calls: Vec<u32> = insns
+                .iter()
+                .filter(|ins| ins.mnemonic() == Mnemonic::Call)
+                .filter_map(ins_near_target)
+                .collect();
+            // 首个 call 即 CCountryAI::GetCountry，并用 HourlyUpdate 首个 call 交叉验真
+            if let Some(&first_c) = calls.first() {
+                let confirmed = fn_hourly
+                    .and_then(|hf| {
+                        decode_fn(pe, hf, 0x40)
+                            .iter()
+                            .find(|ins| ins.mnemonic() == Mnemonic::Call)
+                            .and_then(ins_near_target)
+                    })
+                    .map_or(true, |hc| hc == first_c);
+                if confirmed {
+                    fn_ai_get_country = Some(first_c);
+                }
+            }
+            // 在 CCountryAI::vt[+0x10] 的全部直接调用目标中，唯一访问 g_ai_enabled 的即 IsDisabled
+            if let Some(g_flag) = g_ai_enabled {
+                let mut matched: Vec<u32> = Vec::new();
+                for &callee in &calls {
+                    let c_insns = decode_fn(pe, callee, 0x80);
+                    if c_insns.iter().any(|ins| {
+                        ins.is_ip_rel_memory_operand()
+                            && (ins.ip_rel_memory_address() as u32) == g_flag
+                    }) {
+                        matched.push(callee);
+                    }
+                }
+                matched.sort_unstable();
+                matched.dedup();
+                if matched.len() == 1 {
+                    fn_ai_is_disabled = Some(matched[0]);
+                }
+            }
+        }
+    }
+    out.insert(
+        "FN_COUNTRY_AI_GET_COUNTRY".into(),
+        match fn_ai_get_country {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "CCountryAI::vt[+0x10] & vt[+0x20] shared 1st direct call",
+                None,
+            ),
+            None => AnchorResult::missing("CCountryAI::vt[+0x10]", "not resolved"),
+        },
+    );
+    out.insert(
+        "FN_COUNTRY_AI_IS_DISABLED".into(),
+        match fn_ai_is_disabled {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "CCountryAI::vt[+0x10] unique callee referencing global AI flag from \"AI is now ON\"",
+                g_ai_enabled.map(|g| format!("g_ai_enabled={:#x}", g)),
+            ),
+            None => AnchorResult::missing("CCountryAI::vt[+0x10] / \"AI is now ON\"", "not resolved"),
+        },
+    );
+
+    // 7.4 FN_AI_DISPATCH_MODULES (H3): XRef "CAICore.DailyUpdate" 函数中紧跟 `lea rdx, [rip+thunk]` 的 call
+    let mut fn_ai_dispatch: Option<u32> = None;
+    let daily_rvas = pe.find_cstr_rvas("CAICore.DailyUpdate");
+    if !daily_rvas.is_empty() {
+        let wanted: HashSet<u32> = daily_rvas.into_iter().collect();
+        let leas = pe.scan_text_leas(&wanted);
+        for &site in leas.values().flatten() {
+            let fn_b = pe.fn_start(site);
+            let insns = decode_fn(pe, fn_b, 0x80);
+            for (idx, ins) in insns.iter().enumerate() {
+                if ins.mnemonic() == Mnemonic::Call {
+                    if let Some(tgt) = ins_near_target(ins) {
+                        let lo = idx.saturating_sub(3);
+                        let has_thunk_rdx = insns[lo..idx].iter().any(|p| {
+                            p.mnemonic() == Mnemonic::Lea
+                                && p.op_count() == 2
+                                && p.op0_kind() == OpKind::Register
+                                && p.op0_register() == Register::RDX
+                                && p.is_ip_rel_memory_operand()
+                                && pe.is_in_section(p.ip_rel_memory_address() as u32, ".text")
+                        });
+                        if has_thunk_rdx {
+                            fn_ai_dispatch = Some(tgt);
+                            break;
+                        }
+                    }
+                }
+            }
+            if fn_ai_dispatch.is_some() {
+                break;
+            }
+        }
+    }
+    out.insert(
+        "FN_AI_DISPATCH_MODULES".into(),
+        match fn_ai_dispatch {
+            Some(v) => AnchorResult::exact(
+                v as u64,
+                "CAICore.DailyUpdate `lea rdx, [rip+thunk]; call dispatch`",
+                None,
+            ),
+            None => AnchorResult::missing("CAICore.DailyUpdate", "not resolved"),
+        },
+    );
 }

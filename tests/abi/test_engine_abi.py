@@ -227,6 +227,67 @@ class TestEngineABI(unittest.TestCase):
         self.assertEqual(res["division_template_id"], 123456)
         self.assertEqual(res["organisation"], 2.5)
 
+    def test_dll_bridge_ai_capability_fail_closed_and_symbols(self):
+        """M0 `dll_bridge_ai` 能力域缺锚点须 Fail-Closed，真实 profile 须零误差解析全部 13 个符号。"""
+        # 1) 缺失 H3 锚点时必须 Fail-Closed 熔断
+        partial_prof = make_minimal_profile(
+            anchors={
+                "FN_SESSION_UPDATE": {"value": 0x1000},
+                "SESSION_EXEC_BUSY_FLAG": {"value": 0x6CC},
+                "SESSION_SP_BYPASS": {"value": 0x3C},
+                "SESSION_MACHINE_ID": {"value": 0x84},
+                "FN_COUNTRY_AI_GET_COUNTRY": {"value": 0x2000},
+                "FN_COUNTRY_AI_IS_DISABLED": {"value": 0x3000},
+            },
+        )
+        partial_prof["vtables"] = {
+            "CCountryAI": [0x4000],
+            "CAICore": [0x4100],
+            "CAIMilitaryMinister": [0x4200],
+            "CAIInteriorMinister": [0x4300],
+            "CAIPoliticalMinister": [0x4400],
+            "CAIForeignMinister": [0x4500],
+        }
+        reg = CapabilityRegistry()
+        reg.evaluate(partial_prof)
+        self.assertFalse(reg.is_available("dll_bridge_ai"))
+        with self.assertRaises(CapabilityUnavailable) as cm:
+            reg.require("dll_bridge_ai")
+        self.assertIn("anchor:FN_AI_DISPATCH_MODULES", cm.exception.missing)
+
+        # 2) 补齐 H3 后能力域就绪
+        partial_prof["anchors"]["FN_AI_DISPATCH_MODULES"] = {"value": 0x3500}
+        reg.evaluate(partial_prof)
+        self.assertTrue(reg.is_available("dll_bridge_ai"))
+
+        # 3) 真实 profile 下全部 13 个 M0 符号必须与 offsets_win 完全一致
+        prof_path = os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json")
+        if os.path.isfile(prof_path):
+            import offsets_win as OW
+
+            with open(prof_path, encoding="utf-8") as fh:
+                prof = json.load(fh)
+            ctx = ABIContext(profile=prof, tokens=TokenTable.load_gz(os.path.join(CALLING, "tokens.json.gz")))
+            self.assertTrue(ctx.capabilities.is_available("dll_bridge_ai"))
+            for sym in (
+                "CMD_FN_SESSION_UPDATE",
+                "SESSION_EXEC_BUSY_FLAG",
+                "SESSION_SP_BYPASS",
+                "SESSION_MACHINE_ID",
+                "AI_FN_GET_COUNTRY",
+                "AI_FN_IS_DISABLED",
+                "AI_FN_DISPATCH_MODULES",
+                "AI_VT_COUNTRY_AI",
+                "AI_VT_CORE",
+                "AI_VT_MILITARY_MINISTER",
+                "AI_VT_INTERIOR_MINISTER",
+                "AI_VT_POLITICAL_MINISTER",
+                "AI_VT_FOREIGN_MINISTER",
+            ):
+                self.assertIn(sym, ctx.resolved)
+                self.assertGreater(ctx.resolved[sym], 0)
+                self.assertEqual(getattr(OW, sym), ctx.resolved[sym])
+
 
 if __name__ == "__main__":
     unittest.main()

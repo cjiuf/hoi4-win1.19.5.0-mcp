@@ -130,6 +130,14 @@ pub fn verify_1195(profile: &Profile) -> VerifySummary {
         ("PEACE_EXEC_PASS", vec![0x1ED2350]),
         ("PEACE_GET_CONF", vec![0x1ED1EE0]),
         ("PEACE_FN_INSTALL_TURN", vec![0xEB5390]),
+        // DLL Bridge 主线程与 AI 模块静音锚点（M0）
+        ("FN_SESSION_UPDATE", vec![0x22C6480]),
+        ("SESSION_EXEC_BUSY_FLAG", vec![0x6CC]),
+        ("SESSION_SP_BYPASS", vec![0x3C]),
+        ("SESSION_MACHINE_ID", vec![0x84]),
+        ("FN_COUNTRY_AI_GET_COUNTRY", vec![0x2C0320]),
+        ("FN_COUNTRY_AI_IS_DISABLED", vec![0x2C1AB0]),
+        ("FN_AI_DISPATCH_MODULES", vec![0x20D44C0]),
     ];
 
     for (name, exp) in anchor_expected {
