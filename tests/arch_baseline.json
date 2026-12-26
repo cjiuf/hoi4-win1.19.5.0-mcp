@@ -8,17 +8,13 @@
     "calling/divreserve.py": 830,
     "calling/doctrine.py": 659,
     "calling/domains/air_navy.py": 635,
-    "calling/domains/diplomacy_war.py": 964,
     "calling/domains/resolver.py": 678,
-    "calling/equipmeta.py": 933,
     "calling/game.py": 743,
-    "calling/intel_win.py": 845,
     "calling/navalops_win.py": 564,
     "calling/objindex.py": 902,
     "calling/playbooks.py": 522,
     "calling/process/windows.py": 552,
     "calling/projects_win.py": 522,
-    "calling/staff_supply.py": 891,
     "calling/templedit.py": 639,
     "calling/trade_win.py": 620
   },
@@ -59,33 +55,13 @@
       "loc": 115,
       "branches": 22
     },
-    "calling/domains/diplomacy_war.py::declare_war": {
-      "loc": 102,
-      "branches": 8
-    },
-    "calling/domains/diplomacy_war.py::justify_wargoal": {
-      "loc": 190,
-      "branches": 33
-    },
     "calling/domains/resolver.py::resolve": {
       "loc": 122,
       "branches": 51
     },
-    "calling/equipmeta.py::_extract_bare_tokens": {
-      "loc": 59,
-      "branches": 19
-    },
-    "calling/equipmeta.py::_parse_all": {
-      "loc": 109,
-      "branches": 27
-    },
     "calling/fastmem.py::read_divisions_batch_py": {
       "loc": 97,
       "branches": 19
-    },
-    "calling/intel_win.py::agency_status": {
-      "loc": 133,
-      "branches": 22
     },
     "calling/milestones.py::_detect_seaborne_imports": {
       "loc": 67,
@@ -130,10 +106,6 @@
     "calling/staff_industry.py::construction_plan": {
       "loc": 91,
       "branches": 20
-    },
-    "calling/staff_supply.py::plan": {
-      "loc": 201,
-      "branches": 30
     },
     "calling/templedit.py::_pe_plan": {
       "loc": 109,
@@ -265,8 +237,6 @@
     "calling/domains/_res_slots.py": 1,
     "calling/domains/_res_start.py": 3,
     "calling/domains/air_navy.py": 4,
-    "calling/domains/diplomacy_war.py": 9,
-    "calling/equipmeta.py": 3,
     "calling/events_sub/loc.py": 2,
     "calling/events_sub/loc_resolve.py": 1,
     "calling/events_sub/reader.py": 1,
@@ -284,7 +254,6 @@
     "calling/housekeep_sub/orchestrate.py": 6,
     "calling/housekeep_sub/politics.py": 1,
     "calling/housekeep_sub/production.py": 4,
-    "calling/intel_win.py": 5,
     "calling/loc.py": 1,
     "calling/macros_sub/health.py": 5,
     "calling/macros_sub/production_rebalance.py": 2,
@@ -324,7 +293,6 @@
     "calling/staff_army.py": 3,
     "calling/staff_focus.py": 1,
     "calling/staff_industry.py": 2,
-    "calling/staff_supply.py": 3,
     "calling/statemeta.py": 2,
     "calling/techdata.py": 1,
     "calling/templedit.py": 3,
