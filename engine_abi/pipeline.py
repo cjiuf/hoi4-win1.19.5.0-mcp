@@ -152,6 +152,17 @@ class CommandPipeline:
                         extra[k] = v
         return ok, err, extra
 
+    def _free_unposted(self, cmd: int) -> None:
+        if not cmd:
+            return
+        try:
+            be = self._be()
+        except RuntimeError:
+            return
+        free_fn = getattr(be, "free", None)
+        if callable(free_fn):
+            free_fn(self.game, int(cmd))
+
     def run(
         self,
         *,
@@ -166,9 +177,10 @@ class CommandPipeline:
         seconds: float = 2.0,
         done_fn: Optional[Callable[[], bool]] = None,
         dry_run: bool = False,
+        free_on_reject: bool = False,
         readback_fn: Optional[Callable[[Any, int, Any], Dict[str, Any]]] = None,
     ) -> CommandResult:
-        """执行完整的合规命令发送生命周期（支持自定义构造器与 dry_run CanExecute 探针）。"""
+        """执行完整的合规命令发送生命周期（支持自定义构造器、dry_run 探针与可选拒绝回收）。"""
         self.verify()
         g = self.game
         own_attach = getattr(g, "_inj", None) is None and hasattr(g, "attach") and hasattr(g, "detach")
@@ -183,6 +195,8 @@ class CommandPipeline:
                 else (self.can_exec(cmd, can_exec_rva) if can_exec_rva is not None else None)
             )
             if dry_run:
+                if free_on_reject:
+                    self._free_unposted(cmd)
                 return CommandResult(
                     ok=(True if can_ok is None else bool(can_ok)),
                     cmd=cmd,
@@ -191,6 +205,8 @@ class CommandPipeline:
                     extra={"dry_run": True},
                 )
             if can_ok is False:
+                if free_on_reject:
+                    self._free_unposted(cmd)
                 return CommandResult(
                     ok=False,
                     cmd=cmd,

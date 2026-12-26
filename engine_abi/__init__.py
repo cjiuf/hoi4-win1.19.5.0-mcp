@@ -17,14 +17,24 @@ from .capabilities import (
     CapabilityUnavailable,
     DEFAULT_CAPABILITY_SPECS,
 )
-from .command import CommandSpec, dispatch_command
+from .command import (
+    CommandRunner,
+    CommandSpec,
+    dispatch_command,
+    register_default_backend,
+    register_default_backend_loader,
+)
 from .fieldmap_win import TokenTable, extract_tokens_from_image, resolve_fieldmap
+from .pipeline import CommandPipeline, CommandResult
 from .rtti_probe import LivePtrRule, probe_live_object
 
 __all__ = [
     "CapabilityReport",
     "CapabilityRegistry",
     "CapabilityUnavailable",
+    "CommandPipeline",
+    "CommandResult",
+    "CommandRunner",
     "CommandSpec",
     "DEFAULT_CAPABILITY_SPECS",
     "LivePtrRule",
@@ -32,5 +42,7 @@ __all__ = [
     "dispatch_command",
     "extract_tokens_from_image",
     "probe_live_object",
+    "register_default_backend",
+    "register_default_backend_loader",
     "resolve_fieldmap",
 ]

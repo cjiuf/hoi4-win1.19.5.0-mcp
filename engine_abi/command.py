@@ -136,6 +136,7 @@ def _run_can_execute(game: Any, cmd_ptr: int, can_exec_rva: Optional[int], backe
 
 
 _DEFAULT_BACKEND: Any = None
+_DEFAULT_BACKEND_LOADER: Optional[Callable[[], Any]] = None
 
 
 def register_default_backend(backend: Any) -> None:
@@ -144,8 +145,20 @@ def register_default_backend(backend: Any) -> None:
     _DEFAULT_BACKEND = backend
 
 
+def register_default_backend_loader(loader: Callable[[], Any]) -> None:
+    """注册惰性默认命令通道加载器（仅在首次未显式传 backend 时触发，零冷启动开销）。"""
+    global _DEFAULT_BACKEND_LOADER
+    _DEFAULT_BACKEND_LOADER = loader
+
+
 def _resolve_backend(backend: Any) -> Any:
+    global _DEFAULT_BACKEND
     chosen = backend if backend is not None else _DEFAULT_BACKEND
+    if chosen is None and _DEFAULT_BACKEND_LOADER is not None:
+        loaded = _DEFAULT_BACKEND_LOADER()
+        if loaded is not None:
+            _DEFAULT_BACKEND = loaded
+            chosen = loaded
     if chosen is None:
         raise RuntimeError("未注册命令 backend：请先导入 calling.cmdwin 或显式传入 backend")
     return chosen

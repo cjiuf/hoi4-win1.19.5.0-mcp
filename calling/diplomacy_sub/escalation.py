@@ -44,8 +44,9 @@ def _quick_majors(g):
             for cc in (g.countries() or ()):
                 if getattr(cc, "ptr", None) in ptr_set and getattr(cc, "tag", None):
                     out.add(str(cc.tag).upper())
-    except Exception:
-        pass
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("diplomacy.escalation.quick_majors", exc)
     return out
 
 

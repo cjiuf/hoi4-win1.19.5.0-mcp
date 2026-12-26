@@ -266,9 +266,9 @@ def _apply_speed_write(game, gs, off, requested, engine_speed, speed_before, use
 
 
 def _read_paused_flag(game):
-    """纯 C-L0 读取游戏暂停态（若 session 已加载则兼容其 is_paused 猴补丁）。"""
+    """纯 C-L0 读取游戏暂停态（若 session / calling.session 已加载则兼容其 is_paused 猴补丁）。"""
     import sys as _sys
-    sess_mod = _sys.modules.get("session")
+    sess_mod = _sys.modules.get("session") or _sys.modules.get("calling.session")
     if sess_mod is not None and callable(getattr(sess_mod, "is_paused", None)):
         return bool(sess_mod.is_paused(game))
     p = game.p

@@ -32,10 +32,10 @@ def unregister_service(name: str) -> None:
 
 
 def get_service(name: str) -> Optional[Any]:
-    """按优先级解析 C-L2 服务：显式注册实例 > sys.modules 已加载/测试替身 > 惰性加载器。"""
+    """按优先级解析 C-L2 服务：显式注册实例 > sys.modules 已加载/测试替身（含 calling.*）> 惰性加载器。"""
     if name in _SERVICES and _SERVICES[name] is not None:
         return _SERVICES[name]
-    existing = sys.modules.get(name)
+    existing = sys.modules.get(name) or sys.modules.get(f"calling.{name}")
     if existing is not None:
         return existing
     loader = _LOADERS.get(name)

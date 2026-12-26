@@ -45,7 +45,7 @@
     "calling/designmeta_sub/parser_chassis.py": 1,
     "calling/designmeta_sub/parser_modules.py": 1,
     "calling/diag.py": 1,
-    "calling/diplomacy_sub/escalation.py": 2,
+    "calling/diplomacy_sub/escalation.py": 1,
     "calling/diplomacy_sub/factions_relations.py": 3,
     "calling/diplomacy_sub/justifying.py": 7,
     "calling/diplomacy_sub/timed_activities.py": 1,

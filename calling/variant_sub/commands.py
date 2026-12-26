@@ -374,7 +374,7 @@ def set_variant_obsolete(
     g: Any, variant: Any, obsolete: bool = True, *,
     tag: Optional[str] = None, dry_run: bool = False, probe_can_execute: bool = False,
 ) -> Dict[str, Any]:
-    """将指定变体标记为过时（或恢复启用），经 ``WinCommandPipeline`` + 回读 ``+0x424`` 验真。"""
+    """将指定变体标记为过时（或恢复启用），经 ``CommandPipeline`` + 回读 ``+0x424`` 验真。"""
     c = g._c(tag)
     rec = vw_hook("_resolve_variant_handle_in_country", _resolve_variant_handle_in_country)(
         g, c.tag, variant
@@ -414,7 +414,7 @@ def rename_equipment_variant(
     g: Any, variant: Any, new_name: str, *,
     tag: Optional[str] = None, dry_run: bool = False, probe_can_execute: bool = False,
 ) -> Dict[str, Any]:
-    """重命名已有装备变体，经 ``WinCommandPipeline`` + 回读 ``+0x28`` 验真。"""
+    """重命名已有装备变体，经 ``CommandPipeline`` + 回读 ``+0x28`` 验真。"""
     c = g._c(tag)
     clean_name = str(new_name or "").strip()
     if not clean_name:

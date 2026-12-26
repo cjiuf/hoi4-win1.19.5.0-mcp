@@ -209,6 +209,80 @@ class TestOperationRegistryIntegration(unittest.TestCase):
         self.assertFalse(blocked["ok"])
         self.assertIn("已熔断", blocked["error"])
 
+    def test_pipeline_exports_free_on_reject_and_lazy_cmdwin_loader(self):
+        import subprocess
+        import engine_abi
+        from engine_abi import CommandPipeline, CommandResult
+
+        self.assertIs(engine_abi.CommandPipeline, CommandPipeline)
+        self.assertIs(engine_abi.CommandResult, CommandResult)
+
+        # free_on_reject=True 时，dry_run 与 CanExecute 拒绝分支均自动回收未入队 cmd
+        g = _FakeAttachGame()
+        be = _FakeBackend(can_ok=False, post_ok=True)
+        pipe = CommandPipeline(g, require_exact_version=False, backend=be)
+        r_dry = pipe.run(build_fn=lambda _g: 0x5100, can_exec_rva=0x1100, dry_run=True, free_on_reject=True)
+        self.assertFalse(r_dry.ok)
+        self.assertEqual(be.freed, [0x5100])
+        r_rej = pipe.run(build_fn=lambda _g: 0x5200, can_exec_rva=0x1100, dry_run=False, free_on_reject=True)
+        self.assertFalse(r_rej.ok)
+        self.assertEqual(r_rej.blocked_by, "can_execute_refused")
+        self.assertEqual(be.freed, [0x5100, 0x5200])
+
+        # 干净进程未预导 cmdwin 时，WinCommandPipeline 必须与 CommandPipeline 严格同对象且能惰性加载 cmdwin
+        probe = (
+            f"import sys; sys.path.insert(0, {ROOT!r}); "
+            "from types import SimpleNamespace; "
+            "import engine_abi.pipeline as ep; "
+            "import calling.win_pipeline as wp; "
+            "assert wp.WinCommandPipeline is ep.CommandPipeline; "
+            "be = wp.WinCommandPipeline(SimpleNamespace(p=None), require_exact_version=False)._be(); "
+            "assert hasattr(be, 'post_drained') and hasattr(be, 'fake_vtable'); "
+            "print('LAZY_PIPE_OK')"
+        )
+        cp = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=15)
+        self.assertEqual(cp.returncode, 0, f"lazy WinCommandPipeline probe failed: {cp.stderr}")
+        self.assertIn("LAZY_PIPE_OK", cp.stdout)
+
+    def test_c2_hooks_and_strategic_regions_clean_package_behavior(self):
+        import subprocess
+        import tempfile
+        from calling.mapdata_sub import strategic_regions as sr
+        from calling.runtime_sub import c2_hooks
+
+        # 显式注册 > sys.modules 优先级与注销恢复语义
+        sentinel = SimpleNamespace(marker="custom_c2")
+        c2_hooks.register_service("_test_tmp_c2", sentinel)
+        try:
+            self.assertIs(c2_hooks.require_service("_test_tmp_c2"), sentinel)
+        finally:
+            c2_hooks.unregister_service("_test_tmp_c2")
+        self.assertIsNone(c2_hooks.get_service("_test_tmp_c2"))
+
+        # 干净进程下仅 `import calling.macros`（未先 import calling.game）时 c2_hooks 仍必须命中
+        probe = (
+            f"import sys; sys.path.insert(0, {ROOT!r}); "
+            "import calling.macros as cm; "
+            "from calling.runtime_sub.c2_hooks import get_service; "
+            "assert get_service('macros') is cm; "
+            "print('C2_CLEAN_OK')"
+        )
+        cp = subprocess.run([sys.executable, "-I", "-c", probe], capture_output=True, text=True, timeout=15)
+        self.assertEqual(cp.returncode, 0, f"c2_hooks clean lookup failed: {cp.stderr}")
+        self.assertIn("C2_CLEAN_OK", cp.stdout)
+
+        # mapdata_sub.strategic_regions 离线解析与注入缓存
+        with tempfile.TemporaryDirectory() as td:
+            sr_dir = os.path.join(td, "map", "strategicregions")
+            os.makedirs(sr_dir, exist_ok=True)
+            with open(os.path.join(sr_dir, "7-WesternGermany.txt"), "w", encoding="utf-8") as fh:
+                fh.write('strategic_region = { id = 7 name = "STRATEGICREGION_7" provinces = { 6521 9296 } }\n')
+            cache = {}
+            out = sr.load_strategic_regions(game_dir=td, force=True, cache=cache)
+            self.assertEqual(out["prov_to_region"], {6521: 7, 9296: 7})
+            self.assertEqual(out["regions"][7]["name"], "WesternGermany")
+            self.assertFalse(out["regions"][7]["is_naval"])
+
 
 if __name__ == "__main__":
     unittest.main()

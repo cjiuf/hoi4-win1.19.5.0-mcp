@@ -986,7 +986,7 @@ class TestVariantDesigner(unittest.TestCase):
 
     def test_14_design_equipment_xp_budget_rejected_zero_inject(self):
         _mem, g, _ctx = _setup_fake_live_env(army_xp=2.0)  # XP 严重不足
-        with mock.patch("win_pipeline.WinCommandPipeline") as mock_pipe:
+        with mock.patch("engine_abi.pipeline.CommandPipeline") as mock_pipe:
             res = VW.design_equipment(
                 g,
                 chassis="medium_tank_chassis_1",
@@ -1005,7 +1005,7 @@ class TestVariantDesigner(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertEqual(res["status"], "rejected")
             self.assertEqual(res["blocked_by"], "insufficient_xp")
-            # 确认完全未触碰 WinCommandPipeline（0 注入）
+            # 确认完全未触碰 CommandPipeline（0 注入）
             mock_pipe.assert_not_called()
 
     def test_15_design_equipment_three_state_readback(self):

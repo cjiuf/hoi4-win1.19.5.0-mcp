@@ -354,7 +354,7 @@ def design_equipment(
 
     - ``dry_run=True``（默认）：0 注入返回静态校验、XP 预算与属性预览；
       传入 ``probe_can_execute=True`` 时调用真实引擎 ``CanExecute`` 探针而不修改存档。
-    - ``dry_run=False``：经 ``WinCommandPipeline`` 投递并回读 ``PS_VARIANTS_ACTIVE`` 与 XP 验真。
+    - ``dry_run=False``：经 ``CommandPipeline`` 投递并回读 ``PS_VARIANTS_ACTIVE`` 与 XP 验真。
     """
     clean_name = str(name or "").strip()
     if not clean_name:

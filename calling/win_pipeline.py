@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import engine_abi.command as _CMD
 import engine_abi.pipeline as _PL
 import engine_abi.version_gate as _VG
 
@@ -21,6 +22,15 @@ is_live_proc = _VG.is_live_proc
 
 CommandResult = _PL.CommandResult
 WinCommandPipeline = _PL.CommandPipeline
+
+
+def _lazy_load_cmdwin():
+    """在未提前 `import cmdwin` 时惰性解析默认 Windows 命令通道，保持旧接口向后兼容。"""
+    import cmdwin
+    return cmdwin
+
+
+_CMD.register_default_backend_loader(_lazy_load_cmdwin)
 
 __all__ = [
     "CommandResult",
