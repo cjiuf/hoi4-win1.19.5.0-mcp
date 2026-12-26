@@ -71,6 +71,8 @@ calling/reddots_state.json.tmp
 native/*/target/
 calling/hoi4_fastmem.pyd
 tools/win/hoi4_recalc.exe
+tools/win/hoi4_bridge.dll
+tools/win/*.dll
 calling/profiles/
 
 # 2026-11-20: 编辑器/工具状态目录与本地 Agent 规范文件（不入库）

@@ -1,0 +1,305 @@
+# -*- coding: utf-8 -*-
+"""H1 单帧原子微批构造器（纯逻辑，零 Win32 依赖，完全可离线单测）。
+
+将 Python L0/L1 的 `CCommand` 构造知识（308 条命令单一真源）编译为 DLL `vm.rs`
+的极简微指令列表，使整条命令在同一个 `CSession::Update` 主线程帧边界内原子完成：
+  `OP_NEW` 分配 -> 写字段 -> `CanExecute(cmd, NULL)` -> `FN_POST(session, cmd, 0)` ->
+  成功标记 `MarkEngineOwned`（严禁释放防 UAF），失败自动释放全部未入队堆内存。
+"""
+from __future__ import annotations
+
+import struct
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from engine_abi.command import BASE_INIT, CommandSpec
+
+SESSION_SLOT = 15
+_MAX_USER_SLOT = 14
+
+
+def arg_imm(value: int) -> Dict[str, Any]:
+    """立即数参数（u64）。"""
+    return {"kind": "imm", "value": int(value) & 0xFFFFFFFFFFFFFFFF}
+
+
+def arg_slot(slot: int) -> Dict[str, Any]:
+    """槽位值参数（`slots[slot]`）。"""
+    return {"kind": "slot", "slot": int(slot)}
+
+
+def arg_slot_offset(slot: int, offset: int) -> Dict[str, Any]:
+    """槽位指针偏移参数（`slots[slot] + offset`）。"""
+    return {"kind": "slot_offset", "slot": int(slot), "offset": int(offset)}
+
+
+class FrameBatchBuilder:
+    """H1 单帧微批指令流增量构造器。"""
+
+    def __init__(self) -> None:
+        self._ops: List[Dict[str, Any]] = []
+        self._next_slot: int = 0
+
+    def alloc_slot(self) -> int:
+        if self._next_slot > _MAX_USER_SLOT:
+            raise ValueError(f"单帧微批槽位超限（最多 {_MAX_USER_SLOT + 1} 个用户槽）")
+        s = self._next_slot
+        self._next_slot += 1
+        return s
+
+    def alloc(self, size: int, slot: Optional[int] = None) -> int:
+        s = self.alloc_slot() if slot is None else int(slot)
+        self._ops.append({"op": "alloc", "slot": s, "size": int(size)})
+        return s
+
+    def write_bytes(self, slot: int, offset: int, data: bytes) -> None:
+        self._ops.append({
+            "op": "write_bytes",
+            "slot": int(slot),
+            "offset": int(offset),
+            "hex": bytes(data).hex(),
+        })
+
+    def write_slot_ptr(self, dst_slot: int, offset: int, src_slot: int) -> None:
+        self._ops.append({
+            "op": "write_slot_ptr",
+            "dst_slot": int(dst_slot),
+            "offset": int(offset),
+            "src_slot": int(src_slot),
+        })
+
+    def read_u64(self, src_slot: int, offset: int, out_slot: Optional[int] = None) -> int:
+        out = self.alloc_slot() if out_slot is None else int(out_slot)
+        self._ops.append({
+            "op": "read_u64",
+            "out_slot": out,
+            "src_slot": int(src_slot),
+            "offset": int(offset),
+        })
+        return out
+
+    def call(
+        self,
+        fn_va: int,
+        args: Sequence[Dict[str, Any]],
+        out_slot: Optional[int] = None,
+    ) -> int:
+        if len(args) > 8:
+            raise ValueError(f"主线程调用最多支持 8 个参数，收到 {len(args)}")
+        out = self.alloc_slot() if out_slot is None else int(out_slot)
+        self._ops.append({
+            "op": "call",
+            "out_slot": out,
+            "fn_va": int(fn_va) & 0xFFFFFFFFFFFFFFFF,
+            "args": list(args),
+        })
+        return out
+
+    def mark_engine_owned(self, slot: int) -> None:
+        self._ops.append({"op": "mark_engine_owned", "slot": int(slot)})
+
+    def free_slot(self, slot: int) -> None:
+        self._ops.append({"op": "free_slot", "slot": int(slot)})
+
+    def abort_if_zero(self, check_slot: int, reason: str) -> None:
+        self._ops.append({"op": "abort_if_zero", "check_slot": int(check_slot), "reason": str(reason)})
+
+    def build(self) -> List[Dict[str, Any]]:
+        return list(self._ops)
+
+
+def _pack_field_blob(fmt: str, value: Any) -> bytes:
+    return bytes(value) if fmt == "raw" else struct.pack(fmt, value)
+
+
+def _emit_stdstring_fields(
+    b: FrameBatchBuilder,
+    cmd_slot: int,
+    string_fields: Sequence[Tuple[int, str]],
+) -> List[int]:
+    """按 MSVC x64 `std::string` 布局写入字符串；>15B 堆缓冲纳入已入队所有权列表。"""
+    owned_slots: List[int] = []
+    for off, text in string_fields:
+        raw = str(text).encode("utf-8")
+        n = len(raw)
+        if n <= 15:
+            buf = bytearray(32)
+            buf[:n] = raw
+            struct.pack_into("<QQ", buf, 16, n, 15)
+            b.write_bytes(cmd_slot, off, bytes(buf))
+            continue
+        cap = (n + 16) & ~15
+        s_slot = b.alloc(cap)
+        b.write_bytes(s_slot, 0, raw + b"\x00")
+        b.write_slot_ptr(cmd_slot, off, s_slot)
+        b.write_bytes(cmd_slot, off + 8, struct.pack("<QQQ", 0, n, cap - 1))
+        owned_slots.append(s_slot)
+    return owned_slots
+
+
+def _emit_handle_array_fields(
+    b: FrameBatchBuilder,
+    cmd_slot: int,
+    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]],
+) -> List[int]:
+    """按 `CPdxArray<Handle>`（24B：`ptr/cap/count/alloc_va`）写入句柄数组。"""
+    owned_slots: List[int] = []
+    for off, handles, alloc_va in handle_array_fields:
+        items = list(handles)
+        count = len(items)
+        raw = b"".join(struct.pack("<ii", int(h[0]), int(h[1])) for h in items)
+        arr_slot = b.alloc(max(8, len(raw)))
+        if raw:
+            b.write_bytes(arr_slot, 0, raw)
+        b.write_slot_ptr(cmd_slot, off, arr_slot)
+        b.write_bytes(cmd_slot, off + 8, struct.pack("<iiQ", count, count, int(alloc_va)))
+        owned_slots.append(arr_slot)
+    return owned_slots
+
+
+def build_command_batch(
+    spec: CommandSpec,
+    *,
+    image_base: int,
+    fn_post_rva: int,
+    field_writes: Sequence[Tuple[int, str, Any]] = (),
+    string_fields: Sequence[Tuple[int, str]] = (),
+    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
+    base_init: Optional[bytes] = None,
+    force_post: int = 0,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """将字段装配型 `CCommand` 编译为单帧原子微批指令流。"""
+    if dry_run:
+        return {
+            "dry_run": True,
+            "cmd_class": spec.cls,
+            "cmd_size": spec.size,
+            "ops": [],
+            "cmd_slot": None,
+            "post_slot": None,
+        }
+
+    b = FrameBatchBuilder()
+    cmd_slot = b.alloc(spec.size)
+    b.write_bytes(cmd_slot, 0, struct.pack("<Q", int(image_base) + int(spec.vt)))
+    if base_init is not None:
+        b.write_bytes(cmd_slot, 0x08, base_init)
+    else:
+        for off, fmt, val in BASE_INIT:
+            if off + struct.calcsize(fmt) <= spec.size:
+                b.write_bytes(cmd_slot, off, struct.pack(fmt, val))
+
+    for off, fmt, val in field_writes:
+        b.write_bytes(cmd_slot, int(off), _pack_field_blob(fmt, val))
+
+    owned_slots = [cmd_slot]
+    owned_slots.extend(_emit_stdstring_fields(b, cmd_slot, string_fields))
+    owned_slots.extend(_emit_handle_array_fields(b, cmd_slot, handle_array_fields))
+
+    can_slot = None
+    if spec.can_execute:
+        # 严守红线：CanExecute 第二参数必须传 NULL (0)，绝不传 CSession*
+        can_slot = b.call(int(image_base) + int(spec.can_execute), [arg_slot(cmd_slot), arg_imm(0)])
+        b.abort_if_zero(can_slot, "can_execute_false")
+
+    post_slot = b.call(
+        int(image_base) + int(fn_post_rva),
+        [arg_slot(SESSION_SLOT), arg_slot(cmd_slot), arg_imm(force_post)],
+    )
+    b.abort_if_zero(post_slot, "fn_post_rejected")
+    for s in owned_slots:
+        b.mark_engine_owned(s)
+
+    return {
+        "dry_run": False,
+        "cmd_class": spec.cls,
+        "cmd_size": spec.size,
+        "ops": b.build(),
+        "cmd_slot": cmd_slot,
+        "can_exec_slot": can_slot,
+        "post_slot": post_slot,
+    }
+
+
+def build_ctor_command_batch(
+    spec: CommandSpec,
+    *,
+    image_base: int,
+    fn_post_rva: int,
+    ctor_args: Sequence[Tuple[str, Any]] = (),
+    force_post: int = 0,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """将原生构造函数型 `CCommand` 编译为单帧原子微批（含临时参数缓冲自动释放）。
+
+    `ctor_args` 每项为 `(kind, value)`，支持：
+      - `("imm", int)`：直接整数/指针实参
+      - `("i32_ptr", int)`：分配 8B 临时缓冲写入 i32（供 `CCountryTag*` 等实参使用），ctor 后立即释放
+      - `("handle_ptr", int)`：分配 16B 缓冲（`+0x08` 写 u64 句柄），ctor 后立即释放
+      - `("raw_ptr", bytes)`：分配临时字节缓冲，ctor 后立即释放
+    """
+    if not spec.ctor:
+        raise ValueError(f"{spec.cls} 缺少 ctor RVA，无法构造 ctor 微批")
+    if dry_run:
+        return {"dry_run": True, "cmd_class": spec.cls, "cmd_size": spec.size, "ops": []}
+
+    b = FrameBatchBuilder()
+    cmd_slot = b.alloc(spec.size)
+    call_args: List[Dict[str, Any]] = [arg_slot(cmd_slot)]
+    temp_slots: List[int] = []
+
+    for kind, val in ctor_args:
+        if kind == "imm":
+            call_args.append(arg_imm(int(val)))
+        elif kind == "i32_ptr":
+            ts = b.alloc(8)
+            b.write_bytes(ts, 0, struct.pack("<i", int(val)))
+            call_args.append(arg_slot(ts))
+            temp_slots.append(ts)
+        elif kind == "handle_ptr":
+            ts = b.alloc(16)
+            b.write_bytes(ts, 0, struct.pack("<QQ", 0, int(val) & 0xFFFFFFFFFFFFFFFF))
+            call_args.append(arg_slot(ts))
+            temp_slots.append(ts)
+        elif kind == "raw_ptr":
+            blob = bytes(val)
+            ts = b.alloc(max(8, len(blob)))
+            if blob:
+                b.write_bytes(ts, 0, blob)
+            call_args.append(arg_slot(ts))
+            temp_slots.append(ts)
+        else:
+            raise ValueError(f"未知 ctor_arg kind={kind!r}")
+
+    b.call(int(image_base) + int(spec.ctor), call_args)
+    for ts in temp_slots:
+        b.free_slot(ts)
+
+    can_slot = None
+    if spec.can_execute:
+        can_slot = b.call(int(image_base) + int(spec.can_execute), [arg_slot(cmd_slot), arg_imm(0)])
+        b.abort_if_zero(can_slot, "can_execute_false")
+
+    post_slot = b.call(
+        int(image_base) + int(fn_post_rva),
+        [arg_slot(SESSION_SLOT), arg_slot(cmd_slot), arg_imm(force_post)],
+    )
+    b.abort_if_zero(post_slot, "fn_post_rejected")
+    b.mark_engine_owned(cmd_slot)
+
+    return {
+        "dry_run": False,
+        "cmd_class": spec.cls,
+        "cmd_size": spec.size,
+        "ops": b.build(),
+        "cmd_slot": cmd_slot,
+        "can_exec_slot": can_slot,
+        "post_slot": post_slot,
+    }
+
+
+def build_raw_call_batch(fn_va: int, args: Sequence[int]) -> List[Dict[str, Any]]:
+    """将单次主线程原生函数调用封装为 1 指令微批（返回值落在 `slots[0]`）。"""
+    b = FrameBatchBuilder()
+    b.call(fn_va, [arg_imm(a) for a in args], out_slot=0)
+    return b.build()
