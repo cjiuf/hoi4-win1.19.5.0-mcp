@@ -156,6 +156,9 @@ def _summarize_economy(game: Any, co: Any, tag: str, include_queues: bool) -> Di
             ov = raw_ov if isinstance(raw_ov, dict) else {}
     bq = _safe_call(getattr(game, "construction_queue", None), tag, default=[]) if include_queues else []
     prod = _safe_call(getattr(game, "production_lines", None), tag, default=[]) if include_queues else []
+    alloc = _safe_call(getattr(game, "factory_allocation", None), tag, default={}) or {}
+    slots = _safe_call(getattr(game, "research_slots", None), tag, default=[]) or []
+    empty_res = sum(1 for s in slots if isinstance(s, dict) and not s.get("slot_busy"))
     return {
         "political_power": ov.get("political_power", ov.get("pp")),
         "stability": ov.get("stability"),
@@ -165,6 +168,9 @@ def _summarize_economy(game: Any, co: Any, tag: str, include_queues: bool) -> Di
         "civilian_factories": ov.get("civilian_factories", ov.get("cic")),
         "military_factories": ov.get("military_factories", ov.get("mic")),
         "dockyards": ov.get("dockyards", ov.get("naval_dockyards", ov.get("nav"))),
+        "military_idle": alloc.get("military_idle") if isinstance(alloc, dict) else None,
+        "naval_idle": alloc.get("naval_idle") if isinstance(alloc, dict) else None,
+        "empty_research_slots": empty_res if slots else None,
         "construction_queue_len": len(bq) if isinstance(bq, list) else 0,
         "construction_queue_head": list(bq[:8]) if isinstance(bq, list) else [],
         "production_lines_len": len(prod) if isinstance(prod, list) else 0,

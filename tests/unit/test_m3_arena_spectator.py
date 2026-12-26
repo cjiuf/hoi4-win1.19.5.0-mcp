@@ -211,12 +211,17 @@ class TestM3ProvidersAndTelemetry(unittest.TestCase):
             self.assertIn("降级启发式", fb_dec.thought_summary)
             self.assertGreaterEqual(len(fb_dec.intents), 1)
 
-    def test_parse_brain_decision_handles_fenced_json_and_limits(self):
-        raw = '说明前缀\n```json\n{"thought_summary":"稳固防线","intents":[{"kind":"set_game_speed","params":{"speed":4}}]}\n```'
+    def test_parse_brain_decision_handles_fenced_json_and_blocks_host_speed(self):
+        raw = (
+            '说明前缀\n```json\n{"thought_summary":"稳固防线",'
+            '"intents":[{"kind":"set_game_speed","params":{"speed":2}},'
+            '{"kind":"set_research_policy","params":{"tracks":["industry","air"]}}]}\n```'
+        )
         dec = parse_brain_decision("SOV", raw, 17000100)
         self.assertEqual(dec.thought_summary, "稳固防线")
+        # 参赛国 AI 严禁偷发 set_game_speed，只保留合法战略策略意图
         self.assertEqual(len(dec.intents), 1)
-        self.assertEqual(dec.intents[0].kind, "set_game_speed")
+        self.assertEqual(dec.intents[0].kind, "set_research_policy")
 
     def test_telemetry_secret_diplomacy_and_jsonl(self):
         with tempfile.TemporaryDirectory() as td:

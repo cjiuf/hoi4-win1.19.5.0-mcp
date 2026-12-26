@@ -165,7 +165,8 @@ def build_command_batch(
     string_fields: Sequence[Tuple[int, str]] = (),
     handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
     base_init: Optional[bytes] = None,
-    force_post: int = 0,
+    # 实证 0x22C4275 `test r8b, r8b; jne 0x22c4367`：r8b=1 允许单机旁观者模式(+0x725==0)正常入队
+    force_post: int = 1,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """将字段装配型 `CCommand` 编译为单帧原子微批指令流。"""
@@ -227,7 +228,8 @@ def build_ctor_command_batch(
     image_base: int,
     fn_post_rva: int,
     ctor_args: Sequence[Tuple[str, Any]] = (),
-    force_post: int = 0,
+    # 同上：单机旁观者模式(+0x725==0)下允许合规命令正常入队排空
+    force_post: int = 1,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """将原生构造函数型 `CCommand` 编译为单帧原子微批（含临时参数缓冲自动释放）。

@@ -121,7 +121,19 @@ def _index_tech_templates(g, p, tmpl):
         byname[nm] = h
         id2name.setdefault(p.i32(h + 0x3C), nm)
     # _tech_by_id 以活 CTechnology+0x08 (== template +0x3C) 为键，供 research_slots 命名槽内科技
-    ts = p.u64(g._c(None).ptr + CO_TECH_STATUS)
+    # 兼容 observe 旁观者模式（无人类玩家国时回退到首个存活国家，所有国家共用同一套科技 ID 映射）
+    sample_co = None
+    try:
+        sample_co = g._c(None)
+    except (RuntimeError, ValueError, KeyError):
+        for fallback_tag in ("GER", "SOV", "USA", "ENG", "FRA", "ITA", "JAP"):
+            try:
+                sample_co = g._c(fallback_tag)
+                if sample_co and getattr(sample_co, "ptr", 0):
+                    break
+            except (RuntimeError, ValueError, KeyError):
+                continue
+    ts = p.u64(sample_co.ptr + CO_TECH_STATUS) if (sample_co and getattr(sample_co, "ptr", 0)) else 0
     for t in (_arr(p, ts, 0x88) if ts else []):
         k = p.i32(t + 0x08)
         nm = id2name.get(k)

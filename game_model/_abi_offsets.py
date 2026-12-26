@@ -98,3 +98,21 @@ def read_stdstring_safe(proc: Any, addr: int) -> str:
         return val if isinstance(val, str) else ""
     except (OSError, ValueError, TypeError, OverflowError):
         return ""
+
+
+def read_array_ptrs(proc: Any, obj_ptr: int, arr_off: int, *, limit: int = 2048) -> list:
+    """按声明式 `PDXARRAY_DATA` / `PDXARRAY_SIZE` 安全读取 `CPdxArray<T*>` 指针数组。"""
+    if not obj_ptr or proc is None:
+        return []
+    sc = load_scalars()
+    data_off = int(sc.get("PDXARRAY_DATA", 0x08))
+    size_off = int(sc.get("PDXARRAY_SIZE", 0x14))
+    try:
+        cnt = int(proc.i32(int(obj_ptr) + int(arr_off) + size_off))
+        data_ptr = int(proc.u64(int(obj_ptr) + int(arr_off) + data_off))
+        if cnt <= 0 or cnt > limit or data_ptr < 0x10000:
+            return []
+        raw = proc.read(data_ptr, 8 * cnt)
+        return list(struct.unpack(f"<{cnt}Q", raw))
+    except (OSError, ValueError, TypeError, OverflowError, struct.error):
+        return []

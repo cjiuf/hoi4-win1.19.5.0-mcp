@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from arena.agent import BrainDecision, BrainFn
-from autopilot.intent import SUPPORTED_INTENT_KINDS, StrategicIntent, make_intent
+from autopilot.intent import COUNTRY_AI_INTENT_KINDS, StrategicIntent, make_intent
 
 HttpPostFn = Callable[[str, Dict[str, str], Dict[str, Any], float], Dict[str, Any]]
 
@@ -44,8 +44,8 @@ class ModelSpec:
     api_key_env: str = ""
     base_url: str = ""
     temperature: float = 0.35
-    max_tokens: int = 800
-    timeout_s: float = 35.0
+    max_tokens: int = 2048
+    timeout_s: float = 45.0
     persona: str = ""
 
     def display_label(self) -> str:
@@ -79,12 +79,14 @@ def build_strategy_prompt(
 ) -> Tuple[str, str]:
     """根据迷雾视角与收到的外交电报构造 (system_prompt, user_prompt)。"""
     obs = str(view.get("observer") or "UNK")
-    allowed = ", ".join(sorted(SUPPORTED_INTENT_KINDS))
+    allowed = ", ".join(sorted(COUNTRY_AI_INTENT_KINDS))
     sys_parts = [
         f"你是《钢铁雄心4》中 {obs} 的最高统帅部战略大脑。",
         "你只能依据给定迷雾情报做决策，严禁编造未提供的精确数值。",
-        f"只输出严格 JSON 对象，不要附加解释文字；允许的意图 kind 仅限: {allowed}。",
-        'JSON 模板: {"thought_summary":"一句话战略思考","intents":[{"kind":"queue_construction","params":{"building":"infrastructure","level":1},"ttl_days":30,"priority":60,"dedup_key":"infra_1"}],"diplomatic_messages":[{"to":"SOV","content":"电报内容"}]}',
+        f"只输出严格紧凑的单行 JSON 对象，严禁输出 Markdown 以外的解释；允许的意图 kind 仅限: {allowed}（禁止控制游戏速度）。",
+        "规则1: 自由外交密电只写进顶层 diplomatic_messages；仅当 self.incoming_diplomacy 非空且存在真实 handle 时才可使用 reply_diplomacy。",
+        "规则2: 可下发 set_factory_policy 设定溢出军工/船坞权重（mil_weights/dock_weights），由快脑 0-Token 自动填满空闲工厂；可下发 set_research_policy 设定科研清单（queue）与路线（tracks），由快脑自动填满空科研槽。",
+        'JSON 模板: {"thought_summary":"一句话简洁战略思考(<=80字)","intents":[{"kind":"queue_construction","params":{"building":"arms_factory","level":1},"ttl_days":30,"priority":60,"dedup_key":"build_1"},{"kind":"set_factory_policy","params":{"mil_weights":{"fighter":0.35,"medium_tank":0.25,"artillery":0.15,"infantry":0.15,"support":0.10},"max_per_line":50}},{"kind":"set_research_policy","params":{"tracks":["industry","electronics","air","armor"],"max_ahead_years":0.5}}],"diplomatic_messages":[{"to":"SOV","content":"简短电报(<=100字)"}]}',
     ]
     if persona:
         sys_parts.append(f"指挥风格与人设: {persona}")
@@ -119,7 +121,7 @@ def _extract_json_object(raw_text: str) -> Dict[str, Any]:
 
 
 def parse_brain_decision(tag: str, raw_text: str, date_raw: int) -> BrainDecision:
-    """将大模型文本响应解析并校验为 `BrainDecision`（自动丢弃非法意图类型）。"""
+    """将大模型文本响应解析并校验为 `BrainDecision`（自动丢弃非法及宿主专用意图）。"""
     obj = _extract_json_object(raw_text)
     thought = str(obj.get("thought_summary") or "").strip()[:400]
     intents: List[StrategicIntent] = []
@@ -127,7 +129,7 @@ def parse_brain_decision(tag: str, raw_text: str, date_raw: int) -> BrainDecisio
         if not isinstance(raw, dict):
             continue
         kind = str(raw.get("kind") or "").strip()
-        if kind not in SUPPORTED_INTENT_KINDS:
+        if kind not in COUNTRY_AI_INTENT_KINDS:
             continue
         params = raw.get("params") if isinstance(raw.get("params"), dict) else {}
         ttl = int(raw.get("ttl_days") or 30)
@@ -187,7 +189,14 @@ def _call_provider_text(
         }
         resp = http_post(url, headers, body, spec.timeout_s)
         choices = resp.get("choices") or []
-        return str(((choices[0] or {}).get("message") or {}).get("content") or "") if choices else ""
+        if not choices:
+            return ""
+        msg = (choices[0] or {}).get("message") or {}
+        content = str(msg.get("content") or "").strip()
+        if content:
+            return content
+        # 兼容部分带思考链的模型在 token 紧缺时仅写回 reasoning_content 的场景
+        return str(msg.get("reasoning_content") or "").strip()
 
     if spec.provider == "anthropic":
         url = spec.base_url or _DEFAULT_URLS["anthropic"]

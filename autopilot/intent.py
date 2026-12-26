@@ -13,7 +13,13 @@ SUPPORTED_INTENT_KINDS = frozenset({
     "reply_diplomacy",
     "select_event",
     "set_game_speed",
+    "set_factory_policy",
+    "set_research_policy",
 })
+
+# 仅宿主/裁判可用的控制指令，严禁开放给参赛国 AI 大脑（防止 AI 自行改慢/加快游戏速度）
+HOST_ONLY_INTENT_KINDS = frozenset({"set_game_speed"})
+COUNTRY_AI_INTENT_KINDS = frozenset(SUPPORTED_INTENT_KINDS - HOST_ONLY_INTENT_KINDS)
 
 
 @dataclass
