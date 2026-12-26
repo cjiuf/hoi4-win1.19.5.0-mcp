@@ -2,6 +2,7 @@
   "allowed_actions": [
     "ack_autopilot",
     "ack_red_dot",
+    "activate_decryption_bonus",
     "add_construction",
     "add_idea",
     "add_to_army",
@@ -17,11 +18,13 @@
     "cancel_training",
     "clear_spearhead_task",
     "clear_standing_orders",
+    "create_area_defense",
     "create_intelligence_agency",
     "create_operation",
     "create_production_line",
     "declare_war",
     "delete_order",
+    "deploy_air_wing",
     "deploy_ready",
     "design_equipment",
     "design_equipment_preset",
@@ -31,8 +34,10 @@
     "disarm_paradrop_assault",
     "drop_focus",
     "duplicate_template",
+    "edit_area_defense_states",
     "edit_template",
     "fill_research",
+    "hide_decryption",
     "hire_advisor",
     "housekeep",
     "justify_wargoal",
@@ -47,6 +52,7 @@
     "naval_invasion",
     "naval_mission",
     "offensive_line",
+    "order_new_fallback",
     "paradrop",
     "pause",
     "peace_demands",
@@ -65,8 +71,13 @@
     "select_decision",
     "select_event",
     "select_prototype_reward",
+    "send_state_control_action",
+    "send_volunteer_action",
+    "set_area_defense_setting",
+    "set_army_leader",
     "set_army_role",
     "set_army_training",
+    "set_decryption",
     "set_fleet_leader",
     "set_focus",
     "set_game_speed",
@@ -86,6 +97,7 @@
     "stop_special_project",
     "trade",
     "train_divisions",
+    "transport_units",
     "unattach_scientist",
     "unlock_doctrine",
     "unlock_subdoctrine",
@@ -1022,11 +1034,13 @@
       ],
       "aliases": {
         "operation": "operation_id",
+        "operation_key": "operation_id",
+        "key": "operation_id",
         "target_tag": "target",
         "operative_handles": "operatives"
       },
       "types": {
-        "operation_id": "pos_int",
+        "operation_id": "int_or_str",
         "target": "str",
         "operatives": "handle_list",
         "auto_commence": "bool",
@@ -1867,6 +1881,277 @@
           "reject",
           "refuse"
         ]
+      }
+    },
+    "deploy_air_wing": {
+      "required": [],
+      "optional": [
+        "state_id",
+        "airbase_handle",
+        "equipment",
+        "variant_ptr",
+        "amount",
+        "exile_tag_id",
+        "dry_run"
+      ],
+      "aliases": {
+        "state": "state_id",
+        "airbase": "airbase_handle",
+        "variant": "variant_ptr"
+      },
+      "types": {
+        "state_id": "pos_int",
+        "airbase_handle": "int_or_str",
+        "equipment": "str",
+        "variant_ptr": "int_or_str",
+        "amount": "pos_int",
+        "exile_tag_id": "nonneg_int",
+        "dry_run": "bool"
+      }
+    },
+    "set_army_leader": {
+      "required": [
+        "orders_group"
+      ],
+      "optional": [
+        "leader",
+        "flag",
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "og": "orders_group",
+        "general": "leader"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "leader": "variant_ref",
+        "flag": "nonneg_int",
+        "dry_run": "bool"
+      }
+    },
+    "order_new_fallback": {
+      "required": [
+        "orders_group",
+        "province_ids"
+      ],
+      "optional": [
+        "division_handles",
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "og": "orders_group",
+        "provinces": "province_ids",
+        "divisions": "division_handles"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "province_ids": "list_int",
+        "division_handles": "handle_list",
+        "dry_run": "bool"
+      }
+    },
+    "create_area_defense": {
+      "required": [
+        "orders_group",
+        "state_ids"
+      ],
+      "optional": [
+        "flags",
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "og": "orders_group",
+        "states": "state_ids"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "state_ids": "list_int",
+        "flags": "nonneg_int",
+        "dry_run": "bool"
+      }
+    },
+    "edit_area_defense_states": {
+      "required": [
+        "orders_group",
+        "order_id",
+        "state_ids"
+      ],
+      "optional": [
+        "replace",
+        "mode",
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "og": "orders_group",
+        "states": "state_ids"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "order_id": "nonneg_int",
+        "state_ids": "list_int",
+        "replace": "bool",
+        "mode": "str",
+        "dry_run": "bool"
+      },
+      "enums": {
+        "mode": [
+          "replace",
+          "toggle"
+        ]
+      }
+    },
+    "set_area_defense_setting": {
+      "required": [
+        "orders_group",
+        "order_id",
+        "flag_mask",
+        "enabled"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "og": "orders_group",
+        "mask": "flag_mask"
+      },
+      "types": {
+        "orders_group": "variant_ref",
+        "order_id": "pos_int",
+        "flag_mask": "pos_int",
+        "enabled": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "send_state_control_action": {
+      "required": [
+        "kind",
+        "target",
+        "state_ids"
+      ],
+      "optional": [
+        "force",
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target",
+        "states": "state_ids"
+      },
+      "types": {
+        "kind": "str",
+        "target": "str",
+        "state_ids": "list_int",
+        "force": "bool",
+        "dry_run": "bool"
+      },
+      "enums": {
+        "kind": [
+          "ask",
+          "give"
+        ]
+      }
+    },
+    "send_volunteer_action": {
+      "required": [
+        "target",
+        "division_handles"
+      ],
+      "optional": [
+        "send_air_volunteers",
+        "force",
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target",
+        "divisions": "division_handles",
+        "air_volunteers": "send_air_volunteers"
+      },
+      "types": {
+        "target": "str",
+        "division_handles": "handle_list",
+        "send_air_volunteers": "bool",
+        "force": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_decryption": {
+      "required": [
+        "target"
+      ],
+      "optional": [
+        "start",
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target"
+      },
+      "types": {
+        "target": "str",
+        "start": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "activate_decryption_bonus": {
+      "required": [
+        "target"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target"
+      },
+      "types": {
+        "target": "str",
+        "dry_run": "bool"
+      }
+    },
+    "hide_decryption": {
+      "required": [
+        "target"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target"
+      },
+      "types": {
+        "target": "str",
+        "dry_run": "bool"
+      }
+    },
+    "transport_units": {
+      "required": [
+        "target_province"
+      ],
+      "optional": [
+        "divisions",
+        "orders_group",
+        "source_province",
+        "force_move",
+        "clear_existing",
+        "dry_run"
+      ],
+      "aliases": {
+        "target": "target_province",
+        "source": "source_province",
+        "army": "orders_group",
+        "og": "orders_group",
+        "division_handles": "divisions"
+      },
+      "types": {
+        "target_province": "pos_int",
+        "divisions": "handle_list",
+        "orders_group": "variant_ref",
+        "source_province": "pos_int",
+        "force_move": "bool",
+        "clear_existing": "bool",
+        "dry_run": "bool"
       }
     }
   }

@@ -61,7 +61,9 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory(prefix="hoi4_hermetic_") as td:
         old_state = os.environ.get("HOI4_STATE_DIR")
         old_no_pkl = os.environ.get("HOI4_NO_PICKLE")
+        old_no_live = os.environ.get("HOI4_HERMETIC_NO_LIVE")
         os.environ["HOI4_STATE_DIR"] = td
+        os.environ["HOI4_HERMETIC_NO_LIVE"] = "1"
         if ns.no_pickle:
             os.environ["HOI4_NO_PICKLE"] = "1"
         try:
@@ -76,11 +78,16 @@ def main(argv=None) -> int:
                 os.environ.pop("HOI4_NO_PICKLE", None)
             else:
                 os.environ["HOI4_NO_PICKLE"] = old_no_pkl
+            if old_no_live is None:
+                os.environ.pop("HOI4_HERMETIC_NO_LIVE", None)
+            else:
+                os.environ["HOI4_HERMETIC_NO_LIVE"] = old_no_live
 
         legacy_ok = True
         if ns.with_legacy:
             env = dict(os.environ)
             env["HOI4_STATE_DIR"] = td
+            env["HOI4_HERMETIC_NO_LIVE"] = "1"
             total_leg, bad_leg = run_legacy_scripts(env)
             legacy_ok = (len(bad_leg) == 0)
             print(f"\n[legacy] PASSED {total_leg - len(bad_leg)}/{total_leg}")

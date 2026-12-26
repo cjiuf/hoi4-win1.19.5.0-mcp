@@ -78,9 +78,10 @@ class TestPhase5ReviewFixes(unittest.TestCase):
         import config as _cfg
         import pdx_parser
 
-        # 显式传入不存在路径，不得回退到真实安装目录
-        self.assertIsNone(pdx_parser.find_game_dir(override=r"Z:\definitely_not_existing_hoi4_dir"))
-        self.assertIsNone(pdx_parser.find_game_dir(game_dir=r"Z:\definitely_not_existing_hoi4_dir"))
+        # 显式传入不存在路径，不得回退到真实安装目录（使用当前根盘符下的必然不存在路径，避免触发断联网络盘 SMB 超时）
+        missing_dir = str(ROOT / "__definitely_not_existing_hoi4_dir__")
+        self.assertIsNone(pdx_parser.find_game_dir(override=missing_dir))
+        self.assertIsNone(pdx_parser.find_game_dir(game_dir=missing_dir))
 
         # 未显式传参时，优先使用 config.game_dir（即使环境变量存在）
         fake_dir = str(ROOT)

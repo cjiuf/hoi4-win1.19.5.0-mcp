@@ -154,22 +154,33 @@ def _exec_crypto_cmd(
     if cmdwin_mod is None:
         raise RuntimeError("cmdwin_mod is required for %s" % cmd_name)
     cmd = cmdwin_mod.build_by_vt(g, vt_rva, size, fields)
-    can_ok = bool(cmdwin_mod.can_exec(g, cmd, canexec_rva))
-    base_res: Dict[str, Any] = {
-        "ok": can_ok,
-        "command": cmd_name,
-        "tag": tag_u,
-        "target_tag": target_u,
-        "cmd_ptr": hex(cmd),
-        "can_execute": can_ok,
-        "dry_run": bool(dry_run),
-    }
-    if dry_run or not can_ok:
+    enqueued = False
+    try:
+        can_ok = bool(cmdwin_mod.can_exec(g, cmd, canexec_rva))
+        base_res: Dict[str, Any] = {
+            "ok": can_ok,
+            "command": cmd_name,
+            "tag": tag_u,
+            "target_tag": target_u,
+            "cmd_ptr": hex(cmd),
+            "can_execute": can_ok,
+            "dry_run": bool(dry_run),
+        }
+        if dry_run or not can_ok:
+            return base_res
+        cmdwin_mod.attach_fake_vtable(g, cmd, vt_rva)
+        posted = cmdwin_mod.post_drained(g, cmd)
+        enqueued = bool(posted.get("posted") if isinstance(posted, dict) else posted)
+        base_res["posted"] = posted
+        base_res["ok"] = enqueued
         return base_res
-    cmdwin_mod.attach_fake_vtable(g, cmd, vt_rva)
-    posted = cmdwin_mod.post_drained(g, cmd)
-    base_res["posted"] = posted
-    return base_res
+    finally:
+        free_fn = getattr(cmdwin_mod, "free", None)
+        if cmd and not enqueued and callable(free_fn):
+            try:
+                free_fn(g, cmd)
+            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+                base_res["free_warning"] = str(exc)
 
 
 def set_decryption(

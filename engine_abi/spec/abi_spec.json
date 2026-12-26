@@ -83,6 +83,9 @@
       "index": 1
     },
     "COMBAT_WR_WIN_VTABLE": "CWarRelation",
+    "CRYPTO_VT_ACTIVATE": "CActivateActiveDecryptionBonuses",
+    "CRYPTO_VT_CRYPTOLOGY": "CCryptology",
+    "CRYPTO_VT_DEC_STATE": "CCountryDecryptionState",
     "DECISION_VTS": {
       "classes": [
         "CDecision",
@@ -99,9 +102,12 @@
     "INTEL_VT_AGENCY": "CIntelligenceAgency",
     "INTEL_VT_MISSION_TARGET": "COperativeMissionData",
     "INTEL_VT_OPERATIVE": "COperativeLeader",
+    "INTEL_VT_OPERATION": "COperation",
+    "INTEL_VT_OP_DB": "COperationsDatabase",
     "INTEL_VT_OP_MGR": "CCountryOperationManager",
     "INTEL_VT_UPGRADE": "CAgencyUpgrade",
     "INTEL_VT_UPGRADE_DB": "CAgencyUpgradeDatabase",
+    "INVASION_VT_UNIT_NAVAL_MOVE_ACT": "CUnitNavalMoveAction",
     "MIO_VT_ORG": "COrganisation",
     "MIO_VT_POLICY": "CPolicy",
     "NAVAL_DOM_ENTRY_VT": "CDominanceValues",
@@ -361,6 +367,38 @@
       "class": "CUpdateDivisionTemplateCommand",
       "slot": "vt"
     },
+    "CRYPTO_CANEXEC_HIDE": {
+      "class": "CHideDecryptionCommand",
+      "slot": "can_execute"
+    },
+    "CRYPTO_CANEXEC_START_STOP": {
+      "class": "CStartStopDecryptionCommand",
+      "slot": "can_execute"
+    },
+    "CRYPTO_EXEC_HIDE": {
+      "class": "CHideDecryptionCommand",
+      "slot": "execute"
+    },
+    "CRYPTO_EXEC_START_STOP": {
+      "class": "CStartStopDecryptionCommand",
+      "slot": "execute"
+    },
+    "CRYPTO_SIZE_HIDE": {
+      "class": "CHideDecryptionCommand",
+      "slot": "size"
+    },
+    "CRYPTO_SIZE_START_STOP": {
+      "class": "CStartStopDecryptionCommand",
+      "slot": "size"
+    },
+    "CRYPTO_VT_HIDE": {
+      "class": "CHideDecryptionCommand",
+      "slot": "vt"
+    },
+    "CRYPTO_VT_START_STOP": {
+      "class": "CStartStopDecryptionCommand",
+      "slot": "vt"
+    },
     "DESIGN_CANEXEC_CREATE": {
       "class": "CCreateEquipmentVariantCommand",
       "slot": "can_execute"
@@ -601,6 +639,10 @@
       "class": "COrderSetInvasionSourceCommand",
       "slot": "can_execute"
     },
+    "INVASION_CANEXEC_TRANSPORT_UNIT": {
+      "class": "CTransportUnitCommand",
+      "slot": "can_execute"
+    },
     "INVASION_EXEC_ADD_TARGET": {
       "class": "CAddNavalInvasionTargetCommand",
       "slot": "execute"
@@ -631,6 +673,10 @@
     },
     "INVASION_SIZE_SET_SOURCE": {
       "class": "COrderSetInvasionSourceCommand",
+      "slot": "size"
+    },
+    "INVASION_SIZE_TRANSPORT_UNIT": {
+      "class": "CTransportUnitCommand",
       "slot": "size"
     },
     "INVASION_VT_ADD_TARGET": {

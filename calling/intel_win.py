@@ -697,21 +697,12 @@ def create_operation(
     except Exception as exc:
         return {"ok": False, "error": "无效目标国家 %r: %s" % (tgt_u, exc)}
 
-    try:
-        op_token = int(operation_id)
-    except Exception:
-        return {
-            "ok": False,
-            "blocked_by": "operation_id_required",
-            "error": "请传入整型 operation_id（或先查询当前可执行行动 token）: %r" % (operation_id,),
-            "known_operations": sorted(KNOWN_OPERATIONS),
-        }
+    from game_model.operations_catalog import resolve_operation_or_error
+    op_token, op_key_matched, op_err = resolve_operation_or_error(g, operation_id, sorted(KNOWN_OPERATIONS))
+    if op_err is not None or op_token is None:
+        return op_err or {"ok": False, "blocked_by": "operation_id_required"}
 
-    packed_ops: List[int] = []
-    for raw_h in (operative_handles or ()):
-        ph = _pack_handle(raw_h)
-        if ph:
-            packed_ops.append(ph)
+    packed_ops: List[int] = [ph for raw_h in (operative_handles or ()) if (ph := _pack_handle(raw_h))]
 
     info = {
         "ok": True,
@@ -719,6 +710,7 @@ def create_operation(
         "target_tag": tgt_u,
         "target_tag_id": tgt_id,
         "operation_id": op_token,
+        "operation_key": op_key_matched,
         "operative_count": len(packed_ops),
         "auto_commence": bool(auto_commence),
         "auto_repeat": bool(auto_repeat),

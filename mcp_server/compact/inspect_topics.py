@@ -221,10 +221,18 @@ def _t_equipment_designer(g, q, tag):
 @register_topic("intelligence")
 def _t_intelligence(g, q, tag):
     import intel_win as _iw
+    from game_model import cryptology as _cr
+    from game_model import operations_catalog as _oc
     out_in = _iw.agency_status(g, tag=tag)
     if isinstance(out_in, dict):
         out_in["mission_types"] = sorted(_iw.OPERATIVE_MISSION_TYPES)
         out_in["known_operations"] = sorted(_iw.KNOWN_OPERATIONS)
+        crypto = _safe_call(lambda: _cr.cryptology_status(g, tag=tag), None)
+        if isinstance(crypto, dict):
+            out_in["cryptology"] = crypto
+        ops_live = _safe_call(lambda: _oc.read_live_operations_catalog(g), None)
+        if isinstance(ops_live, list) and ops_live:
+            out_in["operations_catalog"] = ops_live[:60]
         if bool(q.get("all") or q.get("full")):
             out_in["upgrade_catalog"] = _iw.agency_upgrade_catalog(g, tag=tag)
     return out_in

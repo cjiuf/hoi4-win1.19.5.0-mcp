@@ -32,7 +32,7 @@ def _act_become_spymaster(g, args, t):
 @register_action("create_operation")
 def _act_create_operation(g, args, t):
     return g.create_operation(
-        int(args["operation_id"]), str(args["target"]).upper(),
+        args["operation_id"], str(args["target"]).upper(),
         operative_handles=args.get("operatives"),
         auto_commence=bool(args.get("auto_commence", False)),
         auto_repeat=bool(args.get("auto_repeat", False)),
@@ -163,3 +163,60 @@ def _act_peace_finish(g, args, t):
             except TypeError:
                 return peacewin.finish(g, cidx)
         return peacewin.execute(g, act, cidx)
+
+
+@register_action("send_state_control_action")
+def _act_send_state_control(g, args, t):
+    import _diplo_extended as _de
+    import cmdwin
+    return _de.send_state_control_action(
+        g, str(args["kind"]).lower(), str(args["target"]).upper(),
+        args["state_ids"], tag=t,
+        force=bool(args.get("force", True)),
+        dry_run=bool(args.get("dry_run", False)),
+        cmdwin_mod=cmdwin,
+    )
+
+
+@register_action("send_volunteer_action")
+def _act_send_volunteer(g, args, t):
+    import _diplo_extended as _de
+    import cmdwin
+    return _de.send_volunteer_action(
+        g, str(args["target"]).upper(), args["division_handles"], tag=t,
+        send_air_volunteers=bool(args.get("send_air_volunteers", False)),
+        force=bool(args.get("force", True)),
+        dry_run=bool(args.get("dry_run", False)),
+        cmdwin_mod=cmdwin,
+    )
+
+
+@register_action("set_decryption")
+def _act_set_decryption(g, args, t):
+    import cmdwin
+    from game_model import cryptology as _cr
+    return _cr.set_decryption(
+        g, str(args["target"]).upper(),
+        start=bool(args.get("start", True)), tag=t,
+        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )
+
+
+@register_action("activate_decryption_bonus")
+def _act_activate_decryption_bonus(g, args, t):
+    import cmdwin
+    from game_model import cryptology as _cr
+    return _cr.activate_decryption_bonus(
+        g, str(args["target"]).upper(), tag=t,
+        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )
+
+
+@register_action("hide_decryption")
+def _act_hide_decryption(g, args, t):
+    import cmdwin
+    from game_model import cryptology as _cr
+    return _cr.hide_decryption(
+        g, str(args["target"]).upper(), tag=t,
+        dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
+    )

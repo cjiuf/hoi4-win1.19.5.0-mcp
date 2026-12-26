@@ -398,8 +398,17 @@ def test_python_integration():
             [RECALC_EXE, "scan", "--exe", exe, "--verify-1195"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
         )
-        check("hoi4_recalc scan --verify-1195 保持 75/75 EXACT",
-              cp.returncode == 0 and "75/75 EXACT" in cp.stdout, cp.stdout[-240:])
+        import re as _re
+        m_ex = _re.search(r"(\d+)/(\d+)\s+EXACT", cp.stdout or "")
+        ex_ok = bool(
+            cp.returncode == 0
+            and m_ex
+            and int(m_ex.group(1)) == int(m_ex.group(2))
+            and int(m_ex.group(1)) >= 75
+            and "drifted=0, missing=0" in (cp.stdout or "")
+        )
+        check("hoi4_recalc scan --verify-1195 保持全量 EXACT (>=75, drifted=0, missing=0)",
+              ex_ok, cp.stdout[-240:])
 
 
 if __name__ == "__main__":

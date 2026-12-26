@@ -266,3 +266,93 @@ def _act_set_army_training(g, args, t):
         stop_at_regular=bool(args.get("stop_at_regular", True)),
         tag=t, dry_run=bool(args.get("dry_run", False)), backend=cmdwin,
     )
+
+
+@register_action("deploy_air_wing")
+def _act_deploy_air_wing(g, args, t):
+    return g.deploy_air_wing(
+        tag=t,
+        state_id=args.get("state_id"),
+        airbase_handle=args.get("airbase_handle"),
+        equipment=args.get("equipment"),
+        variant_ptr=args.get("variant_ptr"),
+        amount=int(args.get("amount") or 100),
+        exile_tag_id=int(args.get("exile_tag_id") or 0),
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("set_army_leader")
+def _act_set_army_leader(g, args, t):
+    return g.set_army_leader(
+        tag=t,
+        orders_group=args["orders_group"],
+        leader=args.get("leader"),
+        flag=int(args.get("flag") or 0),
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("order_new_fallback")
+def _act_order_new_fallback(g, args, t):
+    return g.order_new_fallback(
+        tag=t,
+        orders_group=args["orders_group"],
+        province_ids=args["province_ids"],
+        division_handles=args.get("division_handles"),
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("create_area_defense")
+def _act_create_area_defense(g, args, t):
+    return g.create_area_defense(
+        args["orders_group"],
+        args["state_ids"],
+        flags=int(args.get("flags") if args.get("flags") is not None else 0x1F),
+        tag=t,
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("edit_area_defense_states")
+def _act_edit_area_defense_states(g, args, t):
+    return g.edit_area_defense_states(
+        args["orders_group"],
+        int(args["order_id"]),
+        args["state_ids"],
+        replace=bool(args.get("replace", True)),
+        mode=args.get("mode"),
+        tag=t,
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("set_area_defense_setting")
+def _act_set_area_defense_setting(g, args, t):
+    return g.set_area_defense_setting(
+        args["orders_group"],
+        int(args["order_id"]),
+        int(args["flag_mask"]),
+        bool(args["enabled"]),
+        tag=t,
+        dry_run=bool(args.get("dry_run", False)),
+    )
+
+
+@register_action("transport_units")
+def _act_transport_units(g, args, t):
+    import cmdwin
+    from game_model import transport_unit as _tu
+    return _tu.transport_units(
+        g,
+        int(args["target_province"]),
+        divisions=args.get("divisions"),
+        orders_group=args.get("orders_group"),
+        source_province=args.get("source_province"),
+        force_move=bool(args.get("force_move", False)),
+        clear_existing=bool(args.get("clear_existing", True)),
+        tag=t,
+        dry_run=bool(args.get("dry_run", False)),
+        backend=cmdwin,
+    )
