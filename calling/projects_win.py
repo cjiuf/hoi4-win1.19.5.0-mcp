@@ -109,28 +109,41 @@ def _exec_project_cmd(
     g: Any, vt_rva: int, size: int, canexec_rva: int, fields: List[Tuple[int, str, Any]],
     *, cmd_name: str, wait: float = 5.0,
 ) -> Dict[str, Any]:
-    """统一的 P3.3 特别工程命令发送管道（CanExecute -> fake_vtable -> post_drained）。"""
+    """统一的 P3.3 特别工程命令发送管道（收敛至 L0 `engine_abi.command.dispatch_command`）。"""
+    import struct as _st
     import cmdwin
-    own = g._inj is None
-    if own:
-        g.attach()
-    try:
-        cmd = cmdwin.build_by_vt(g, vt_rva, size, fields)
-        can_ok = bool(cmdwin.can_exec(g, cmd, canexec_rva))
-        res: Dict[str, Any] = {"command": cmd_name, "cmd_ptr": hex(cmd), "can_execute": can_ok}
-        if not can_ok:
-            res["ok"] = False
-            res["error"] = "%s::CanExecute refused" % cmd_name
-            return res
-        posted = cmdwin.post_drained(g, cmd, seconds=min(2.5, float(wait or 5.0)))
-        res["posted"] = posted
-        res["ok"] = bool(posted.get("posted") if isinstance(posted, dict) else posted)
-        if not res["ok"]:
-            res["error"] = "%s Post refused" % cmd_name
-        return res
-    finally:
-        if own:
-            g.detach()
+    from engine_abi.command import BASE_INIT, CommandSpec, dispatch_command
+
+    base_buf = bytearray(int(size))
+    for off, fmt, val in BASE_INIT:
+        if off + _st.calcsize(fmt) <= len(base_buf):
+            _st.pack_into(fmt, base_buf, off, val)
+    spec = CommandSpec(cls=cmd_name, vt=int(vt_rva), size=int(size), can_execute=int(canexec_rva))
+    raw = dispatch_command(
+        g, spec,
+        field_writes=fields,
+        base_init=bytes(base_buf),
+        seconds=min(2.5, float(wait or 5.0)),
+        backend=cmdwin,
+    )
+    if raw.get("rejected") == "can_execute_false":
+        return {
+            "command": cmd_name,
+            "cmd_ptr": raw.get("cmd_ptr"),
+            "can_execute": False,
+            "ok": False,
+            "error": "%s::CanExecute refused" % cmd_name,
+        }
+    out: Dict[str, Any] = {
+        "command": cmd_name,
+        "cmd_ptr": raw.get("cmd_ptr"),
+        "can_execute": True,
+        "posted": raw.get("posted"),
+        "ok": bool(raw.get("ok")),
+    }
+    if not out["ok"]:
+        out["error"] = raw.get("error") or ("%s Post refused" % cmd_name)
+    return out
 
 
 def recruit_scientist(g: Any, character_handle: Any, tag: Optional[str] = None,

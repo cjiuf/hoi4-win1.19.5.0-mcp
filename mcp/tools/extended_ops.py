@@ -8,14 +8,29 @@ _INT_ARR = {"type": "array", "items": _INT}
 _STR_ARR = {"type": "array", "items": _STR}
 
 
+def _dispatch_registry_tool(tool_name: str, a: dict):
+    import cmdwin
+    from game_model import ensure_operations_loaded
+    reg = ensure_operations_loaded()
+    spec = reg.tool_spec(tool_name)
+    if spec is None:
+        return {"ok": False, "error": f"unregistered L1 tool: {tool_name}"}
+    payload = dict(a or {})
+    if spec.write:
+        payload["_backend"] = cmdwin
+    args, err = reg.validate_args(spec, payload)
+    if err:
+        return {"ok": False, "error": err, "tool": tool_name}
+    return spec.handler(game(), args)
+
+
 @tool(
     "hoi4_cryptology_status",
     "Read-only La Resistance CCryptology department status and per-target decryption progress.",
     TAG,
 )
 def _cryptology_status(a):
-    from game_model import cryptology as _cr
-    return _cr.cryptology_status(game(), tag=a.get("tag"))
+    return _dispatch_registry_tool("hoi4_cryptology_status", a)
 
 
 @tool(
@@ -25,13 +40,7 @@ def _cryptology_status(a):
     ["target"],
 )
 def _set_decryption(a):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.set_decryption(
-        game(), str(a["target"]).upper(),
-        start=bool(a.get("start", True)), tag=a.get("tag"),
-        dry_run=bool(a.get("dry_run", False)), backend=cmdwin,
-    )
+    return _dispatch_registry_tool("hoi4_set_decryption", a)
 
 
 @tool(
@@ -41,12 +50,7 @@ def _set_decryption(a):
     ["target"],
 )
 def _activate_decryption_bonus(a):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.activate_decryption_bonus(
-        game(), str(a["target"]).upper(), tag=a.get("tag"),
-        dry_run=bool(a.get("dry_run", False)), backend=cmdwin,
-    )
+    return _dispatch_registry_tool("hoi4_activate_decryption_bonus", a)
 
 
 @tool(
@@ -56,12 +60,7 @@ def _activate_decryption_bonus(a):
     ["target"],
 )
 def _hide_decryption(a):
-    import cmdwin
-    from game_model import cryptology as _cr
-    return _cr.hide_decryption(
-        game(), str(a["target"]).upper(), tag=a.get("tag"),
-        dry_run=bool(a.get("dry_run", False)), backend=cmdwin,
-    )
+    return _dispatch_registry_tool("hoi4_hide_decryption", a)
 
 
 @tool(
@@ -274,17 +273,4 @@ def _naval_topology(a):
     ["target_province"],
 )
 def _transport_units(a):
-    import cmdwin
-    from game_model import transport_unit as _tu
-    return _tu.transport_units(
-        game(),
-        int(a["target_province"]),
-        divisions=a.get("divisions"),
-        orders_group=a.get("orders_group"),
-        source_province=a.get("source_province"),
-        force_move=bool(a.get("force_move", False)),
-        clear_existing=bool(a.get("clear_existing", True)),
-        tag=a.get("tag"),
-        dry_run=bool(a.get("dry_run", False)),
-        backend=cmdwin,
-    )
+    return _dispatch_registry_tool("hoi4_transport_units", a)

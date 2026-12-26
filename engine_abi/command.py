@@ -14,6 +14,8 @@ import struct
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
+from .version_gate import ensure_live_version
+
 # CCommand 基类统一初始化布局（+0x08..+0x24），用于无参构造或手工组装命令头
 BASE_INIT = [
     (0x08, "<B", 0), (0x0C, "<i", -1), (0x10, "<q", 0),
@@ -149,43 +151,21 @@ def _resolve_backend(backend: Any) -> Any:
     return chosen
 
 
-def dispatch_command(
+def _prepare_cmd_memory(
     game: Any,
+    backend: Any,
     spec: CommandSpec,
-    *,
-    field_writes: Sequence[Tuple[int, str, Any]] = (),
-    string_fields: Sequence[Tuple[int, str]] = (),
-    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
-    base_init: Optional[bytes] = None,
-    dry_run: bool = False,
-    check_can_execute: bool = True,
-    backend: Any = None,
-    verify: Optional[Callable[[], Any]] = None,
-    extra_meta: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    """标准化合规命令发射入口（支持注入自定义 backend 供全离线单测）。"""
-    meta = dict(extra_meta or {})
-    if dry_run:
-        return {
-            "ok": True,
-            "dry_run": True,
-            "command": spec.cls,
-            "vt": hex(spec.vt),
-            "size": hex(spec.size),
-            "fields_count": len(field_writes) + len(string_fields) + len(handle_array_fields),
-            **meta,
-        }
-
-    backend = _resolve_backend(backend)
-
+    field_writes: Sequence[Tuple[int, str, Any]],
+    string_fields: Sequence[Tuple[int, str]],
+    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]],
+    base_init: Optional[bytes],
+) -> Tuple[int, list[int]]:
     p = game.p
     cmd_ptr = backend.alloc(game, spec.size)
     if not cmd_ptr:
-        return {"ok": False, "command": spec.cls, "error": "alloc_failed", **meta}
-
+        return 0, []
     aux_ptrs: list[int] = []
     try:
-        # 初始化命令头（虚表 + 基类头部）与自定义字段
         p.write(cmd_ptr, b"\x00" * spec.size)
         if base_init:
             p.write(cmd_ptr, base_init[: spec.size])
@@ -198,35 +178,131 @@ def dispatch_command(
     except Exception:
         _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
         raise
+    return int(cmd_ptr), aux_ptrs
 
-    # 引擎原生 CanExecute(cmd, NULL) 合法性前置校验（防作弊 + 零崩溃拦截）
-    if check_can_execute and spec.can_execute:
-        allowed, raw_rc = _run_can_execute(game, cmd_ptr, spec.can_execute, backend)
-        if not allowed:
-            _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
-            return {
-                "ok": False,
-                "command": spec.cls,
-                "rejected": "can_execute_false",
-                "can_execute_rc": raw_rc,
-                **meta,
-            }
 
-    # 挂载免跨堆释放虚表并投递至引擎 CCommandQueue
-    backend.attach_fake_vtable(game, cmd_ptr, spec.vt)
-    posted = backend.post_drained(game, cmd_ptr) if hasattr(backend, "post_drained") else backend.post(game, cmd_ptr)
-    ok = bool(posted.get("ok", posted.get("posted"))) if isinstance(posted, dict) else bool(posted)
-    if not ok:
-        # 仅在确认未入队时释放；若已入队但 drain 未确认（posted>=1 且 ok=False），严禁释放以防 UAF
-        enqueued = bool(posted.get("posted")) if isinstance(posted, dict) else bool(posted)
-        if not enqueued:
-            _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
-    res: Dict[str, Any] = {
-        "ok": ok,
-        "command": spec.cls,
-        "posted": posted,
-        **meta,
-    }
-    if ok and callable(verify):
-        res["verified"] = verify()
-    return res
+def _post_with_hooks(
+    game: Any,
+    backend: Any,
+    cmd_ptr: int,
+    *,
+    seconds: Optional[float],
+    done_fn: Optional[Callable[[], bool]],
+    pre_post_hook: Optional[Callable[[Any, int], Any]],
+    post_cleanup_hook: Optional[Callable[[Any, int, Any], None]],
+) -> Any:
+    hook_ctx, hook_ran = None, False
+    try:
+        if pre_post_hook is not None:
+            hook_ctx = pre_post_hook(game, cmd_ptr)
+            hook_ran = True
+        if hasattr(backend, "post_drained"):
+            kw: Dict[str, Any] = {}
+            if seconds is not None:
+                kw["seconds"] = float(seconds)
+            if done_fn is not None:
+                kw["done_fn"] = done_fn
+            return backend.post_drained(game, cmd_ptr, **kw)
+        return backend.post(game, cmd_ptr)
+    finally:
+        if hook_ran and post_cleanup_hook is not None:
+            post_cleanup_hook(game, cmd_ptr, hook_ctx)
+
+
+def dispatch_command(
+    game: Any,
+    spec: CommandSpec,
+    *,
+    field_writes: Sequence[Tuple[int, str, Any]] = (),
+    string_fields: Sequence[Tuple[int, str]] = (),
+    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
+    base_init: Optional[bytes] = None,
+    dry_run: bool = False,
+    check_can_execute: bool = True,
+    verify_version: bool = True,
+    manage_attach: bool = True,
+    seconds: Optional[float] = None,
+    done_fn: Optional[Callable[[], bool]] = None,
+    pre_post_hook: Optional[Callable[[Any, int], Any]] = None,
+    post_cleanup_hook: Optional[Callable[[Any, int, Any], None]] = None,
+    backend: Any = None,
+    verify: Optional[Callable[[], Any]] = None,
+    extra_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """标准化合规命令发射入口（支持版本门禁、自动 attach/detach、钩子与离线 backend 注入）。"""
+    meta = dict(extra_meta or {})
+    if dry_run:
+        return {
+            "ok": True, "dry_run": True, "command": spec.cls,
+            "vt": hex(spec.vt), "size": hex(spec.size),
+            "fields_count": len(field_writes) + len(string_fields) + len(handle_array_fields),
+            **meta,
+        }
+
+    if verify_version:
+        ensure_live_version(game, only_if_live=True)
+    backend = _resolve_backend(backend)
+    own_attach = bool(
+        manage_attach
+        and getattr(game, "_inj", None) is None
+        and callable(getattr(game, "attach", None))
+        and callable(getattr(game, "detach", None))
+    )
+    if own_attach:
+        game.attach()
+    try:
+        cmd_ptr, aux_ptrs = _prepare_cmd_memory(
+            game, backend, spec, field_writes, string_fields, handle_array_fields, base_init
+        )
+        if not cmd_ptr:
+            return {"ok": False, "command": spec.cls, "error": "alloc_failed", **meta}
+
+        if check_can_execute and spec.can_execute:
+            allowed, raw_rc = _run_can_execute(game, cmd_ptr, spec.can_execute, backend)
+            if not allowed:
+                _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
+                return {
+                    "ok": False, "command": spec.cls, "cmd_ptr": hex(cmd_ptr),
+                    "can_execute": False, "rejected": "can_execute_false",
+                    "can_execute_rc": raw_rc, **meta,
+                }
+
+        backend.attach_fake_vtable(game, cmd_ptr, spec.vt)
+        posted = _post_with_hooks(
+            game, backend, cmd_ptr,
+            seconds=seconds, done_fn=done_fn,
+            pre_post_hook=pre_post_hook, post_cleanup_hook=post_cleanup_hook,
+        )
+        ok = bool(posted.get("ok", posted.get("posted"))) if isinstance(posted, dict) else bool(posted)
+        if not ok:
+            enqueued = bool(posted.get("posted")) if isinstance(posted, dict) else bool(posted)
+            if not enqueued:
+                _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
+        res: Dict[str, Any] = {"ok": ok, "command": spec.cls, "cmd_ptr": hex(cmd_ptr), "posted": posted, **meta}
+        if ok and callable(verify):
+            res["verified"] = verify()
+        return res
+    finally:
+        if own_attach:
+            game.detach()
+
+
+class CommandRunner:
+    """L0 统一合规命令运行器：收口版本门禁、生命周期、预检、免跨堆释放与回读验真。"""
+
+    def __init__(
+        self,
+        backend: Any = None,
+        *,
+        verify_version: bool = True,
+        manage_attach: bool = True,
+    ) -> None:
+        self.backend = backend
+        self.verify_version = bool(verify_version)
+        self.manage_attach = bool(manage_attach)
+
+    def dispatch(self, game: Any, spec: CommandSpec, **kwargs: Any) -> Dict[str, Any]:
+        kwargs.setdefault("backend", self.backend)
+        kwargs.setdefault("verify_version", self.verify_version)
+        kwargs.setdefault("manage_attach", self.manage_attach)
+        return dispatch_command(game, spec, **kwargs)

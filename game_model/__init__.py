@@ -15,9 +15,22 @@ from ._registry import (
     operation,
 )
 
+_OPERATIONS_LOADED = False
+
+
+def ensure_operations_loaded() -> OperationRegistry:
+    """惰性加载全部 L1 `@operation` 声明并返回全局单源 `REGISTRY`。"""
+    global _OPERATIONS_LOADED
+    if not _OPERATIONS_LOADED:
+        from . import registry_bindings as _rb  # noqa: F401
+        _OPERATIONS_LOADED = bool(_rb)
+    return REGISTRY
+
+
 __all__ = [
     "OperationRegistry",
     "OperationSpec",
     "REGISTRY",
+    "ensure_operations_loaded",
     "operation",
 ]

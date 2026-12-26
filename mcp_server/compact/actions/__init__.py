@@ -48,13 +48,17 @@ def dispatch_action(g, op, args, tag):
     fn = ACTION_HANDLERS.get(op)
     if fn is not None:
         return fn(g, norm, t)
-    # 预留扩展槽：若未在内置表中，则尝试走 L1 game_model 统一注册表
+    # 统一 L1 game_model `@operation` 注册表路由
     try:
-        from game_model import REGISTRY
+        from game_model import ensure_operations_loaded
+        reg = ensure_operations_loaded()
     except ImportError:
-        REGISTRY = None
-    if REGISTRY is not None and REGISTRY.action_spec(op) is not None:
-        return REGISTRY.dispatch_action(g, op, norm)
+        reg = None
+    if reg is not None and reg.action_spec(op) is not None:
+        args_with_tag = dict(norm)
+        if t and not args_with_tag.get("tag"):
+            args_with_tag["tag"] = t
+        return reg.dispatch_action(g, op, args_with_tag)
     raise ValueError("unsupported op: %s" % op)
 
 

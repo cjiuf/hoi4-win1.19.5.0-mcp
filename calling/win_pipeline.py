@@ -188,3 +188,13 @@ class WinCommandPipeline:
         finally:
             if own_attach:
                 g.detach()
+
+    def dispatch_spec(self, spec: Any, **kwargs: Any) -> Dict[str, Any]:
+        """桥接至 L0 `engine_abi.command.dispatch_command`，逐步将双轨发令底座收口为单轨。"""
+        import cmdwin
+        from engine_abi.command import dispatch_command
+        if not kwargs.get("dry_run"):
+            self.verify()
+        kwargs.setdefault("backend", cmdwin)
+        kwargs.setdefault("verify_version", False)
+        return dispatch_command(self.game, spec, **kwargs)
