@@ -165,7 +165,7 @@ def _trade_exited_response(imp_tag, exp_tag, rkey, amt, before_amt, posted=None)
 def create_trade(g, exporter_tag, resource, amount, importer_tag=None, dry_run=False):
     """通过引擎原生 CCreateTradeCommand 建立/调整/取消资源进口贸易。"""
     import cmdwin
-    import win_pipeline as _wp
+    from engine_abi.pipeline import CommandPipeline
 
     parsed, err = _validate_trade_inputs(g, exporter_tag, resource, amount, importer_tag)
     if err is not None:
@@ -199,7 +199,7 @@ def create_trade(g, exporter_tag, resource, amount, importer_tag=None, dry_run=F
             return True
         return cur is not None and (abs(cur - amt) < 0.01 or abs(cur - before_amt) >= 0.01)
 
-    res = _wp.WinCommandPipeline(g, only_if_live=True).run(
+    res = CommandPipeline(g, only_if_live=True, backend=cmdwin).run(
         build_fn=lambda _g: cmdwin.build_by_vt(_g, VT_CREATE_TRADE, SIZE_CREATE_TRADE, [
             (0x28, "<i", int(imp.tag_id)), (0x2C, "<i", int(exp.tag_id)),
             (0x30, "<Q", int(rptr)), (0x38, "<i", amt),

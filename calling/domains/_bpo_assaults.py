@@ -105,7 +105,8 @@ class BattleplanAssaultsMixin:
         dry_run=False,
     ):
         """授权筹备空降突袭任务，进入 ARMED 状态由 turnloop 自动在开战+制空就绪同帧触发并强制停表。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.arm_paradrop_assault(
             self,
@@ -123,13 +124,15 @@ class BattleplanAssaultsMixin:
 
     def disarm_paradrop_assault(self, reason="manual_disarm", tag=None):
         """取消当前待命的空降突袭状态机任务。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.disarm_paradrop_assault(self, tag=tag, reason=reason)
 
     def paradrop_assault_status(self, tag=None):
         """纯只读查询当前空降突袭状态机状态与实时就绪度。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.paradrop_assault_status(self, tag=tag)
 
@@ -204,7 +207,8 @@ class BattleplanAssaultsMixin:
         dry_run=False,
     ):
         """授权筹备海狮联合突击（两栖登陆 + 可选空降协同），就绪同帧并发触发并强制停表。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.arm_coastal_assault(
             self,
@@ -227,12 +231,14 @@ class BattleplanAssaultsMixin:
 
     def disarm_coastal_assault(self, reason="manual_disarm", tag=None):
         """取消当前待命的海狮联合突击状态机任务。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.disarm_coastal_assault(self, tag=tag, reason=reason)
 
     def coastal_assault_status(self, tag=None):
         """纯只读查询海狮联合突击状态机当前状态与实时就绪度。"""
-        import paradrop_sm as _psm
+        from runtime_sub.c2_hooks import require_service
+        _psm = require_service("paradrop_sm")
 
         return _psm.coastal_assault_status(self, tag=tag)

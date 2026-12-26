@@ -285,7 +285,8 @@ class MilitaryDivisionsMixin:
         safe_route=True,
     ):
         """委托 movemicro.move_divisions 下达师级移动/支援/进攻微操指令。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.move_divisions(
             self,
@@ -316,7 +317,8 @@ class MilitaryDivisionsMixin:
         fill_reserve_hubs=True,
     ):
         """委托 movemicro.deploy_to_border 将陆军师部署至目标国边境线。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.deploy_to_border(
             self,
@@ -333,25 +335,29 @@ class MilitaryDivisionsMixin:
 
     def attack_country(self, target_tag, mode="balanced", max_attacks=2, tag=None):
         """委托 movemicro.attack_country 对指定敌国发起单步陆战进攻。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.attack_country(self, target_tag, mode, max_attacks, tag)
 
     def plug_border_gaps(self, target_tag, min_garrison=1, max_gaps=None, dry_run=False):
         """委托 movemicro.plug_border_gaps 填补对目标国边境防线的缺口。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.plug_border_gaps(self, target_tag, min_garrison, max_gaps, dry_run)
 
     def wartime_status(self):
         """委托 movemicro.wartime_status 读取当前战时前线态势摘要。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.wartime_status(self)
 
     def wartime_step(self, target_tag=None, max_attacks=2, dry_run=False):
         """委托 movemicro.wartime_step 执行一步战时微操决策。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.wartime_step(self, target_tag, max_attacks, dry_run)
 
@@ -368,7 +374,8 @@ class MilitaryDivisionsMixin:
         armies=None,
     ):
         """委托 movemicro.set_front_directive 设定对敌前线指令与姿态。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.set_front_directive(
             self,
@@ -385,18 +392,21 @@ class MilitaryDivisionsMixin:
 
     def front_directives(self):
         """委托 movemicro.front_directives 查询当前所有前线指令。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.front_directives(self)
 
     def clear_front_directive(self, enemy_tag=None):
         """委托 movemicro.clear_front_directive 清除指定或全部前线指令。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.clear_front_directive(enemy_tag)
 
     def tactical_front_tick(self, enemy_tag=None, force=False, dry_run=False):
         """委托 movemicro.tactical_front_tick 执行一次战术前线微操步进。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         return movemicro.tactical_front_tick(self, enemy_tag, force, dry_run)

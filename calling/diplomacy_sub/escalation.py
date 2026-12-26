@@ -26,17 +26,24 @@ def _quick_division_count(g, tag):
 
 
 def _quick_majors(g):
-    """O(1) 读取主要国家 TAG 集合。"""
+    """O(1) 读取主要国家 TAG 集合（兼容仅提供 g.countries() 的离线桩）。"""
     custom = getattr(g, "_mock_majors", None)
     if custom is not None:
         return {str(x).upper() for x in custom}
     out = set()
     try:
         from domains._shared import _arr
-        for ptr in _arr(g.p, g.gamestate, O.GS_MAJORS):
-            cc = g.country_by_ptr(ptr)
-            if cc and getattr(cc, "tag", None):
-                out.add(str(cc.tag).upper())
+        maj_ptrs = list(_arr(g.p, g.gamestate, O.GS_MAJORS) or ())
+        if hasattr(g, "country_by_ptr"):
+            for ptr in maj_ptrs:
+                cc = g.country_by_ptr(ptr)
+                if cc and getattr(cc, "tag", None):
+                    out.add(str(cc.tag).upper())
+        if not out and maj_ptrs and hasattr(g, "countries"):
+            ptr_set = set(maj_ptrs)
+            for cc in (g.countries() or ()):
+                if getattr(cc, "ptr", None) in ptr_set and getattr(cc, "tag", None):
+                    out.add(str(cc.tag).upper())
     except Exception:
         pass
     return out

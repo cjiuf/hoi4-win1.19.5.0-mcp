@@ -107,14 +107,3 @@ _PRIVATE_EXPORTS = (
     _allocator, _apply_profile, _clear_options_cache, _is_finalized_conference, _map_find,
     _owned_state_ids, _post, _read_existing_turn_actions, _tag_by_idx, _winner_score_info,
 )
-
-
-if __name__ == "__main__":
-    from game import Game
-    g = Game()
-    cs = conference(g)
-    print("conferences", [hex(c) for c in cs])
-    for c in cs:
-        p = g.p
-        print("  turn map head=%#x size=%d" % (p.u64(c + CONF_TURN_MAP), p.u64(c + CONF_TURN_MAP + 8)))
-        print("  ints", [p.i32(c + o) for o in range(0, 0x40, 4)])

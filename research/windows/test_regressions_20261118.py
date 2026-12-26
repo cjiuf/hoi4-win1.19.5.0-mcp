@@ -565,14 +565,14 @@ def test_event_option_scope():
 
     # 行为断言：真实调用 events_win.select_option 校验默认 write=False 只读预览，
     # 以及 write=True 路径按 pending_after 核验目标事件是否真正消除
-    import win_pipeline as _wp
+    import engine_abi.pipeline as _ep
 
     pending_row = {"slot": 5, "event_id": "germany.1", "event_ptr": hex(evt_ptr), "owner_tag": "GER", "scope": None}
     opts_ok = [{"index": 1, "applicable": True, "trigger": "", "name_key": "germany.1.a"}]
     pipe_runs = []
 
     class _FakePipe:
-        def __init__(self, g, only_if_live=True):
+        def __init__(self, g, only_if_live=True, **kw):
             pass
 
         def run(self, **kw):
@@ -586,7 +586,7 @@ def test_event_option_scope():
          mock.patch.object(EW, "info", return_value={"options": opts_ok}), \
          mock.patch.object(EW, "make_select_option", return_value=cmd_addr), \
          mock.patch.object(EW, "can_execute", return_value=True), \
-         mock.patch.object(_wp, "WinCommandPipeline", _FakePipe):
+         mock.patch.object(_ep, "CommandPipeline", _FakePipe):
         res_ro = EW.select_option(g_ev, event_id="germany.1")
 
     check(
@@ -601,7 +601,7 @@ def test_event_option_scope():
          mock.patch.object(EW, "info", return_value={"options": opts_ok}), \
          mock.patch.object(EW, "make_select_option", return_value=cmd_addr), \
          mock.patch.object(EW, "can_execute", return_value=True), \
-         mock.patch.object(_wp, "WinCommandPipeline", _FakePipe):
+         mock.patch.object(_ep, "CommandPipeline", _FakePipe):
         res_wr_gone = EW.select_option(g_ev, index=1, event_id="germany.1", write=True)
 
     with mock.patch.object(EW, "pending", side_effect=[[pending_row], [pending_row], [pending_row]]), \
@@ -609,7 +609,7 @@ def test_event_option_scope():
          mock.patch.object(EW, "info", return_value={"options": opts_ok}), \
          mock.patch.object(EW, "make_select_option", return_value=cmd_addr), \
          mock.patch.object(EW, "can_execute", return_value=True), \
-         mock.patch.object(_wp, "WinCommandPipeline", _FakePipe):
+         mock.patch.object(_ep, "CommandPipeline", _FakePipe):
         res_wr_stuck = EW.select_option(g_ev, index=1, event_id="germany.1", write=True)
 
     check(

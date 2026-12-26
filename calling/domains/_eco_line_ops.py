@@ -394,7 +394,8 @@ class EconomyLineOpsMixin(EconomyVariantIdentityMixin):
         variant_name=None, variant_handle=None,
     ):
         """P2.3 带实时效率护栏的智能换线（同底盘原地升级保效率；跨底盘高效率老线新开线平滑爬坡）。"""
-        import macros as _mac
+        from runtime_sub.c2_hooks import require_service
+        _mac = require_service("macros")
 
         return _mac.upgrade_production_line(
             self, line_index, equipment, tag=tag, smooth_transition=smooth_transition,

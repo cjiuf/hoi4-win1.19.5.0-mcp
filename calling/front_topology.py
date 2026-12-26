@@ -2,6 +2,7 @@
 """纯只读战区态势拓扑与战机雷达门面模块（实际实现拆解至 calling/front_topology_sub/）。"""
 from __future__ import annotations
 
+from pdx_parser import iter_named_blocks as _iter_named_blocks
 from front_topology_sub.air_theatres import (
     _classify_plane_role,
     summarize_air_theatres,
@@ -22,7 +23,6 @@ from front_topology_sub.static_data import (
     _TRANSPORT_KEYS,
     _estimate_tokens,
     _game_dir,
-    _iter_named_blocks,
     _state_name,
     _strip_comments,
     compute_progress_7d,

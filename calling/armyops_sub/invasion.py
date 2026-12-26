@@ -67,7 +67,7 @@ def _build_invasion_remove_target_cmd(g, og, order_id, tgt_prov):
 
 def _load_sea_region_map():
     try:
-        from front_topology_sub.static_data import load_strategic_regions
+        from mapdata_sub.strategic_regions import load_strategic_regions
         return (load_strategic_regions() or {}).get("prov_to_region") or {}
     except Exception:
         return {}

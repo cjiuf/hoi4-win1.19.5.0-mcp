@@ -185,7 +185,8 @@ class BattleplanMixin:
     def _supply_front_guard(self, enemy_tag, tag=None, ratio=1.25):
         """在画前线前估算本条战线补给容量并与总师数比对。"""
         try:
-            import staff_supply as _ss
+            from runtime_sub.c2_hooks import require_service
+            _ss = require_service("staff_supply")
             fb = _ss.front_budget(self, enemy_tag, tag)
             need = self.divisions(tag, limit=1)["count"]
             cap = fb.get("capacity") or 0

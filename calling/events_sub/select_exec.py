@@ -188,7 +188,8 @@ def _execute_select_write(g, row, cmd, out, unresolved):
         out["error"] = "CanExecute refused; nothing was sent"
         return out
 
-    import win_pipeline as _wp
+    import cmdwin as _cw
+    from engine_abi.pipeline import CommandPipeline
     pend_fn = ew_hook("pending", pending)
     copy_out_fn = ew_hook("scope_copy_out", scope_copy_out)
     before = len(pend_fn(g))
@@ -201,7 +202,7 @@ def _execute_select_write(g, row, cmd, out, unresolved):
         if orig_scope is not None:
             copy_out_fn(_g, _cmd, orig_scope)
 
-    pipe = _wp.WinCommandPipeline(g, only_if_live=True)
+    pipe = CommandPipeline(g, only_if_live=True, backend=_cw)
     pres = pipe.run(
         build_fn=lambda _g: cmd,
         vt_rva=C.SEL_VT,

@@ -265,3 +265,32 @@ _COMPAT_EXPORTS = (
 )
 
 _frontd.register_game_factory(Game)
+
+
+def _register_c2_service_loaders() -> None:
+    """由 C-L2 总装壳向 C-L1 依赖倒置槽注册惰性加载器（零冷启动开销，零反向依赖）。"""
+    from runtime_sub import c2_hooks as _c2
+
+    def _load_macros():
+        import macros
+        return macros
+
+    def _load_movemicro():
+        import movemicro
+        return movemicro
+
+    def _load_paradrop_sm():
+        import paradrop_sm
+        return paradrop_sm
+
+    def _load_staff_supply():
+        import staff_supply
+        return staff_supply
+
+    _c2.register_loader("macros", _load_macros)
+    _c2.register_loader("movemicro", _load_movemicro)
+    _c2.register_loader("paradrop_sm", _load_paradrop_sm)
+    _c2.register_loader("staff_supply", _load_staff_supply)
+
+
+_register_c2_service_loaders()

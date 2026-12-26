@@ -142,7 +142,8 @@ class BattleplanReadinessMixin:
 
     def _front_directive_check(self, target_tag):
         """检查目标方向的前线微操指令（frontd）是否真实存活并处于驱动状态。"""
-        import movemicro
+        from runtime_sub.c2_hooks import require_service
+        movemicro = require_service("movemicro")
 
         tgt = str(target_tag).upper()
         try:

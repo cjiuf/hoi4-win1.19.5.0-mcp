@@ -352,9 +352,10 @@ def _run_simple_variant_cmd(
     vt_rva: int, can_exec_rva: int, done_fn: Callable[[], bool],
     readback_fn: Callable[[Any, int, Any], Dict[str, Any]], dry_run: bool,
 ) -> Dict[str, Any]:
-    """通过 WinCommandPipeline 执行简单变体命令并规范化返回状态。"""
-    import win_pipeline as _wp
-    pipe = _wp.WinCommandPipeline(g, require_exact_version=True, only_if_live=True)
+    """通过 L0 CommandPipeline 执行简单变体命令并规范化返回状态。"""
+    import cmdwin as _cw
+    from engine_abi.pipeline import CommandPipeline
+    pipe = CommandPipeline(g, require_exact_version=True, only_if_live=True, backend=_cw)
     res = pipe.run(
         build_fn=build_fn, vt_rva=vt_rva, can_exec_rva=can_exec_rva,
         drain=True, seconds=2.0, done_fn=done_fn,

@@ -63,15 +63,14 @@ CALLING_SUBLAYER_L0_EXACT = frozenset({
     "calling.runtime_sub.objindex_cache",
 })
 CALLING_SUBLAYER_L2 = frozenset({
-    "housekeep", "housekeep_sub", "macros", "macros_sub", "movemicro", "micro",
+    "game", "housekeep", "housekeep_sub", "macros", "macros_sub", "movemicro", "micro",
     "frontd", "front_topology", "front_topology_sub", "paradrop_sm", "paradrop_sub",
     "staff_army", "staff_focus", "staff_industry", "staff_supply",
-    "focusplan", "playbooks", "milestones", "predicates",
+    "milestones", "predicates",
 })
 CALLING_SUBLAYER_L2_EXACT = frozenset({
     "calling.staff_sub.supply_static",
     "calling.staff_sub.supply_plan",
-    "calling.staff_sub.playbooks_data",
 })
 
 

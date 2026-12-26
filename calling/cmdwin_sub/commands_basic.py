@@ -265,15 +265,30 @@ def _apply_speed_write(game, gs, off, requested, engine_speed, speed_before, use
     return None, "command", posted, (None if posted else "CSetGameSpeedCommand failed to post")
 
 
-def _sample_live_clock_rate(game, sess, was_paused, m_sec):
+def _read_paused_flag(game):
+    """纯 C-L0 读取游戏暂停态（若 session 已加载则兼容其 is_paused 猴补丁）。"""
+    import sys as _sys
+    sess_mod = _sys.modules.get("session")
+    if sess_mod is not None and callable(getattr(sess_mod, "is_paused", None)):
+        return bool(sess_mod.is_paused(game))
+    p = game.p
+    idl = p.u64(p.base + O.G_IDLER)
+    if not idl:
+        return None
+    addr = idl + O.SESSION_IDLER_PAUSED
+    raw = p.u8(addr) if hasattr(p, "u8") else p.read(addr, 1)[0]
+    return bool(raw)
+
+
+def _sample_live_clock_rate(game, was_paused, m_sec):
     """在指定秒数窗口内实测游戏时钟推进速率（天/秒），结束后恢复暂停态。"""
     p = game.p
     idl, temp_unpaused = 0, False
     try:
         if was_paused:
-            idl = p.u64(p.base + sess.G_IDLER)
+            idl = p.u64(p.base + O.G_IDLER)
             if idl:
-                p.write(idl + sess.IDLER_PAUSED, b"\x00")
+                p.write(idl + O.SESSION_IDLER_PAUSED, b"\x00")
                 temp_unpaused = True
                 _t.sleep(0.05)
         h0, t0 = int(game.date_raw()), _t.monotonic()
@@ -286,7 +301,7 @@ def _sample_live_clock_rate(game, sess, was_paused, m_sec):
     finally:
         if temp_unpaused and idl:
             try:
-                p.write(idl + sess.IDLER_PAUSED, b"\x01")
+                p.write(idl + O.SESSION_IDLER_PAUSED, b"\x01")
             except Exception as _pe:
                 import diag as _diag
                 _diag.warn("cmdwin.set_game_speed.restore_pause", _pe)
@@ -334,7 +349,6 @@ def _format_speed_response(
 
 def set_game_speed(game, speed, measure_seconds=None, use_command=False):
     """设置游戏速度（上限锁 UI 4 速），回读验证并按需采样真实日推进速率。"""
-    import session as _sess
     requested = int(speed)
     if not 0 <= requested <= 5:
         raise ValueError("speed must be between 0 and 5")
@@ -364,13 +378,13 @@ def set_game_speed(game, speed, measure_seconds=None, use_command=False):
     sec_per_hour = tbl[engine_speed] if 0 <= engine_speed < len(tbl) else None
 
     try:
-        was_paused = bool(_sess.is_paused(game))
+        was_paused = _read_paused_flag(game)
     except Exception:
         was_paused = None
     m_sec = (2.2 if (mem_ok and was_paused is False) else 0.0) if measure_seconds is None else max(0.0, min(float(measure_seconds), 20.0))
 
     if mem_ok and m_sec > 0.0:
-        measure_tuple = _sample_live_clock_rate(game, _sess, was_paused, m_sec)
+        measure_tuple = _sample_live_clock_rate(game, was_paused, m_sec)
     elif mem_ok and was_paused:
         note = "game is paused; speed verified via CCurrentGameState+0x4BC readback without advancing the clock (pass measure_seconds>0 or unpause to sample live days/sec)"
         measure_tuple = (None, None, None, "memory_readback", note)

@@ -304,12 +304,13 @@ def _execute_create_pipeline(
     slot_module_pairs: Sequence[Tuple[int, int]], out: Dict[str, Any],
     mark_old_obsolete: bool, old_same_chassis: Sequence[Any], auto_produce: bool,
 ) -> Dict[str, Any]:
-    """通过 WinCommandPipeline 完成命令构造、CanExecute 探针/投递与回读收口。"""
-    import win_pipeline as _wp
+    """通过 L0 CommandPipeline 完成命令构造、CanExecute 探针/投递与回读收口。"""
+    import cmdwin as _cw
+    from engine_abi.pipeline import CommandPipeline
     ps = g.p.u64(ctx.c.ptr + O.CO_PRODUCTION_STATUS)
     before_active = set(_arr(g.p, ps, O.PS_VARIANTS_ACTIVE))
     before_all = set(_arr(g.p, ps, O.PS_VARIANTS_ALL))
-    pipe = _wp.WinCommandPipeline(g, require_exact_version=True, only_if_live=True)
+    pipe = CommandPipeline(g, require_exact_version=True, only_if_live=True, backend=_cw)
 
     res = pipe.run(
         build_fn=lambda _g: vw_hook("build_create_variant_cmd", CMD.build_create_variant_cmd)(

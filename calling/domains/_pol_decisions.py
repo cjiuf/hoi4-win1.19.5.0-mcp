@@ -100,12 +100,7 @@ class PoliticsDecisionsMixin(PoliticsDecisionPoolsMixin):
 
             majors = {str(t).upper() for t in (_dip._quick_majors(self) or ())}
         except Exception:
-            try:
-                import front_topology as _ft
-
-                majors = {str(t).upper() for t in (_ft._read_major_tags(self) or ())}
-            except Exception:
-                return None
+            return None
         if not majors:
             return None
         return bool(enemies & majors)

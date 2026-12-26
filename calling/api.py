@@ -168,8 +168,8 @@ class HOI4(ClockMixin):
         """加跨进程文件锁并附着注入器（附着前强制执行 PE 精确版本门禁）。"""
         if self._depth == 0:
             self.invalidate_read_scope()
-            import win_pipeline as _wp
-            _wp.ensure_live_version(self, force=force_version)
+            from engine_abi.version_gate import ensure_live_version
+            ensure_live_version(self, force=force_version)
             from xlock import FileLock
             self._lock = FileLock()
             self._lock.acquire()

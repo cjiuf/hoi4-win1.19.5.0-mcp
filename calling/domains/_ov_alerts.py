@@ -390,7 +390,8 @@ def _check_strategic_health(g, tag, existing_count, hb_out=None):
     """读取老手战略体检看板，回填 hb_out 并提取高危红灯（总告警数达 14 后停止追加）。"""
     added = []
     try:
-        import macros as mc
+        from runtime_sub.c2_hooks import require_service
+        mc = require_service("macros")
         hb = mc.strategic_health_board(g, tag=tag) or {}
         if isinstance(hb_out, dict):
             hb_out["value"] = hb

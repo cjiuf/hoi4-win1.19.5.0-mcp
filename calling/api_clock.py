@@ -24,8 +24,8 @@ class ClockMixin(ClockScanMixin):
         """清除 CInGameIdler 暂停标志以恢复时钟（绝不使用合成按键注入）。"""
         try:
             import session as _sess
-            import win_pipeline as _wp
-            _wp.ensure_live_version(self, only_if_live=True)
+            from engine_abi.version_gate import ensure_live_version
+            ensure_live_version(self, only_if_live=True)
             idl = self.p.u64(self.va(_sess.G_IDLER))
             if idl and self.p.u8(idl + _sess.IDLER_PAUSED) != 0:
                 self.p.write(idl + _sess.IDLER_PAUSED, b"\x00")
