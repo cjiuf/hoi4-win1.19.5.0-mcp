@@ -169,52 +169,16 @@ def production_plan(g, tag=None, snap=None):
             "proposal": proposal}
 
 
-def construction_plan(g, tag=None, snap=None, max_items=3):
-    """What the queue should hold next.
-
-    Peace: civilian industry until the year's target is met, then military.
-    War: repairs and supply hubs only, and the queue stays short so civil
-    factories are not tied up when the front moves.
-    """
-    c = cfg()
-    snap = snap or snapshot(g, tag)
-    t = targets(g, tag)
-    queue = snap["queue"] or []
-    at_war = snap["at_war"]
-    civ = snap["civ"] or 0
-    mil = snap["mil"] or 0
-    out = {"targets": t, "civ": civ, "mil": mil,
-           "civ_gap": round(t["civ"] - civ, 1), "mil_gap": round(t["mil"] - mil, 1),
-           "queue_len": len(queue), "at_war": at_war, "items": []}
-    if at_war:
-        # wartime: only what keeps the army supplied
-        if len(queue) >= c["wartime_queue_cap"]:
-            out["skip"] = "wartime queue full"
-            return out
-        order = c["build_order_war"]
-    else:
-        if len(queue) >= c["min_queue"]:
-            out["skip"] = "queue already has %d items" % len(queue)
-            return out
-        order = c["build_order_peace"] if out["civ_gap"] > 0 else ["arms_factory"]
-    # 2026-11-22 (P1-2): 读取每个州的真实剩余建筑槽 `slots_free`，并扣减当前建造队列
-    # 已排在该州的共享槽建造线；跳过满槽州，且单州生成的候选条数不超过其真实剩余空位。
-    slot_buildings = set()
+def _load_slot_building_keys() -> set:
     try:
         import statemeta as _sm
-        slot_buildings = _sm._load_slot_buildings()
+        return _sm._load_slot_buildings()
     except Exception:
-        slot_buildings = {"industrial_complex", "arms_factory", "dockyard",
-                          "synthetic_refinery", "fuel_silo", "rocket_site",
-                          "nuclear_reactor"}
-    queued_by_state = {}
-    for qrow in queue:
-        sid_q = qrow.get("state")
-        if sid_q is not None and (qrow.get("building") in slot_buildings):
-            queued_by_state[sid_q] = queued_by_state.get(sid_q, 0) + 1
+        return {"industrial_complex", "arms_factory", "dockyard",
+                "synthetic_refinery", "fuel_silo", "rocket_site", "nuclear_reactor"}
 
-    # rank our states: high infrastructure first, then the ones that already
-    # have industry (they have the slots and the throughput)
+
+def _rank_construction_states(g, tag, queued_by_state: dict) -> list:
     ranked = []
     try:
         for s in g.states(tag):
@@ -224,41 +188,64 @@ def construction_plan(g, tag=None, snap=None, max_items=3):
                 continue
             b = d.get("buildings") or {}
             infra = b.get("infrastructure", 0)
-            ind = (b.get("industrial_complex", 0) + b.get("arms_factory", 0))
+            ind = b.get("industrial_complex", 0) + b.get("arms_factory", 0)
             sf = d.get("slots_free")
-            avail_slots = None if sf is None else max(0, int(sf) - queued_by_state.get(s["id"], 0))
-            ranked.append((infra * 2 + min(ind, 6), s["id"], infra, ind,
-                           d.get("provinces", 0), avail_slots))
+            avail = None if sf is None else max(0, int(sf) - queued_by_state.get(s["id"], 0))
+            ranked.append((infra * 2 + min(ind, 6), s["id"], infra, ind, d.get("provinces", 0), avail))
     except Exception:
-        ranked = []
+        return []
     ranked.sort(reverse=True)
-    # The game refuses some state/building pairs outright (measured 1936-01-01:
-    # state 65 refuses a third arms_factory with CanExecute false while the same
-    # state accepts industrial_complex). So emit an ordered candidate list --
-    # several states, both building types -- and let apply() take the first ones
-    # the engine actually accepts, bounded by each state's free slots.
-    alts = list(order)
-    for b in ("industrial_complex", "arms_factory"):
-        if b not in alts:
-            alts.append(b)
+    return ranked
+
+
+def construction_plan(g, tag=None, snap=None, max_items=3):
+    """按战时/和平策略与各州真实剩余共享槽规划下一步建造候选列表。"""
+    c = cfg()
+    snap = snap or snapshot(g, tag)
+    t = targets(g, tag)
+    queue, at_war = snap["queue"] or [], snap["at_war"]
+    civ, mil = snap["civ"] or 0, snap["mil"] or 0
+    out = {
+        "targets": t, "civ": civ, "mil": mil,
+        "civ_gap": round(t["civ"] - civ, 1), "mil_gap": round(t["mil"] - mil, 1),
+        "queue_len": len(queue), "at_war": at_war, "items": [],
+    }
+    if at_war:
+        if len(queue) >= c["wartime_queue_cap"]:
+            out["skip"] = "wartime queue full"
+            return out
+        order = c["build_order_war"]
+    else:
+        if len(queue) >= c["min_queue"]:
+            out["skip"] = "queue already has %d items" % len(queue)
+            return out
+        order = c["build_order_peace"] if out["civ_gap"] > 0 else ["arms_factory"]
+
+    slot_buildings = _load_slot_building_keys()
+    queued_by_state = {}
+    for qrow in queue:
+        sid_q = qrow.get("state")
+        if sid_q is not None and qrow.get("building") in slot_buildings:
+            queued_by_state[sid_q] = queued_by_state.get(sid_q, 0) + 1
+
+    ranked = _rank_construction_states(g, tag, queued_by_state)
+    alts = list(order) + [b for b in ("industrial_complex", "arms_factory") if b not in order]
     for score, sid, infra, ind, provs, avail_slots in ranked[:8]:
-        emitted_for_state = 0
+        emitted = 0
         for b in alts:
             needs_slot = b in slot_buildings
-            if needs_slot and avail_slots is not None:
-                if avail_slots <= 0 or emitted_for_state >= avail_slots:
-                    continue
-            out["items"].append({"state": sid, "building": b, "score": score,
-                                 "infra": infra, "industry": ind, "provinces": provs,
-                                 "slots_free": avail_slots})
+            if needs_slot and avail_slots is not None and (avail_slots <= 0 or emitted >= avail_slots):
+                continue
+            out["items"].append({
+                "state": sid, "building": b, "score": score,
+                "infra": infra, "industry": ind, "provinces": provs, "slots_free": avail_slots,
+            })
             if needs_slot:
-                emitted_for_state += 1
+                emitted += 1
         if len(out["items"]) >= 12:
             break
     out["want"] = min(max_items, c["max_new_per_tick"])
-    out["ranked_top"] = [{"state": s, "score": sc, "infra": i, "industry": n,
-                          "slots_free": av}
-                         for sc, s, i, n, _, av in ranked[:5]]
+    out["ranked_top"] = [{"state": s, "score": sc, "infra": i, "industry": n, "slots_free": av} for sc, s, i, n, _, av in ranked[:5]]
     return out
 
 

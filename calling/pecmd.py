@@ -204,6 +204,63 @@ def fn_start(rva, max_back=0x400):
     return rva
 
 
+def _step_ctor_store(ins, ops, this, derived, fieldptr, out, CS_OP_REG, CS_OP_IMM):
+    m = ops[0].mem
+    br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
+    off = m.disp if (br in this and m.index == 0) else (fieldptr[br] + m.disp if (br in fieldptr and m.index == 0) else None)
+    if off is None:
+        return False
+    sz, src = ops[0].size, ops[1]
+    if off == 0 and src.type == CS_OP_REG and ins.reg_name(src.reg) == "rax":
+        return True
+    if src.type == CS_OP_REG:
+        sr = _SUBS.get(ins.reg_name(src.reg))
+        if sr in _ARG:
+            out.append((off, sz, _ARG[sr], "ptr" if sz == 8 else ("bool" if sz == 1 else "int")))
+        elif sr in derived:
+            ai, kind, _sz = derived[sr]
+            out.append((off, sz, ai, kind))
+    elif src.type == CS_OP_IMM:
+        out.append((off, sz, None, "imm:%#x" % (src.imm & 0xFFFFFFFF)))
+    return False
+
+
+def _step_ctor_insn(ins, this, derived, fieldptr, out, CS_OP_IMM, CS_OP_MEM, CS_OP_REG):
+    ops = ins.operands
+    if len(ops) == 2 and ins.mnemonic == "mov" and ops[0].type == CS_OP_REG and ops[1].type == CS_OP_REG:
+        dst, src = _SUBS.get(ins.reg_name(ops[0].reg)), _SUBS.get(ins.reg_name(ops[1].reg))
+        if src in this and dst:
+            this.add(dst)
+        elif src and src in _ARG and dst:
+            derived[dst] = (_ARG[src], "ptr", 8)
+        elif dst:
+            this.discard(dst); derived.pop(dst, None); fieldptr.pop(dst, None)
+        return False
+    if len(ops) == 2 and ins.mnemonic == "lea" and ops[0].type == CS_OP_REG and ops[1].type == CS_OP_MEM:
+        m = ops[1].mem
+        br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
+        dst_r = _SUBS.get(ins.reg_name(ops[0].reg))
+        if br in this and m.index == 0 and dst_r:
+            this.discard(dst_r); fieldptr[dst_r] = m.disp
+            return False
+    if len(ops) == 2 and ins.mnemonic in ("mov", "movzx", "movsx") and ops[0].type == CS_OP_REG and ops[1].type == CS_OP_MEM:
+        m = ops[1].mem
+        br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
+        if br in _ARG and m.index == 0:
+            kind = "handle" if m.disp == 8 else ("deref" if m.disp == 0 else "field%#x" % m.disp)
+            derived[_SUBS.get(ins.reg_name(ops[0].reg))] = (_ARG[br], kind, ops[0].size)
+            return False
+    if len(ops) == 2 and ins.mnemonic == "mov" and ops[0].type == CS_OP_MEM:
+        return _step_ctor_store(ins, ops, this, derived, fieldptr, out, CS_OP_REG, CS_OP_IMM)
+    if ops and ops[0].type == CS_OP_REG and ins.mnemonic not in ("cmp", "test"):
+        r = _SUBS.get(ins.reg_name(ops[0].reg))
+        if r:
+            derived.pop(r, None)
+            if r not in this:
+                fieldptr.pop(r, None)
+    return False
+
+
 def ctor_layout(ctor_rva, max_ins=160):
     """Parse one MSVC x64 ctor: fields stored into [this+off] and their argument."""
     from capstone import Cs, CS_ARCH_X86, CS_MODE_64, CS_OP_IMM, CS_OP_MEM, CS_OP_REG
@@ -216,94 +273,22 @@ def ctor_layout(ctor_rva, max_ins=160):
     code = img.read(ctor_rva, max_ins * 8)
     if not code:
         return None
-    this = {"rcx"}
-    derived = {}      # reg -> (arg, kind, size)
-    fieldptr = {}     # reg -> offset from this
-    out = []
-    saw_vt = False
-    n = 0
-    for ins in md.disasm(code, img.image_base + ctor_rva):
-        n += 1
+    this, derived, fieldptr, out, saw_vt = {"rcx"}, {}, {}, [], False
+    for n, ins in enumerate(md.disasm(code, img.image_base + ctor_rva), 1):
         if n > max_ins:
             break
-        ops = ins.operands
-        if ins.mnemonic == "mov" and len(ops) == 2 \
-                and ops[0].type == CS_OP_REG and ops[1].type == CS_OP_REG:
-            dst = _SUBS.get(ins.reg_name(ops[0].reg))
-            src = _SUBS.get(ins.reg_name(ops[1].reg))
-            if src in this and dst:
-                this.add(dst)
-                continue
-            if src and src in _ARG and dst:
-                derived[dst] = (_ARG[src], "ptr", 8)
-                continue
-            if dst:
-                this.discard(dst)
-                derived.pop(dst, None)
-                fieldptr.pop(dst, None)
-            continue
-        if ins.mnemonic == "lea" and len(ops) == 2 and ops[0].type == CS_OP_REG \
-                and ops[1].type == CS_OP_MEM:
-            m = ops[1].mem
-            br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
-            dst_r = _SUBS.get(ins.reg_name(ops[0].reg))
-            if br in this and m.index == 0 and dst_r:
-                this.discard(dst_r)
-                fieldptr[dst_r] = m.disp
-                continue
-        if ins.mnemonic in ("mov", "movzx", "movsx") and len(ops) == 2 \
-                and ops[0].type == CS_OP_REG and ops[1].type == CS_OP_MEM:
-            m = ops[1].mem
-            br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
-            if br in _ARG and m.index == 0:
-                ai = _ARG[br]
-                kind = "handle" if m.disp == 8 else ("deref" if m.disp == 0
-                                                     else "field%#x" % m.disp)
-                derived[_SUBS.get(ins.reg_name(ops[0].reg))] = (ai, kind, ops[0].size)
-                continue
-        if ins.mnemonic == "mov" and len(ops) == 2 and ops[0].type == CS_OP_MEM:
-            m = ops[0].mem
-            br = _SUBS.get(ins.reg_name(m.base)) if m.base else None
-            src = ops[1]
-            off = None
-            if br in this and m.index == 0:
-                off = m.disp
-            elif br in fieldptr and m.index == 0:
-                off = fieldptr[br] + m.disp
-            if off is not None:
-                sz = ops[0].size
-                if off == 0 and src.type == CS_OP_REG \
-                        and ins.reg_name(src.reg) == "rax":
-                    saw_vt = True
-                elif src.type == CS_OP_REG:
-                    sr = _SUBS.get(ins.reg_name(src.reg))
-                    if sr in _ARG:
-                        out.append((off, sz, _ARG[sr],
-                                    "ptr" if sz == 8 else ("bool" if sz == 1 else "int")))
-                    elif sr in derived:
-                        ai, kind, _sz = derived[sr]
-                        out.append((off, sz, ai, kind))
-                elif src.type == CS_OP_IMM:
-                    out.append((off, sz, None, "imm:%#x" % (src.imm & 0xFFFFFFFF)))
-                continue
-        if ops and ops[0].type == CS_OP_REG and ins.mnemonic not in ("cmp", "test"):
-            r = _SUBS.get(ins.reg_name(ops[0].reg))
-            if r:
-                derived.pop(r, None)
-                if r not in this:
-                    fieldptr.pop(r, None)
+        if _step_ctor_insn(ins, this, derived, fieldptr, out, CS_OP_IMM, CS_OP_MEM, CS_OP_REG):
+            saw_vt = True
         if ins.mnemonic in ("ret", "jmp") and n > 3:
             break
     if not saw_vt:
         return None
     seen = {}
     for off, sz, ai, kind in out:
-        if not (0x20 <= off < 0x800) or off in seen:
-            continue
-        seen[off] = {"offset": off, "size": sz, "arg": ai, "kind": kind}
+        if 0x20 <= off < 0x800 and off not in seen:
+            seen[off] = {"offset": off, "size": sz, "arg": ai, "kind": kind}
     fields = sorted(seen.values(), key=lambda f: f["offset"])
-    return {"fields": fields,
-            "args": max([f["arg"] for f in fields if f["arg"] is not None], default=0)}
+    return {"fields": fields, "args": max([f["arg"] for f in fields if f["arg"] is not None], default=0)}
 
 
 def object_size(ctor_rva, fields, calls):
@@ -332,72 +317,66 @@ def object_size(ctor_rva, fields, calls):
     return max(0x40, (hi + 0x20 + 0xF) & ~0xF)
 
 
+def _print_cmd_catalog(out: dict) -> None:
+    for k in sorted(out):
+        e = out[k]
+        ctor_s = ("%#010x" % e["ctor"]) if e.get("ctor") else "None"
+        print("%-46s vt=%#010x ctor=%s size=%#06x args=%d fields=%s" % (
+            k, e["vt"], ctor_s, e["size"], e["args"],
+            [(hex(f["offset"]), f["size"], f["arg"], f["kind"]) for f in e.get("fields", [])],
+        ))
+
+
+def _load_profile_cmds():
+    try:
+        import profile as _prof
+        pcmds = _prof.commands()
+        return {k: dict(v) for k, v in pcmds.items()} if pcmds else None
+    except Exception:
+        return None
+
+
 # ------------------------------------------------------------------ build
 def build(force=False, verbose=False):
     if not force:
-        # 第二期数据驱动：优先直接加载 native/hoi4_recalc 产出的精确命令目录（含 .pdata +
-        # iced-x86 全栈参数/子对象追踪，免去 pecmds.pkl 与 Capstone 慢扫）。
-        try:
-            import profile as _prof
-            pcmds = _prof.commands()
-            if pcmds:
-                out = {k: dict(v) for k, v in pcmds.items()}
-                if verbose:
-                    for k in sorted(out):
-                        e = out[k]
-                        print("%-46s vt=%#010x ctor=%s size=%#06x args=%d fields=%s"
-                              % (k, e["vt"],
-                                 ("%#010x" % e["ctor"]) if e.get("ctor") else "None",
-                                 e["size"], e["args"],
-                                 [(hex(f["offset"]), f["size"], f["arg"], f["kind"])
-                                  for f in e.get("fields", [])]))
-                return out
-        except Exception:
-            pass
+        pcmds = _load_profile_cmds()
+        if pcmds:
+            if verbose:
+                _print_cmd_catalog(pcmds)
+            return pcmds
     import safe_cache
     if safe_cache.exists(CACHE) and not force:
         return safe_cache.load(CACHE)
     import rtti_win
-    m = rtti_win.build()
-    wanted = {}
-    for cls, vts in m["vtables"].items():
-        if re.fullmatch(r"C[A-Za-z0-9_]*Command", cls):
-            for vt in vts:
-                wanted[vt] = cls
+    wanted = {
+        vt: cls
+        for cls, vts in rtti_win.build()["vtables"].items()
+        if re.fullmatch(r"C[A-Za-z0-9_]*Command", cls)
+        for vt in vts
+    }
     leas = scan_lea(set(wanted))
     out = {}
     for vt, cls in sorted(wanted.items(), key=lambda kv: kv[1]):
-        # Several functions reference a command vtable: the ctor, the clone and
-        # often a factory.  Score them instead of taking the first -- the factory
-        # writes the vtable and nothing else, and the clone copies from another
-        # object rather than from the arguments.
         best = None
         for s in sorted(leas.get(vt, []))[:6]:
             st = fn_start(s)
             lay = ctor_layout(st)
-            if lay is None:
-                continue
-            score = (len(lay["fields"]), lay["args"], -st)
-            if best is None or score > best[0]:
-                best = (score, st, lay)
+            if lay is not None:
+                score = (len(lay["fields"]), lay["args"], -st)
+                if best is None or score > best[0]:
+                    best = (score, st, lay)
         if best is None:
             continue
-        ctor, layout = best[1], best[2]
-        ent = {"vt": vt, "ctor": ctor, "size": None, "args": layout["args"],
-               "fields": layout["fields"], "class": cls}
+        _, ctor, layout = best
+        ent = {"vt": vt, "ctor": ctor, "size": None, "args": layout["args"], "fields": layout["fields"], "class": cls}
         if cls not in out or len(layout["fields"]) > len(out[cls]["fields"]):
             out[cls] = ent
-    calls = scan_calls(set(e["ctor"] for e in out.values()))
+    calls = scan_calls({e["ctor"] for e in out.values()})
     for e in out.values():
         e["size"] = object_size(e["ctor"], e["fields"], calls.get(e["ctor"], []))
     safe_cache.save(CACHE, out, fmt="json")
     if verbose:
-        for k in sorted(out):
-            e = out[k]
-            print("%-46s vt=%#010x ctor=%#010x size=%#06x args=%d fields=%s"
-                  % (k, e["vt"], e["ctor"], e["size"], e["args"],
-                     [(hex(f["offset"]), f["size"], f["arg"], f["kind"])
-                      for f in e["fields"]]))
+        _print_cmd_catalog(out)
     return out
 
 

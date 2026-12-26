@@ -81,6 +81,76 @@ def _subblock(text, keyword):
     return text[m.end():i - 1].strip()
 
 
+def _copy_advisor_rows(rows):
+    return [
+        dict(
+            r,
+            traits=list(r["traits"]),
+            modifiers=dict(r["modifiers"]),
+            mutually_exclusive_with=list(r.get("mutually_exclusive_with") or ()),
+        )
+        for r in rows
+    ]
+
+
+def _extract_character_scopes(body: str):
+    """拆出角色体内全部 instance 作用域（保留外层 allowed）及外层散落 advisor 片段。"""
+    sub_scopes, inst_spans = [], []
+    for im in re.finditer(r"\binstance\s*=\s*\{", body):
+        j, d = im.end(), 1
+        while d and j < len(body):
+            d += 1 if body[j] == "{" else (-1 if body[j] == "}" else 0)
+            j += 1
+        ibody = body[im.end():j - 1]
+        inst_spans.append((im.start(), j))
+        adv_pos = re.search(r"\badvisor\s*=\s*\{", ibody)
+        head_txt = ibody[:adv_pos.start()] if adv_pos else ibody
+        sub_scopes.append((ibody, _subblock(head_txt, "allowed")))
+    if not sub_scopes:
+        return [(body, None)]
+    stripped, last_e = [], 0
+    for s_i, e_i in inst_spans:
+        stripped.append(body[last_e:s_i])
+        last_e = e_i
+    stripped.append(body[last_e:])
+    rem = "".join(stripped)
+    if re.search(r"\badvisor\s*=\s*\{", rem):
+        sub_scopes.append((rem, None))
+    return sub_scopes
+
+
+def _parse_advisor_block(ckey: str, ab: str, inst_allowed, traits: dict) -> dict:
+    slot = re.search(r"\bslot\s*=\s*([A-Za-z0-9_]+)", ab)
+    tok = re.search(r"\bidea_token\s*=\s*([A-Za-z0-9_]+)", ab)
+    cost = re.search(r"\bcost\s*=\s*(\d+)", ab)
+    tr = re.search(r"\btraits\s*=\s*\{([^}]*)\}", ab)
+    tlist = tr.group(1).split() if tr else []
+    mods = {}
+    for tt in tlist:
+        for mk, mv in traits.get(tt, {}).items():
+            mods[mk] = round(mods.get(mk, 0.0) + mv, 4)
+    avail_blk = _subblock(ab, "available")
+    mutex_chars = []
+    if avail_blk:
+        for mm in re.finditer(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{\s*is_hired_as_advisor\s*=\s*no\s*\}", avail_blk):
+            if mm.group(1) not in mutex_chars:
+                mutex_chars.append(mm.group(1))
+    return {
+        "character": ckey,
+        "slot": slot.group(1) if slot else "?",
+        "idea_token": tok.group(1) if tok else ckey,
+        "cost": int(cost.group(1)) if cost else None,
+        "traits": tlist,
+        "modifiers": mods,
+        "army_xp_per_day": mods.get("experience_gain_army", 0.0),
+        "available_block": avail_blk,
+        "visible_block": _subblock(ab, "visible"),
+        "allowed_block": _subblock(ab, "allowed"),
+        "instance_allowed_block": inst_allowed,
+        "mutually_exclusive_with": mutex_chars,
+    }
+
+
 def load_advisors(tag="GER", game_dir=None):
     game_dir = game_dir if game_dir is not None else config.game_dir(required=False)
     if not game_dir:
@@ -89,15 +159,7 @@ def load_advisors(tag="GER", game_dir=None):
     cache_key = (os.path.normcase(os.path.abspath(str(game_dir))), t_up)
     cached = _ADVISORS_CACHE.get(cache_key)
     if cached is not None:
-        return [
-            dict(
-                r,
-                traits=list(r["traits"]),
-                modifiers=dict(r["modifiers"]),
-                mutually_exclusive_with=list(r.get("mutually_exclusive_with") or ()),
-            )
-            for r in cached
-        ]
+        return _copy_advisor_rows(cached)
     traits = load_traits(game_dir)
     out = []
     for p in sorted(glob.glob(os.path.join(game_dir, "common", "characters", "*%s*.txt" % t_up))):
@@ -107,92 +169,16 @@ def load_advisors(tag="GER", game_dir=None):
         except OSError:
             continue
         for ckey, body in _blocks(t):
-            # 2026-12-06: 角色可能包含多个 DLC 条件 `instance = { allowed = { ... } advisor = { ... } }`
-            # （如 GER_ernst_thalmann 区分是否启用 Gotterdammerung）；先按 instance 拆出，
-            # 保留外层 instance_allowed_block，避免旧版非 DLC 实例抢占去重首项。
-            sub_scopes = []
-            inst_spans = []
-            for im in re.finditer(r"\binstance\s*=\s*\{", body):
-                j = im.end()
-                d = 1
-                while d and j < len(body):
-                    d += 1 if body[j] == "{" else (-1 if body[j] == "}" else 0)
-                    j += 1
-                ibody = body[im.end():j - 1]
-                inst_spans.append((im.start(), j))
-                # 提取 instance 顶层 allowed（排除 advisor 内层 allowed）
-                adv_pos = re.search(r"\badvisor\s*=\s*\{", ibody)
-                head_txt = ibody[:adv_pos.start()] if adv_pos else ibody
-                sub_scopes.append((ibody, _subblock(head_txt, "allowed")))
-            if not sub_scopes:
-                sub_scopes.append((body, None))
-            else:
-                # 若角色在 instance 外还有散落 advisor，也一并扫描
-                stripped_body = []
-                last_e = 0
-                for s_i, e_i in inst_spans:
-                    stripped_body.append(body[last_e:s_i])
-                    last_e = e_i
-                stripped_body.append(body[last_e:])
-                rem = "".join(stripped_body)
-                if re.search(r"\badvisor\s*=\s*\{", rem):
-                    sub_scopes.append((rem, None))
-
-            for scope_body, inst_allowed in sub_scopes:
+            for scope_body, inst_allowed in _extract_character_scopes(body):
                 for am in re.finditer(r"\badvisor\s*=\s*\{", scope_body):
-                    j = am.end()
-                    d = 1
+                    j, d = am.end(), 1
                     while d and j < len(scope_body):
                         d += 1 if scope_body[j] == "{" else (-1 if scope_body[j] == "}" else 0)
                         j += 1
-                    ab = scope_body[am.end():j - 1]
-                    slot = re.search(r"\bslot\s*=\s*([A-Za-z0-9_]+)", ab)
-                    tok = re.search(r"\bidea_token\s*=\s*([A-Za-z0-9_]+)", ab)
-                    cost = re.search(r"\bcost\s*=\s*(\d+)", ab)
-                    tr = re.search(r"\btraits\s*=\s*\{([^}]*)\}", ab)
-                    tlist = tr.group(1).split() if tr else []
-                    mods = {}
-                    for tt in tlist:
-                        for mk, mv in traits.get(tt, {}).items():
-                            mods[mk] = round(mods.get(mk, 0.0) + mv, 4)
-                    avail_blk = _subblock(ab, "available")
-                    vis_blk = _subblock(ab, "visible")
-                    allowed_blk = _subblock(ab, "allowed")
-                    mutex_chars = []
-                    if avail_blk:
-                        for mm in re.finditer(
-                            r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{\s*is_hired_as_advisor\s*=\s*no\s*\}",
-                            avail_blk,
-                        ):
-                            mc = mm.group(1)
-                            if mc not in mutex_chars:
-                                mutex_chars.append(mc)
-                    out.append({
-                        "character": ckey,
-                        "slot": slot.group(1) if slot else "?",
-                        "idea_token": tok.group(1) if tok else ckey,
-                        "cost": int(cost.group(1)) if cost else None,
-                        "traits": tlist,
-                        "modifiers": mods,
-                        "army_xp_per_day": mods.get("experience_gain_army", 0.0),
-                        # 2026-11-12 / 2026-12-06: 保存完整门控块与外层 instance allowed
-                        "available_block": avail_blk,
-                        "visible_block": vis_blk,
-                        "allowed_block": allowed_blk,
-                        "instance_allowed_block": inst_allowed,
-                        "mutually_exclusive_with": mutex_chars,
-                    })
+                    out.append(_parse_advisor_block(ckey, scope_body[am.end():j - 1], inst_allowed, traits))
     out.sort(key=lambda a: (-a["army_xp_per_day"], a["slot"], a["character"]))
     _ADVISORS_CACHE[cache_key] = out
-    return [
-        dict(
-            r,
-            traits=list(r["traits"]),
-            modifiers=dict(r["modifiers"]),
-            mutually_exclusive_with=list(r.get("mutually_exclusive_with") or ()),
-        )
-        for r in out
-    ]
+    return _copy_advisor_rows(out)
 
 
 def advisor_table(tag="GER", slot=None, game_dir=None):

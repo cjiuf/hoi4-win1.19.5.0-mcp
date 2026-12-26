@@ -49,15 +49,52 @@ def _stderr(*a, **k):
     k.setdefault("flush", True)
     print(*a, **k)
 
-def _selfheal_check(g) -> None:
-    """Detect game restart / save reload and rebuild volatile caches in-process.
+_REATTACH_DEL_ATTRS = (
+    "_eq_by_id", "_eq_by_name", "_dec_defs", "_idea_defs", "_idea_cache",
+    "_bld_by_key", "_bld_by_id", "_doc_cache_key", "_pdx_newdel_alloc",
+    "_div_tagmap", "_win_date", "_win_date_pid", "_win_date_last",
+)
 
-    Triggers:
-      * game pid changed (hoi4-guard restarted the game);
-      * /proc/<pid>/stat starttime changed (same pid reused);
-    Actions: drop per-pid caches (tags, tag2idx, date addr, objindex scan,
-    equipment db, tech db) so the next tool call rebuilds them.
-    """
+
+def _reset_reattached_game(g, old_pid, pid) -> None:
+    import diag as _diag
+    for label, fn in (
+        ("invalidate_session", lambda: __import__("session_state").invalidate(reason=f"selfheal_pid:{old_pid}->{pid}", pid=pid)),
+        ("clear_version_cache", lambda: __import__("win_pipeline").clear_version_cache(g)),
+        ("clear_vt_scan", lambda: type(g)._VT_SCAN.clear()),
+    ):
+        try:
+            fn()
+        except Exception as exc:
+            _diag.warn(f"mcp.runtime.reattach.{label}", exc)
+    for attr in ("_tags", "_tag2idx", "_date_addr", "_cmds", "_moddefs"):
+        setattr(g, attr, None)
+    if hasattr(g, "_oi"):
+        g._oi = None
+    for attr in ("_tech_by_name", "_tech_by_id"):
+        try:
+            setattr(g, attr, None)
+        except Exception as exc:
+            _diag.warn("mcp.runtime.reattach.reset_attr", exc, detail=attr)
+    for attr in _REATTACH_DEL_ATTRS:
+        if hasattr(g, attr):
+            try:
+                delattr(g, attr)
+            except Exception as exc:
+                _diag.warn("mcp.runtime.reattach.del_attr", exc, detail=attr)
+    try:
+        g.reset_front_snapshot()
+    except Exception as exc:
+        _diag.warn("mcp.runtime.reattach.reset_front", exc)
+    try:
+        if sys.platform == "win32":
+            g._kick_tech_scan()
+    except Exception as exc:
+        _diag.warn("mcp.runtime.reattach.kick_tech_scan", exc)
+
+
+def _selfheal_check(g) -> None:
+    """检测进程重启或 PID 复用，自动清空全部易失缓存以便按需重建。"""
     global _selfheal_pid, _selfheal_start
     pid = getattr(g.p, "pid", None)
     if not pid:
@@ -68,76 +105,9 @@ def _selfheal_check(g) -> None:
         return
     if pid != _selfheal_pid or st != _selfheal_start:
         old_pid = _selfheal_pid
-        _stderr("[self-heal] game pid %s -> %s (start %s -> %s): rebuilding caches"
-              % (old_pid, pid, _selfheal_start, st))
+        _stderr("[self-heal] game pid %s -> %s (start %s -> %s): rebuilding caches" % (old_pid, pid, _selfheal_start, st))
         _selfheal_pid, _selfheal_start = pid, st
-        try:
-            import session_state as _ss
-            _ss.invalidate(reason=f"selfheal_pid:{old_pid}->{pid}", pid=pid)
-        except Exception as _e:
-            import diag as _diag
-            _diag.warn("mcp.runtime.reattach.invalidate_session", _e)
-        try:
-            import win_pipeline as _wp
-            _wp.clear_version_cache(g)
-        except Exception as _e:
-            import diag as _diag
-            _diag.warn("mcp.runtime.reattach.clear_version_cache", _e)
-        g._tags = None
-        g._tag2idx = None
-        g._date_addr = None
-        g._cmds = None
-        g._moddefs = None
-        # `Game.oi` is a read-only @property that lazily builds
-        # ObjectIndex(g.p, ...) — `g.oi = ObjectIndex(g.p)` raised (wrong arg count)
-        # and the exception was swallowed, so g._oi kept pointing at the DEAD
-        # process's memory after every game restart. Drop the cache instead; the
-        # next access rebuilds it against the new pid.
-        if hasattr(g, "_oi"):
-            g._oi = None
-        try:
-            type(g)._VT_SCAN.clear()
-        except Exception as _e:
-            import diag as _diag
-            _diag.warn("mcp.runtime.reattach.clear_vt_scan", _e)
-        # 2026-11-17: _tech_by_name/_tech_by_id must be RESET, not deleted --
-        # calling/game.py:_load_tech_db() reads them as plain attributes
-        # (`if self._tech_by_name is not None`) and blew up with
-        #   AttributeError: 'Game' object has no attribute '_tech_by_name'
-        # on the first research call after every game restart.
-        for attr in ("_tech_by_name", "_tech_by_id"):
-            try:
-                setattr(g, attr, None)
-            except Exception as _e:
-                import diag as _diag
-                _diag.warn("mcp.runtime.reattach.reset_attr", _e, detail=attr)
-        for attr in ("_eq_by_id", "_eq_by_name",
-                     "_dec_defs", "_idea_defs", "_idea_cache", "_bld_by_key",
-                     "_bld_by_id", "_doc_cache_key", "_pdx_newdel_alloc",
-                     "_div_tagmap", "_win_date", "_win_date_pid", "_win_date_last"):
-            if hasattr(g, attr):
-                try:
-                    delattr(g, attr)
-                except Exception as _e:
-                    import diag as _diag
-                    _diag.warn("mcp.runtime.reattach.del_attr", _e, detail=attr)
-        try:
-            g.reset_front_snapshot()
-        except Exception as _e:
-            import diag as _diag
-            _diag.warn("mcp.runtime.reattach.reset_front", _e)
-        # 2026-11-19: start the CTechnologyTemplate RTTI scan NOW, in the
-        # background, instead of waiting for the first research call to ask for
-        # it.  The scan takes ~30-40 s on a fresh process; kicking it here means
-        # hoi4_overview / hoi4_research_available usually find it warm, and the
-        # first research tool no longer has to block for half a minute.
-        try:
-            import sys as _sys
-            if _sys.platform == "win32":
-                g._kick_tech_scan()
-        except Exception as _e:
-            import diag as _diag
-            _diag.warn("mcp.runtime.reattach.kick_tech_scan", _e)
+        _reset_reattached_game(g, old_pid, pid)
 
 def _clear_world_instance_caches(g, tag: str = "world_epoch") -> None:
     """清理同 PID 内换档/重开新局或日期倒跳后失效的 `Game` 实例级派生缓存。"""

@@ -163,138 +163,77 @@ def is_paused(g):
 _CLOCK = {"live": False}
 
 
-def pause(g, paused=True, who=None):
-    """Pause or resume -- the same state change the player's SPACE key makes.
-
-    The engine keeps the whole state in ONE byte, idler+0x6C1 (1 = paused,
-    0 = running), and its own toggle writes that byte directly.  Disassembled on
-    1.19.5.0 at hoi4.exe+0xE48C2C (rbx = the CInGameIdler):
-
-        cmp  byte ptr [rbx+0x6C1], 0
-        sete al
-        mov  byte ptr [rbx+0x6C1], al
-
-    So a plain byte write is not a trick around the engine -- it is literally what
-    the engine does.  Measured on pid 29864 (2026-11-21): writing 1 froze the
-    clock for as long as the byte stayed 1, writing 0 let the clock run again, and
-    the tick loop never reset the byte in either direction.
-
-    History (do not regress): an earlier revision concluded the byte was an
-    "output" and switched to calling hoi4.exe+0x1E0310.  That address is a lookup
-    helper -- `idler->GetById(int)`, which scans the 0xA0-byte entries at
-    [idler+0xF8] comparing [entry+0x98] against edx and returns idler+0x110 when
-    nothing matches -- so it cannot pause anything.  That is why the pause tool
-    reported ok=false and why resume "never worked".
-
-    Verification is the CLOCK, not the flag -- but only while the clock can be
-    trusted.  `date_raw()` degrades to the game.log stamp (written roughly every
-    12 s) whenever its CDate address is stale, and a stale clock must never be
-    allowed to invent a failure: that is exactly what made the previous build
-    roll back a pause that had worked.  `_clock_moves()` therefore also records
-    whether ANY witness in this process has ever moved, and pause() has three
-    outcomes instead of two:
-      * clock moved          -> the game is running (fact)
-      * frozen + live clock  -> paused, or a second pause source (event popup /
-                                menu) still holds it (fact)
-      * frozen + stale clock -> the byte is all we know; say "unverified"
-                                instead of inventing a popup that may not exist
-    """
-    want = bool(paused)
+def _clock_moves(g, p, sec=1.5) -> bool:
+    """探测游戏时钟是否在推进（优先 CGameState+0x468 tick，其次已验证 CDate，兜底 date_raw）。"""
     import time as _t
+    addr = (getattr(g, "_date_addr", None) or getattr(g, "_win_date", None)) if getattr(g, "_date_verified", False) else None
 
-    if _sys.platform == "win32":
-        from engine_abi.version_gate import ensure_live_version as _ensure_live_version
-        _ensure_live_version(g, only_if_live=True)
-        p = g.p
-        idler = p.u64(p.base + G_IDLER)
-        if not idler:
-            return False, "no idler (still on the menu?)"
+    def _direct():
+        if not addr:
+            return None
+        try:
+            return p.i32(addr)
+        except Exception:
+            return None
 
-        def _clock_moves(sec=1.5):
-            """Did the game tick at all?  Three witnesses, cheapest first.
+    def _tick():
+        try:
+            gs = p.u64(p.base + G_GAMESTATE)
+            return p.i32(gs + GS_TICK) if gs else None
+        except Exception:
+            return None
 
-            PRIMARY: CGameState+0x468, an integer that the tick loop bumps while
-            the game runs and that stops dead the moment it is paused.  Measured
-            on pid 29864 (2026-11-21): 60779703 -> 60779709 over 3 s at speed 3,
-            then 60779712 / 60779712 / 60779712 for 4.5 s with idler+0x6C1 = 1,
-            then 60779715 -> 60779718 after the byte went back to 0.  It needs no
-            date parsing, no game.log and no scan.
+    b_t, b_d, b_r = _tick(), _direct(), g.date_raw()
+    t0 = _t.time()
+    while _t.time() - t0 < sec:
+        _t.sleep(0.2)
+        n_t = _tick()
+        if b_t is not None and n_t is not None and n_t != b_t:
+            _CLOCK["live"] = True
+            return True
+        n_d = _direct()
+        if b_d is not None and n_d is not None and n_d != b_d:
+            _CLOCK["live"] = True
+            return True
+    if g.date_raw() != b_r:
+        _CLOCK["live"] = True
+        return True
+    return False
 
-            Then the verified CDate (fast when its address is really live), then
-            `date_raw()` once at the end -- the date reader degrades to the
-            game.log stamp, which is written only every ~12 s, so it is the last
-            resort and never the only witness.
-            """
-            addr = None
-            if getattr(g, "_date_verified", False):
-                addr = getattr(g, "_date_addr", None) or getattr(g, "_win_date", None)
 
-            def _direct():
-                if addr:
-                    try:
-                        return p.i32(addr)
-                    except Exception:
-                        pass
-                return None
+def pause(g, paused=True, who=None):
+    """通过写入引擎原生 `idler+0x6C1` 字节切换暂停/继续，并用时钟见证验真。"""
+    import time as _t
+    want = bool(paused)
+    if _sys.platform != "win32":
+        raise NotImplementedError("Linux CPauseGame/xdotool pause path has been removed; use Windows PE.")
 
-            def _tick():
-                try:
-                    gs = p.u64(p.base + G_GAMESTATE)
-                    return p.i32(gs + GS_TICK) if gs else None
-                except Exception:
-                    return None
+    from engine_abi.version_gate import ensure_live_version as _ensure_live_version
+    _ensure_live_version(g, only_if_live=True)
+    p = g.p
+    idler = p.u64(p.base + G_IDLER)
+    if not idler:
+        return False, "no idler (still on the menu?)"
 
-            b_t = _tick()
-            b_d = _direct()
-            b_r = g.date_raw()
-            t0 = _t.time()
-            while _t.time() - t0 < sec:
-                _t.sleep(0.2)
-                n_t = _tick()
-                if b_t is not None and n_t is not None and n_t != b_t:
-                    _CLOCK["live"] = True
-                    return True
-                n_d = _direct()
-                if b_d is not None and n_d is not None and n_d != b_d:
-                    _CLOCK["live"] = True
-                    return True
-            if g.date_raw() != b_r:
-                _CLOCK["live"] = True
-                return True
-            return False
+    cur = bool(p.u8(idler + IDLER_PAUSED))
+    if not _CLOCK["live"] and not cur:
+        _clock_moves(g, p, 0.7)
+    if cur == want:
+        if want and not _clock_moves(g, p, 0.7):
+            return True, "already paused"
+        if (not want) and _clock_moves(g, p, 0.7):
+            return True, "already running"
 
-        cur = bool(p.u8(idler + IDLER_PAUSED))
-        # Establish that this process HAS a live clock before we stop it: pausing
-        # is precisely what makes the clock stand still, so without this probe the
-        # first pause of a fresh server process could never be verified.
-        if not _CLOCK["live"] and not cur:
-            _clock_moves(0.7)
-        if cur == want:
-            if want:
-                if not _clock_moves(0.7):
-                    return True, "already paused"
-            elif _clock_moves(0.7):
-                return True, "already running"
-        p.write(idler + IDLER_PAUSED, b"\x01" if want else b"\x00")
-        _t.sleep(0.15)
-        got = bool(p.u8(idler + IDLER_PAUSED))
-        if got != want:
-            return False, ("wrote idler+0x6C1=%d but it reads %d -- another pause "
-                           "source flipped it straight back" % (int(want), int(got)))
-        moved = _clock_moves(1.0)
-        if not _CLOCK["live"]:
-            return True, ("unverified: pause byte is %d, but this process's date "
-                          "reader is stuck on game.log, so the clock cannot confirm "
-                          "it" % int(want))
-        if want and moved:
-            return False, ("idler+0x6C1 reads 1 but the clock is still running "
-                           "-- the write did not take effect")
-        if (not want) and not moved:
-            return False, ("idler+0x6C1 reads 0 but the clock is still frozen "
-                           "-- a second pause source (event popup / menu / focus "
-                           "loss) still holds the game")
-        return True, ""
-
-    raise NotImplementedError(
-        "Linux CPauseGame/xdotool pause path has been removed; use Windows PE."
-    )
+    p.write(idler + IDLER_PAUSED, b"\x01" if want else b"\x00")
+    _t.sleep(0.15)
+    got = bool(p.u8(idler + IDLER_PAUSED))
+    if got != want:
+        return False, "wrote idler+0x6C1=%d but it reads %d -- another pause source flipped it straight back" % (int(want), int(got))
+    moved = _clock_moves(g, p, 1.0)
+    if not _CLOCK["live"]:
+        return True, "unverified: pause byte is %d, but this process's date reader is stuck on game.log, so the clock cannot confirm it" % int(want)
+    if want and moved:
+        return False, "idler+0x6C1 reads 1 but the clock is still running -- the write did not take effect"
+    if (not want) and not moved:
+        return False, "idler+0x6C1 reads 0 but the clock is still frozen -- a second pause source (event popup / menu / focus loss) still holds the game"
+    return True, ""

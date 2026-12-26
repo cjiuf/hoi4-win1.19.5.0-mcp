@@ -114,53 +114,60 @@ def template_needs(comp, subs=None):
     return {"equipment": need, "manpower": mp, "max_strength": mstr}
 
 
-def state(g, tag=None):
-    """Everything the army decision needs, read once."""
-    out = {"divisions": None, "templates": [], "stockpile": {}, "output": {},
-           "manpower": None, "armies": None, "unassigned": None,
-           "divisions_read": True}
+def _read_stockpile_and_output(g, tag):
+    stockpile, output = {}, {}
     try:
-        out["divisions"] = g.division_detail(tag, limit=400)["divisions"]
-    except Exception:
-        out["divisions"] = []
-        # 2026-11-12: this used to be indistinguishable from "the country has no
-        # army". Measured live: 225 divisions on the map, cap 120, staff still
-        # training 6 a tick because this read had failed and n was 0.
-        out["divisions_read"] = False
-    try:
-        comps = g.template_composition(tag) or []
-        out["templates"] = comps
-    except Exception:
-        out["templates"] = []
-    try:
-        raw = (g.equipment_stockpile(tag) or {}).get("stockpile") or []
-        # equipment_stockpile returns [{"equipment": name, "count": n}, ...]
-        for row in raw:
+        for row in (g.equipment_stockpile(tag) or {}).get("stockpile") or []:
             if isinstance(row, dict):
                 eq = _family(row.get("equipment"))
                 if eq:
-                    out["stockpile"][eq] = out["stockpile"].get(eq, 0.0) + float(row.get("count") or 0)
+                    stockpile[eq] = stockpile.get(eq, 0.0) + float(row.get("count") or 0)
     except Exception:
-        out["stockpile"] = {}
+        stockpile = {}
     try:
-        for l in g.production_lines(tag) or []:
-            eq = l.get("equipment")
+        for line in g.production_lines(tag) or []:
+            eq = line.get("equipment")
             if eq:
-                out["output"][eq] = out["output"].get(eq, 0.0) + float(l.get("output_per_day") or 0)
+                output[eq] = output.get(eq, 0.0) + float(line.get("output_per_day") or 0)
     except Exception:
-        pass
+        output = {}
+    return stockpile, output
+
+
+def _read_manpower_and_training(g, tag):
+    mp = None
     try:
-        # 2026-11-26: 直读国家 manpower，避免为单字段调用重接口 country_stats()
-        mp = None
         if hasattr(g, "_c"):
-            co = g._c(tag)
-            mp_attr = getattr(co, "manpower", None)
+            mp_attr = getattr(g._c(tag), "manpower", None)
             mp = mp_attr() if callable(mp_attr) else mp_attr
         if mp is None and hasattr(g, "country_stats"):
             mp = (g.country_stats(tag) or {}).get("manpower")
-        out["manpower"] = mp
     except Exception:
-        out["manpower"] = None
+        mp = None
+    in_training = 0
+    try:
+        for conv in g.conveyors(tag) or []:
+            in_training += int(conv.get("lines") or 0)
+    except Exception:
+        in_training = 0
+    return mp, in_training
+
+
+def state(g, tag=None):
+    """Everything the army decision needs, read once."""
+    out = {"divisions": [], "templates": [], "stockpile": {}, "output": {},
+           "manpower": None, "armies": None, "unassigned": None,
+           "divisions_read": True, "in_training": 0}
+    try:
+        out["divisions"] = g.division_detail(tag, limit=400)["divisions"]
+    except Exception:
+        out["divisions_read"] = False
+    try:
+        out["templates"] = g.template_composition(tag) or []
+    except Exception:
+        out["templates"] = []
+    out["stockpile"], out["output"] = _read_stockpile_and_output(g, tag)
+    out["manpower"], out["in_training"] = _read_manpower_and_training(g, tag)
     try:
         out["armies"] = g.order_groups(tag)
     except Exception:
@@ -169,17 +176,6 @@ def state(g, tag=None):
         out["unassigned"] = len(g.unassigned_divisions(tag))
     except Exception:
         out["unassigned"] = None
-    # A conveyor line is one division that has been paid for but is not on the
-    # map yet. Counting only deployed divisions made the staff open a fresh
-    # conveyor every tick while production crawled: measured 1936-11-24, 14
-    # conveyors for a 30-division army, i.e. 42 divisions ordered against a cap
-    # of 36. Training must be measured against fielded + in training.
-    out["in_training"] = 0
-    try:
-        for conv in g.conveyors(tag) or []:
-            out["in_training"] += int(conv.get("lines") or 0)
-    except Exception:
-        pass
     return out
 
 

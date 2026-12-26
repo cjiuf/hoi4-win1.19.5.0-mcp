@@ -9,68 +9,7 @@
     "private_py_files": 11
   },
   "giant_files": {},
-  "giant_funcs": {
-    "calling/advisors.py::load_advisors": {
-      "loc": 112,
-      "branches": 20
-    },
-    "calling/assets.py::rebuild": {
-      "loc": 93,
-      "branches": 20
-    },
-    "calling/domains/battleplan.py::plan_front": {
-      "loc": 115,
-      "branches": 22
-    },
-    "calling/fastmem.py::read_divisions_batch_py": {
-      "loc": 97,
-      "branches": 19
-    },
-    "calling/milestones.py::_detect_seaborne_imports": {
-      "loc": 67,
-      "branches": 23
-    },
-    "calling/milestones.py::evaluate_milestones": {
-      "loc": 109,
-      "branches": 16
-    },
-    "calling/pecmd.py::build": {
-      "loc": 66,
-      "branches": 19
-    },
-    "calling/pecmd.py::ctor_layout": {
-      "loc": 100,
-      "branches": 28
-    },
-    "calling/profile.py::load": {
-      "loc": 105,
-      "branches": 15
-    },
-    "calling/session.py::pause": {
-      "loc": 135,
-      "branches": 21
-    },
-    "calling/staff_army.py::state": {
-      "loc": 67,
-      "branches": 24
-    },
-    "calling/staff_industry.py::construction_plan": {
-      "loc": 91,
-      "branches": 20
-    },
-    "calling/win_pipeline.py::run": {
-      "loc": 99,
-      "branches": 19
-    },
-    "mcp/tools/macros.py::_staff_tick": {
-      "loc": 100,
-      "branches": 21
-    },
-    "mcp/tools/runtime.py::_selfheal_check": {
-      "loc": 89,
-      "branches": 22
-    }
-  },
+  "giant_funcs": {},
   "circular_imports": [],
   "inline_rvas": {},
   "layer_violations": [],
@@ -204,7 +143,6 @@
     "calling/micro/_path_spread.py": 1,
     "calling/micro/spearhead.py": 1,
     "calling/micro/state_io.py": 2,
-    "calling/milestones.py": 1,
     "calling/navalregions.py": 1,
     "calling/offsets_win.py": 1,
     "calling/paradrop_sub/coastal_checks.py": 3,
@@ -215,11 +153,10 @@
     "calling/pdx_parser.py": 1,
     "calling/peacewin_sub/finish.py": 2,
     "calling/peacewin_sub/reader.py": 3,
-    "calling/pecmd.py": 1,
     "calling/rtti_win.py": 2,
     "calling/safe_cache.py": 4,
-    "calling/session.py": 2,
-    "calling/staff_army.py": 3,
+    "calling/session.py": 1,
+    "calling/staff_army.py": 1,
     "calling/staff_focus.py": 1,
     "calling/staff_industry.py": 2,
     "calling/statemeta.py": 2,

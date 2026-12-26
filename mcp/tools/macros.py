@@ -95,22 +95,19 @@ def _strategic_health(a):
       "industry, not the army, not the focus. apply=true performs all four, at most "
       "once per game day, and never while paused.",
       dict(TAG_DEFAULT, detail=_STR, apply=_BOOL), [])
+def _run_staff_policy(mod_name: str, g, tag, due: bool, *, focus_order: bool = False):
+    try:
+        mod = __import__(mod_name)
+        plan_res = mod.plan(g, tag)
+        if due:
+            plan_res["applied"] = mod.apply(g, plan_res, tag) if focus_order else mod.apply(g, tag, plan_res)
+        return plan_res
+    except Exception as e:
+        return {"ok": False, "error": repr(e)}
+
+
 def _staff_tick(a):
-    """One call, three policies, and (in live mode) one apply per game day.
-
-    Applying on every call would re-issue the same queue/production/move
-    commands every 15 seconds: CCommand::Run only queues, so a paused game would
-    accumulate duplicates and a second create_army in the same tick would take
-    the same divisions again. Hence: apply at most once per game day, and never
-    while the game is paused.
-
-    2026-11-22 (P1-5): `live` defaulted to True, so a plain
-    `hoi4_staff_tick(detail="summary")` -- described as "shadow mode, reports and
-    changes nothing" -- queued two factories, folded four divisions into an army
-    AND SET A NATIONAL FOCUS (GER_reorganize_the_wehrmacht, mutually exclusive
-    with the Neurath branch).  Only SUPPLY was ever shadowed.  The default is now
-    read-only; apply=true is the only way to write.
-    """
+    """一次调用串联补给、工业、陆军与国策参谋（默认纯只读，显式 apply=true 且未暂停时每日至多写一次）。"""
     import staff_supply as ss
     g = game()
     try:
@@ -119,28 +116,16 @@ def _staff_tick(a):
         date = None
     shadow = bool(ss.cfg().get("shadow", True))
     want_apply = a.get("apply")
-    # 2026-11-20 (P1 #9): `hoi4_staff_tick(apply=true)` used to be a no-op for
-    # the SUPPLY moves because supply.shadow in staff_config.json was consulted
-    # as a veto instead of as the default.  An explicit apply now decides:
-    # apply=false keeps shadow (report only), apply=true performs the moves.
-    # 2026-11-22 (P1-5): and an ABSENT apply means report only as well.
-    if want_apply is None:
-        live = False
-    else:
-        live = bool(want_apply)
+    live = False if want_apply is None else bool(want_apply)
+    if want_apply is not None:
         shadow = not live
-    paused = True
     try:
         import session as _sess
         paused = bool(_sess.is_paused(g))
     except Exception:
         paused = True
-    # supply.shadow must only stop the supply MOVES. It used to stop the whole
-    # policy layer, so the 1944-04 mitigation froze industry, army and focus as
-    # well: 1944-08..1947 the country sat at 2000 PP with an empty focus and no
-    # construction while the staff reported "ok".
-    due_moves = bool(live and not shadow and date
-                     and date != _STAFF_APPLIED.get("move_date") and not paused)
+
+    due_moves = bool(live and not shadow and date and date != _STAFF_APPLIED.get("move_date") and not paused)
     due = bool(live and date and date != _STAFF_APPLIED["date"] and not paused)
     _tag = a.get("tag")
     rep = ss.plan(g, _tag, apply_moves=due_moves)
@@ -152,45 +137,20 @@ def _staff_tick(a):
         rep.pop("provinces", None)
         rep["overloaded"] = rep.get("overloaded", [])[:8]
         rep["moves"] = rep.get("moves", [])[:12]
-    rep["date"] = date
-    rep["live"] = live
-    rep["applied_this_tick"] = due
-    rep["applied_moves_this_tick"] = due_moves
-    rep["supply_shadow"] = shadow
+    rep.update(
+        date=date, live=live, applied_this_tick=due, applied_moves_this_tick=due_moves,
+        supply_shadow=shadow, paused=bool(paused),
+    )
     if due:
         _STAFF_APPLIED["date"] = date
     if due_moves:
         _STAFF_APPLIED["move_date"] = date
-    try:
-        import staff_industry as si
-        ind = si.plan(g, _tag)
-        if due:
-            ind["applied"] = si.apply(g, _tag, ind)
-        rep["industry"] = ind
-    except Exception as e:
-        rep["industry"] = {"ok": False, "error": repr(e)}
-    try:
-        import staff_army as sa
-        army = sa.plan(g, _tag)
-        if due:
-            army["applied"] = sa.apply(g, _tag, army)
-        rep["army"] = army
-    except Exception as e:
-        rep["army"] = {"ok": False, "error": repr(e)}
-    try:
-        import staff_focus as sf
-        foc = sf.plan(g, _tag)
-        if due:
-            foc["applied"] = sf.apply(g, foc, _tag)
-        rep["focus"] = foc
-    except Exception as e:
-        rep["focus"] = {"ok": False, "error": repr(e)}
-    # 2026-11-22 (P1-5): say out loud why nothing was written.
-    rep["paused"] = bool(paused)
+    rep["industry"] = _run_staff_policy("staff_industry", g, _tag, due)
+    rep["army"] = _run_staff_policy("staff_army", g, _tag, due)
+    rep["focus"] = _run_staff_policy("staff_focus", g, _tag, due, focus_order=True)
     if not live:
         rep["blocked_by"] = "read_only"
-        rep["hint"] = ("report only; pass apply=true to let the staff queue "
-                       "construction, regroup armies and set the focus")
+        rep["hint"] = "report only; pass apply=true to let the staff queue construction, regroup armies and set the focus"
     elif paused:
         rep["blocked_by"] = "paused"
         rep["hint"] = "the game is paused; apply runs on the first tick with the clock running"

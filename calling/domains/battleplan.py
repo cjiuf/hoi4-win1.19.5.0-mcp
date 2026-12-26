@@ -19,6 +19,64 @@ from ._bp_select import (
 )
 
 
+def _prepare_front_armies(g, A, co, enemy_tag, best, sub_from, sub_to, armies, tag, guard, force, out):
+    import armyops
+    raw_ogs = [og for og in armyops.orders_groups(g, co) if not g.p.u8(og + A.OG_IS_GROUP)]
+    if armies:
+        all_og, special_reserved, special_summary, err = resolve_explicit_armies(g, A, raw_ogs, armies, tag)
+    else:
+        all_og, special_reserved, special_summary, err = select_auto_armies(
+            g, A, co, enemy_tag, raw_ogs, best, sub_from, sub_to, out
+        )
+    if err is not None:
+        return None, None, None, err
+    if special_summary and "armies_with_special_orders" not in out["steps"]:
+        out["steps"]["armies_with_special_orders"] = special_summary
+
+    sizes = {}
+    for og in all_og:
+        try:
+            all_d = A.divisions_of(g, og) or []
+            res_s = special_reserved.get(og)
+            sizes[og] = len([d for d in all_d if d not in res_s]) if res_s else len(all_d)
+        except Exception:
+            sizes[og] = 0
+    all_og = [og for og in all_og if sizes.get(og)]
+    if not all_og:
+        return None, None, None, {"ok": False, "error": "no army with divisions"}
+    all_og, err_cap = apply_supply_trim_and_cap(g, A, co, enemy_tag, all_og, sizes, guard, force, out)
+    return all_og, sizes, special_reserved, err_cap
+
+
+def _execute_front_plan(g, A, co, all_og, best, sub_from, sub_to, plan, targets, special_reserved, enemy_tag, tag, wait_seconds, out):
+    p = g.p
+    idler, paused_off, was_paused = _read_pause_idler(p)
+    out["resumed_for_plan"] = was_paused
+    if was_paused:
+        p.write(idler + paused_off, b"\x00")
+    try:
+        results = [
+            arm_single_army_front(
+                g, A, og, best, sub_from, sub_to,
+                plan[i]["from"], plan[i]["to"], targets, special_reserved, enemy_tag, out,
+            )
+            for i, og in enumerate(all_og)
+        ]
+        out["steps"]["armed"] = results
+        out["steps"]["children"] = [
+            (c["id"], c["assigned"], c["executing"])
+            for og in all_og for c in A.order_children(g, og)
+        ]
+        sweep_orphan_children_and_empty_fronts(g, A, co, all_og, out)
+        out["ok"] = bool(results) and all(r["ok"] for r in results)
+        if wait_seconds:
+            out["steps"]["advance"] = wait_advance_gains(g, A, co, enemy_tag, tag, wait_seconds)
+        return out
+    finally:
+        if was_paused and idler:
+            p.write(idler + paused_off, b"\x01")
+
+
 class BattleplanMixin:
     """自动划前线（plan_front）、补给容量护栏与集团军战斗计划批量激活领域 Mixin。"""
 
@@ -62,10 +120,8 @@ class BattleplanMixin:
         """原生按集团军切片划前线（一军一段 + 补给封顶 + 特种单与多战线隔离）。"""
         if sys.platform != "win32":
             return {"ok": False, "error": "plan_front is the Windows native-plan path"}
-        import armyops
         import armyops_win as A
 
-        p = self.p
         enemy_tag = str(enemy_tag or "").upper()
         if not enemy_tag:
             return {"ok": False, "error": "no enemy tag"}
@@ -103,33 +159,11 @@ class BattleplanMixin:
         if not targets:
             return {"ok": False, "error": "no enemy province %d steps in" % depth, "front": out["steps"]["front"]}
 
-        raw_ogs = [og for og in armyops.orders_groups(self, co) if not p.u8(og + A.OG_IS_GROUP)]
-        if armies:
-            all_og, special_reserved, special_summary, err = resolve_explicit_armies(self, A, raw_ogs, armies, tag)
-        else:
-            all_og, special_reserved, special_summary, err = select_auto_armies(
-                self, A, co, enemy_tag, raw_ogs, best, sub_from, sub_to, out
-            )
+        all_og, sizes, special_reserved, err = _prepare_front_armies(
+            self, A, co, enemy_tag, best, sub_from, sub_to, armies, tag, guard, force, out
+        )
         if err is not None:
             return err
-        if special_summary and "armies_with_special_orders" not in out["steps"]:
-            out["steps"]["armies_with_special_orders"] = special_summary
-
-        sizes = {}
-        for og in all_og:
-            try:
-                all_d = A.divisions_of(self, og) or []
-                res_s = special_reserved.get(og)
-                sizes[og] = len([d for d in all_d if d not in res_s]) if res_s else len(all_d)
-            except Exception:
-                sizes[og] = 0
-        all_og = [og for og in all_og if sizes.get(og)]
-        if not all_og:
-            return {"ok": False, "error": "no army with divisions"}
-
-        all_og, err_cap = apply_supply_trim_and_cap(self, A, co, enemy_tag, all_og, sizes, guard, force, out)
-        if err_cap is not None:
-            return err_cap
 
         n, span = len(all_og), max(1, sub_to - sub_from)
         plan = [
@@ -144,32 +178,9 @@ class BattleplanMixin:
         out["steps"]["split"] = bool(split)
         if dry_run:
             return {**out, "ok": True, "dry_run": True}
-
-        idler, paused_off, was_paused = _read_pause_idler(p)
-        out["resumed_for_plan"] = was_paused
-        if was_paused:
-            p.write(idler + paused_off, b"\x00")
-        try:
-            results = [
-                arm_single_army_front(
-                    self, A, og, best, sub_from, sub_to,
-                    plan[i]["from"], plan[i]["to"], targets, special_reserved, enemy_tag, out,
-                )
-                for i, og in enumerate(all_og)
-            ]
-            out["steps"]["armed"] = results
-            out["steps"]["children"] = [
-                (c["id"], c["assigned"], c["executing"])
-                for og in all_og for c in A.order_children(self, og)
-            ]
-            sweep_orphan_children_and_empty_fronts(self, A, co, all_og, out)
-            out["ok"] = bool(results) and all(r["ok"] for r in results)
-            if wait_seconds:
-                out["steps"]["advance"] = wait_advance_gains(self, A, co, enemy_tag, tag, wait_seconds)
-            return out
-        finally:
-            if was_paused and idler:
-                p.write(idler + paused_off, b"\x01")
+        return _execute_front_plan(
+            self, A, co, all_og, best, sub_from, sub_to, plan, targets, special_reserved, enemy_tag, tag, wait_seconds, out
+        )
 
     def _supply_front_guard(self, enemy_tag, tag=None, ratio=1.25):
         """在画前线前估算本条战线补给容量并与总师数比对。"""

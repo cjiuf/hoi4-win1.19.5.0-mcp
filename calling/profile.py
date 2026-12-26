@@ -169,49 +169,56 @@ def reset_cache():
     )
 
 
+def _set_loaded_profile(prof, *, source, match, exe_fp=None, profile_pe=None, error=None):
+    global _LOADED, _ACTIVE_PROFILE
+    _ACTIVE_PROFILE = prof
+    _ACTIVE_META.update(source=source, match=match, exe_fingerprint=exe_fp, profile_pe=profile_pe, error=error)
+    _LOADED = True
+    return _ACTIVE_PROFILE
+
+
+def _load_explicit_profile(explicit: str):
+    try:
+        prof = _read_json(explicit)
+        exe = _installed_exe()
+        fp = pe_fingerprint(exe) if exe else None
+        return _set_loaded_profile(
+            prof, source=os.path.abspath(explicit),
+            match="exact" if (fp and _matches_fp(prof, fp)) else "env_override",
+            exe_fp=fp, profile_pe=prof.get("pe"), error=None,
+        )
+    except Exception as e:
+        return _set_loaded_profile(None, source=explicit, match="none", error="failed to load explicit profile %s: %s" % (explicit, e))
+
+
+def _try_auto_recalc_profile(exe: str, fp: dict):
+    try:
+        tag = "%08x_%08x" % (fp["timestamp"], fp["size_of_image"])
+        out_p = os.path.join(PROFILES_DIR, "profile_%s.json" % tag)
+        out_r = os.path.join(PROFILES_DIR, "rtti_%s.json" % tag)
+        run_recalc(exe, out_profile=out_p, out_rtti=out_r)
+        prof = _read_json(out_p)
+        return _set_loaded_profile(prof, source=out_p, match="auto_recalculated", exe_fp=fp, profile_pe=prof.get("pe"), error=None)
+    except Exception as e:
+        _ACTIVE_META["error"] = "auto recalc failed: %s" % e
+        return None
+
+
 def load(path=None, force=False, allow_auto_recalc=None):
     """加载并返回当前生效的 PE Profile dict（若无可用 profile 则返回 None）。"""
-    global _LOADED, _ACTIVE_PROFILE
     if _LOADED and not force and path is None:
         return _ACTIVE_PROFILE
-
     if allow_auto_recalc is None:
         allow_auto_recalc = os.environ.get("HOI4_AUTO_RECALC", "1") != "0"
 
-    # 1. 显式传入 path 或环境变量 HOI4_PROFILE
     explicit = path or os.environ.get("HOI4_PROFILE")
     if explicit:
-        try:
-            prof = _read_json(explicit)
-            exe = _installed_exe()
-            fp = pe_fingerprint(exe) if exe else None
-            _ACTIVE_PROFILE = prof
-            _ACTIVE_META.update(
-                source=os.path.abspath(explicit),
-                match="exact" if (fp and _matches_fp(prof, fp)) else "env_override",
-                exe_fingerprint=fp,
-                profile_pe=prof.get("pe"),
-                error=None,
-            )
-            _LOADED = True
-            return _ACTIVE_PROFILE
-        except Exception as e:
-            _ACTIVE_PROFILE = None
-            _ACTIVE_META.update(
-                source=explicit,
-                match="none",
-                error="failed to load explicit profile %s: %s" % (explicit, e),
-            )
-            _LOADED = True
-            return None
+        return _load_explicit_profile(explicit)
 
     exe = _installed_exe()
     fp = pe_fingerprint(exe) if exe else None
-    cands = _candidate_profile_paths()
-
-    first_valid = None
-    first_valid_path = None
-    for cp in cands:
+    first_valid, first_valid_path = None, None
+    for cp in _candidate_profile_paths():
         try:
             prof = _read_json(cp)
         except Exception:
@@ -221,59 +228,20 @@ def load(path=None, force=False, allow_auto_recalc=None):
         if first_valid is None:
             first_valid, first_valid_path = prof, cp
         if fp and _matches_fp(prof, fp):
-            _ACTIVE_PROFILE = prof
-            _ACTIVE_META.update(
-                source=cp,
-                match="exact",
-                exe_fingerprint=fp,
-                profile_pe=prof.get("pe"),
-                error=None,
-            )
-            _LOADED = True
-            return _ACTIVE_PROFILE
+            return _set_loaded_profile(prof, source=cp, match="exact", exe_fp=fp, profile_pe=prof.get("pe"), error=None)
 
-    # 2. 若本机 hoi4.exe 存在但没有任何现成 profile 匹配 -> 按需自动调用 hoi4_recalc.exe
     if fp and exe and allow_auto_recalc and recalc_available():
-        try:
-            tag = "%08x_%08x" % (fp["timestamp"], fp["size_of_image"])
-            out_p = os.path.join(PROFILES_DIR, "profile_%s.json" % tag)
-            out_r = os.path.join(PROFILES_DIR, "rtti_%s.json" % tag)
-            run_recalc(exe, out_profile=out_p, out_rtti=out_r)
-            prof = _read_json(out_p)
-            _ACTIVE_PROFILE = prof
-            _ACTIVE_META.update(
-                source=out_p,
-                match="auto_recalculated",
-                exe_fingerprint=fp,
-                profile_pe=prof.get("pe"),
-                error=None,
-            )
-            _LOADED = True
-            return _ACTIVE_PROFILE
-        except Exception as e:
-            _ACTIVE_META["error"] = "auto recalc failed: %s" % e
+        recalced = _try_auto_recalc_profile(exe, fp)
+        if recalced is not None:
+            return recalced
 
-    # 3. 回落到仓库内置基线快照（offline_snapshot 或 mismatch）
     if first_valid is not None:
-        _ACTIVE_PROFILE = first_valid
-        _ACTIVE_META.update(
-            source=first_valid_path,
+        return _set_loaded_profile(
+            first_valid, source=first_valid_path,
             match="mismatch" if fp else "offline_snapshot",
-            exe_fingerprint=fp,
-            profile_pe=first_valid.get("pe"),
+            exe_fp=fp, profile_pe=first_valid.get("pe"), error=_ACTIVE_META.get("error"),
         )
-        _LOADED = True
-        return _ACTIVE_PROFILE
-
-    _ACTIVE_PROFILE = None
-    _ACTIVE_META.update(
-        source=None,
-        match="none",
-        exe_fingerprint=fp,
-        profile_pe=None,
-    )
-    _LOADED = True
-    return None
+    return _set_loaded_profile(None, source=None, match="none", exe_fp=fp, profile_pe=None, error=_ACTIVE_META.get("error"))
 
 
 def anchor(name, default=None):

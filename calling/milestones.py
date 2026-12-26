@@ -100,72 +100,65 @@ def _build_eval_ctx(g, tag, brief_ctx=None):
     }
 
 
+def _read_key_exporter_imports(g, me: str) -> list:
+    rows = []
+    try:
+        import trade_win as _tw
+        p = getattr(g, "p", None)
+        if p is None or not hasattr(g, "_c"):
+            return rows
+        me_id = g._c(me).tag_id
+        for exp_tag in _KEY_EXPORTERS:
+            if exp_tag == me:
+                continue
+            try:
+                other = g._c(exp_tag)
+            except Exception:
+                continue
+            for ridx, partner, amt, _e in _tw._entries(p, other.ptr):
+                if partner != me_id or amt <= 0:
+                    continue
+                rname = _tw.resource_name(ridx)
+                if rname in _SEABORNE_CHECK_RESOURCES:
+                    rows.append({"resource": rname, "from": exp_tag, "amount": float(amt)})
+    except Exception:
+        return []
+    return rows
+
+
+def _aggregate_seaborne_rows(me: str, rows: list) -> dict:
+    out = {}
+    for r in rows:
+        res = str(r.get("resource") or "").lower()
+        amt = float(r.get("amount") or 0.0)
+        if res not in _SEABORNE_CHECK_RESOURCES or amt <= 0:
+            continue
+        src = str(r.get("from") or "").upper()
+        is_sea = r.get("seaborne")
+        if is_sea is None:
+            is_sea = (src in _OVERSEAS_TAGS_FOR_EUR) if me in _EUR_TAGS else (src in ("INS", "MAL", "VEN", "BRA", "ENG", "USA"))
+        rec = out.setdefault(res, {"seaborne": 0.0, "total": 0.0, "partners": []})
+        rec["total"] += amt
+        if is_sea:
+            rec["seaborne"] += amt
+            if src and src not in rec["partners"]:
+                rec["partners"].append(src)
+    return out
+
+
 def _detect_seaborne_imports(g, tag, date_raw=None, *, imports_override=None):
     """检测本国橡胶/石油对海运进口的依赖量 -> `{resource: {"seaborne": float, "total": float, "partners": [tag]}}`。"""
     me = str(tag or "").upper()
-    if imports_override is not None:
-        rows = list(imports_override)
-    else:
-        pid = getattr(getattr(g, "p", None), "pid", None)
-        day_key = (pid, me, int(date_raw) // 24 if date_raw is not None else None)
-        if pid is not None and day_key in _TRADE_DEP_CACHE:
-            return _TRADE_DEP_CACHE[day_key]
-        rows = []
-        try:
-            import trade_win as _tw
-            p = getattr(g, "p", None)
-            if p is not None and hasattr(g, "_c"):
-                me_id = g._c(me).tag_id
-                for exp_tag in _KEY_EXPORTERS:
-                    if exp_tag == me:
-                        continue
-                    try:
-                        other = g._c(exp_tag)
-                    except Exception:
-                        continue
-                    for ridx, partner, amt, _e in _tw._entries(p, other.ptr):
-                        if partner != me_id or amt <= 0:
-                            continue
-                        rname = _tw.resource_name(ridx)
-                        if rname in _SEABORNE_CHECK_RESOURCES:
-                            rows.append({"resource": rname, "from": exp_tag, "amount": float(amt)})
-        except Exception:
-            rows = []
-
-    if not rows:
-        out = {}
-    else:
-        # 判定某出口国是否大概率走海运：优先基于陆路/跨海先验表（避免为 1 条提示触发全图控制图 BFS）
-        out = {}
-        for r in rows:
-            res = str(r.get("resource") or "").lower()
-            if res not in _SEABORNE_CHECK_RESOURCES:
-                continue
-            amt = float(r.get("amount") or 0.0)
-            if amt <= 0:
-                continue
-            src = str(r.get("from") or "").upper()
-            is_sea = r.get("seaborne")
-            if is_sea is None:
-                if me in _EUR_TAGS:
-                    is_sea = src in _OVERSEAS_TAGS_FOR_EUR
-                else:
-                    # 非欧国家除显式同大陆邻国外，默认远洋主产地（INS/MAL/VEN/USA 等）记为海运
-                    is_sea = src in ("INS", "MAL", "VEN", "BRA", "ENG", "USA")
-            rec = out.setdefault(res, {"seaborne": 0.0, "total": 0.0, "partners": []})
-            rec["total"] += amt
-            if is_sea:
-                rec["seaborne"] += amt
-                if src and src not in rec["partners"]:
-                    rec["partners"].append(src)
-
-    if imports_override is None:
-        pid = getattr(getattr(g, "p", None), "pid", None)
-        day_key = (pid, me, int(date_raw) // 24 if date_raw is not None else None)
-        if pid is not None:
-            if len(_TRADE_DEP_CACHE) >= 16:
-                _TRADE_DEP_CACHE.clear()
-            _TRADE_DEP_CACHE[day_key] = out
+    pid = getattr(getattr(g, "p", None), "pid", None)
+    day_key = (pid, me, int(date_raw) // 24 if date_raw is not None else None)
+    if imports_override is None and pid is not None and day_key in _TRADE_DEP_CACHE:
+        return _TRADE_DEP_CACHE[day_key]
+    rows = list(imports_override) if imports_override is not None else _read_key_exporter_imports(g, me)
+    out = _aggregate_seaborne_rows(me, rows) if rows else {}
+    if imports_override is None and pid is not None:
+        if len(_TRADE_DEP_CACHE) >= 16:
+            _TRADE_DEP_CACHE.clear()
+        _TRADE_DEP_CACHE[day_key] = out
     return out
 
 
@@ -211,112 +204,77 @@ def _find_near_manpower_gate(tag, ctx):
     return best
 
 
+def _load_wargoals_and_justifying(g, me: str, ctx: dict, wargoals, justifying):
+    wgs = list(wargoals) if wargoals is not None else []
+    justs = list(justifying) if justifying is not None else []
+    if wargoals is not None and justifying is not None:
+        return wgs, justs
+    try:
+        import diplomacy as _dip
+        enemies_set = ctx.get("enemies") or set()
+        if wargoals is None:
+            rows, ok = _dip.country_wargoals_fast(g, tag=me, valid_only=True)
+            if ok:
+                wgs = [
+                    {"target": str(r.get("target_tag") or "").upper(), "wargoal": r.get("wargoal")}
+                    for r in (rows or ())
+                    if str(r.get("target_tag") or "").upper() not in ("", me) | enemies_set
+                ]
+        if justifying is None:
+            justs = list(_dip.justifying_fast(g, tag=me) or ())
+    except Exception as exc:
+        import diag as _diag
+        _diag.warn("milestones.wargoals_justifying", exc)
+    return wgs, justs
+
+
 def evaluate_milestones(
-    g,
-    *,
-    tag=None,
-    brief_ctx=None,
-    wargoals=None,
-    justifying=None,
-    imports_override=None,
+    g, *, tag=None, brief_ctx=None, wargoals=None, justifying=None, imports_override=None,
 ):
     """纯只读评估当前战前/备战窗口提醒，返回最多 3 条去重 `advisories[]`。"""
     me = str(tag or (brief_ctx or {}).get("tag") or (g.player_tag() if hasattr(g, "player_tag") else "GER")).upper()
     ctx = _build_eval_ctx(g, me, brief_ctx=brief_ctx)
-    advisories = []
-    seen_codes = set()
+    advisories, seen_codes = [], set()
 
     def _add(code, priority, text, detail=None):
-        if code in seen_codes:
-            return
-        seen_codes.add(code)
-        advisories.append({
-            "code": code,
-            "priority": int(priority),
-            "text": str(text).strip(),
-            "detail": detail or {},
-        })
+        if code not in seen_codes:
+            seen_codes.add(code)
+            advisories.append({"code": code, "priority": int(priority), "text": str(text).strip(), "detail": detail or {}})
 
-    # 窗口 1：正在造宣称且 days_left <= 60，或已持有效未宣战 CB
-    wgs = list(wargoals) if wargoals is not None else []
-    justs = list(justifying) if justifying is not None else []
-    if wargoals is None or justifying is None:
-        try:
-            import diplomacy as _dip
-            enemies_set = ctx.get("enemies") or set()
-            if wargoals is None:
-                rows, ok = _dip.country_wargoals_fast(g, tag=me, valid_only=True)
-                if ok:
-                    wgs = [
-                        {"target": str(r.get("target_tag") or "").upper(), "wargoal": r.get("wargoal")}
-                        for r in (rows or ())
-                        if str(r.get("target_tag") or "").upper() not in ("", me) | enemies_set
-                    ]
-            if justifying is None:
-                justs = list(_dip.justifying_fast(g, tag=me) or ())
-        except Exception:
-            pass
-
-    soon_just = [
-        j for j in justs
-        if j.get("days_left") is not None and 0 <= float(j["days_left"]) <= 60.0
-    ]
-    soon_just.sort(key=lambda j: float(j["days_left"]))
-
+    wgs, justs = _load_wargoals_and_justifying(g, me, ctx, wargoals, justifying)
+    soon_just = sorted(
+        [j for j in justs if j.get("days_left") is not None and 0 <= float(j["days_left"]) <= 60.0],
+        key=lambda j: float(j["days_left"]),
+    )
     if soon_just or wgs:
         if soon_just:
             j0 = soon_just[0]
             lead = "%s宣称剩%d天" % (str(j0.get("target") or "?").upper(), int(round(float(j0["days_left"]))))
             detail = {"target": j0.get("target"), "days_left": j0.get("days_left"), "wargoals": len(wgs)}
         else:
-            targets = ",".join(str(x.get("target") or "?") for x in wgs[:2])
-            lead = "持CB(%s)" % targets
+            lead = "持CB(%s)" % ",".join(str(x.get("target") or "?") for x in wgs[:2])
             detail = {"wargoals": [x.get("target") for x in wgs[:3]]}
-        _add(
-            "PREWAR_CHECKLIST",
-            100,
-            "%s: 核查前沿机场容量/油料/主战区补给与保独联军" % lead,
-            detail,
-        )
+        _add("PREWAR_CHECKLIST", 100, "%s: 核查前沿机场容量/油料/主战区补给与保独联军" % lead, detail)
 
-    # 窗口 2：橡胶/石油高度依赖海运进口，且已进入备战期（1938+ / 有 CB / 造宣称）或已开战
-    in_prep_or_war = bool(
-        _eval_predicate(_PRED_WAR_OR_PREP, ctx) or soon_just or wgs
-    )
-    if in_prep_or_war:
-        d_raw = (brief_ctx or {}).get("date_raw")
-        dep = _detect_seaborne_imports(g, me, date_raw=d_raw, imports_override=imports_override)
+    if bool(_eval_predicate(_PRED_WAR_OR_PREP, ctx) or soon_just or wgs):
+        dep = _detect_seaborne_imports(g, me, date_raw=(brief_ctx or {}).get("date_raw"), imports_override=imports_override)
         risky = []
         for res_name in _SEABORNE_CHECK_RESOURCES:
             info = dep.get(res_name)
-            if not info:
-                continue
-            sea = float(info.get("seaborne") or 0.0)
-            tot = float(info.get("total") or 0.0)
-            # 高度依赖海运：海运进口 >= 8 单位且占该资源进口 >= 50%
-            if sea >= 8.0 and (tot <= 0 or sea / tot >= 0.50):
-                risky.append((sea, res_name, info.get("partners") or []))
+            if info and float(info.get("seaborne") or 0.0) >= 8.0 and (float(info.get("total") or 0.0) <= 0 or float(info["seaborne"]) / float(info["total"]) >= 0.50):
+                risky.append((float(info["seaborne"]), res_name, info.get("partners") or []))
         if risky:
             risky.sort(reverse=True)
             desc = "/".join("%s%.0f" % (rn, amt) for amt, rn, _ in risky[:2])
-            _add(
-                "SEABORNE_RESOURCE_RISK",
-                80,
-                "海运依赖(%s): 战时易断航,提前建炼油厂或切陆路贸易" % desc,
-                {"resources": {rn: {"seaborne": amt, "partners": pts} for amt, rn, pts in risky}},
-            )
+            _add("SEABORNE_RESOURCE_RISK", 80, "海运依赖(%s): 战时易断航,提前建炼油厂或切陆路贸易" % desc,
+                 {"resources": {rn: {"seaborne": amt, "partners": pts} for amt, rn, pts in risky}})
 
-    # 窗口 3：临近在野人力门槛国策（缺口 <= 30%，和平备战期提示）
     if _eval_predicate(_PRED_NOT_AT_WAR, ctx):
         gate = _find_near_manpower_gate(me, ctx)
         if gate is not None:
-            _add(
-                "FOCUS_MANPOWER_GATE",
-                60,
-                "国策门槛`%s`差%d师(%d/%d): 可排兵或换编达标"
-                % (gate["focus"], gate["gap_divs"], gate["current_divs"], gate["required_divs"]),
-                gate,
-            )
+            _add("FOCUS_MANPOWER_GATE", 60,
+                 "国策门槛`%s`差%d师(%d/%d): 可排兵或换编达标" % (gate["focus"], gate["gap_divs"], gate["current_divs"], gate["required_divs"]),
+                 gate)
 
     advisories.sort(key=lambda a: (-a["priority"], a["code"]))
     return advisories[:MAX_ADVISORIES]

@@ -115,98 +115,74 @@ def clear_memory_caches():
     return cleared
 
 
+def _build_recalc_cmd(gd, od, mpath, evdb_out, user_dir, use_dlc_load, mods, lang, only, fmt, report_path):
+    cmd = [RECALC_EXE, "assets", "--game", gd, "--out-dir", od, "--manifest", mpath]
+    if evdb_out:
+        cmd += ["--evdb-out", evdb_out]
+    ud = _user_dir(user_dir)
+    if ud and os.path.isdir(ud):
+        cmd += ["--user-dir", ud]
+    if use_dlc_load:
+        dlp = dlc_load_path(ud)
+        if dlp:
+            cmd += ["--dlc-load", dlp]
+    for m in (mods or ()):
+        if m:
+            cmd += ["--mod", str(m)]
+    if lang:
+        cmd += ["--lang", str(lang)]
+    if only:
+        only_str = ",".join(only) if isinstance(only, (list, tuple, set)) else str(only)
+        if only_str.strip():
+            cmd += ["--only", only_str]
+    if fmt:
+        cmd += ["--format", str(fmt)]
+    if report_path:
+        cmd += ["--report", str(report_path)]
+    return cmd
+
+
+def _record_manifest_pickle_hashes(mf) -> None:
+    try:
+        import safe_cache
+        assets_map = (mf or {}).get("assets") if isinstance(mf, dict) else None
+        if not isinstance(assets_map, dict):
+            return
+        for entry in assets_map.values():
+            if isinstance(entry, dict):
+                p_out = entry.get("path") or entry.get("pkl")
+                if p_out and str(p_out).lower().endswith(".pkl") and os.path.isfile(p_out):
+                    safe_cache.record_pickle_hash(p_out)
+    except Exception as err:
+        import diag as _diag
+        _diag.warn("assets.rebuild.record_pickle_hash", err)
+
+
 def rebuild(
-    game_dir=None,
-    mods=None,
-    use_dlc_load=False,
-    user_dir=None,
-    lang=None,
-    only=None,
-    fmt="pkl",
-    out_dir=None,
-    evdb_out=None,
-    manifest_path=None,
-    report_path=None,
-    timeout=60,
+    game_dir=None, mods=None, use_dlc_load=False, user_dir=None, lang=None,
+    only=None, fmt="pkl", out_dir=None, evdb_out=None, manifest_path=None,
+    report_path=None, timeout=60,
 ):
     """调用 `hoi4_recalc.exe assets` 多线程重建全部（或指定）静态资产表并刷新内存缓存。"""
     if not os.path.isfile(RECALC_EXE):
         raise FileNotFoundError("hoi4_recalc.exe not found at %s" % RECALC_EXE)
-
     gd = _game_dir(game_dir)
     if not gd or not os.path.isdir(gd):
         raise FileNotFoundError("HOI4 game directory not found: %s" % gd)
 
     od = out_dir or HERE
     mpath = manifest_path or os.path.join(od, "assets_manifest.json")
-
-    cmd = [RECALC_EXE, "assets", "--game", gd, "--out-dir", od, "--manifest", mpath]
-    if evdb_out:
-        cmd += ["--evdb-out", evdb_out]
-
-    ud = _user_dir(user_dir)
-    if ud and os.path.isdir(ud):
-        cmd += ["--user-dir", ud]
-
-    if use_dlc_load:
-        dlp = dlc_load_path(ud)
-        if dlp:
-            cmd += ["--dlc-load", dlp]
-
-    for m in (mods or ()):
-        if m:
-            cmd += ["--mod", str(m)]
-
-    if lang:
-        cmd += ["--lang", str(lang)]
-
-    if only:
-        only_str = ",".join(only) if isinstance(only, (list, tuple, set)) else str(only)
-        if only_str.strip():
-            cmd += ["--only", only_str]
-
-    if fmt:
-        cmd += ["--format", str(fmt)]
-
-    if report_path:
-        cmd += ["--report", str(report_path)]
-
-    cp = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    cmd = _build_recalc_cmd(gd, od, mpath, evdb_out, user_dir, use_dlc_load, mods, lang, only, fmt, report_path)
+    cp = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if cp.returncode != 0:
-        raise RuntimeError(
-            "hoi4_recalc assets failed (rc=%d): %s"
-            % (cp.returncode, (cp.stderr or cp.stdout)[-600:])
-        )
+        raise RuntimeError("hoi4_recalc assets failed (rc=%d): %s" % (cp.returncode, (cp.stderr or cp.stdout)[-600:]))
 
     cleared = clear_memory_caches()
     mf = manifest(mpath)
-    # 自动登记 hoi4_recalc 本次生成的本地 .pkl SHA256，供 safe_cache 校验与 Mod 优先加载
-    try:
-        import safe_cache
-        assets_map = (mf or {}).get("assets") if isinstance(mf, dict) else None
-        if isinstance(assets_map, dict):
-            for entry in assets_map.values():
-                if isinstance(entry, dict):
-                    p_out = entry.get("path") or entry.get("pkl")
-                    if p_out and str(p_out).lower().endswith(".pkl") and os.path.isfile(p_out):
-                        safe_cache.record_pickle_hash(p_out)
-    except Exception as _he:
-        import diag as _diag
-        _diag.warn("assets.rebuild.record_pickle_hash", _he)
+    _record_manifest_pickle_hashes(mf)
     return {
-        "ok": True,
-        "manifest_path": mpath,
-        "manifest": mf,
-        "cleared_caches": cleared,
-        "stdout": cp.stdout,
-        "stderr": cp.stderr,
+        "ok": True, "manifest_path": mpath, "manifest": mf,
+        "cleared_caches": cleared, "stdout": cp.stdout, "stderr": cp.stderr,
     }
 
 

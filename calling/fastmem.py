@@ -145,24 +145,46 @@ def _unpack_div_tuple(row):
     }
 
 
+def _read_div_secondary_py(proc, ptr: int, off_prov_ptr: int, off_prov_id: int,
+                           off_path_ptr: int, off_path_len: int, off_order_ptr: int,
+                           off_order_type: int, clamped_max_path: int):
+    prov_ptr, prov_id = 0, None
+    if off_prov_ptr >= 0:
+        try:
+            prov_ptr = proc.u64(ptr + off_prov_ptr)
+            if prov_ptr and off_prov_id >= 0:
+                prov_id = proc.i32(prov_ptr + off_prov_id)
+        except Exception:
+            prov_id = None
+
+    path = []
+    if off_path_ptr >= 0 and off_path_len >= 0:
+        try:
+            pptr, plen = proc.u64(ptr + off_path_ptr), proc.i32(ptr + off_path_len)
+            if pptr and 0 < plen < clamped_max_path:
+                raw = proc.read(pptr, plen * 4)
+                if raw and len(raw) == plen * 4:
+                    path = list(struct.unpack("<%di" % plen, raw))
+        except Exception:
+            path = []
+
+    order_type = None
+    if off_order_ptr >= 0 and off_order_type >= 0:
+        try:
+            optr = proc.u64(ptr + off_order_ptr)
+            if optr:
+                order_type = proc.i32(optr + off_order_type)
+        except Exception:
+            order_type = None
+    return prov_ptr, prov_id, path, order_type
+
+
 def read_divisions_batch_py(
-    proc,
-    div_ptrs,
-    *,
-    off_prov_ptr: int = -1,
-    off_prov_id: int = -1,
-    off_path_ptr: int = -1,
-    off_path_len: int = -1,
-    off_org: int = -1,
-    off_str: int = -1,
-    off_oos: int = -1,
-    off_tmpl: int = -1,
-    off_str_dmg: int = -1,
-    off_org_dmg: int = -1,
-    off_og: int = -1,
-    off_order_ptr: int = -1,
-    off_order_type: int = -1,
-    off_handle: int = -1,
+    proc, div_ptrs, *, off_prov_ptr: int = -1, off_prov_id: int = -1,
+    off_path_ptr: int = -1, off_path_len: int = -1, off_org: int = -1,
+    off_str: int = -1, off_oos: int = -1, off_tmpl: int = -1,
+    off_str_dmg: int = -1, off_org_dmg: int = -1, off_og: int = -1,
+    off_order_ptr: int = -1, off_order_type: int = -1, off_handle: int = -1,
     max_path_len: int = 256,
 ):
     """纯 Python 等价回落：逐师读取 `CArmy*` 核心字段与二级指针（用于非 Win32 / 测试替身 / 对账）。"""
@@ -194,50 +216,16 @@ def read_divisions_batch_py(
             out.append(None)
             continue
 
-        prov_ptr = 0
-        prov_id = None
-        if off_prov_ptr >= 0:
-            try:
-                prov_ptr = proc.u64(ptr + off_prov_ptr)
-                if prov_ptr and off_prov_id >= 0:
-                    prov_id = proc.i32(prov_ptr + off_prov_id)
-            except Exception:
-                prov_id = None
-
-        path = []
-        if off_path_ptr >= 0 and off_path_len >= 0:
-            try:
-                pptr = proc.u64(ptr + off_path_ptr)
-                plen = proc.i32(ptr + off_path_len)
-                if pptr and 0 < plen < clamped_max_path:
-                    raw = proc.read(pptr, plen * 4)
-                    if raw and len(raw) == plen * 4:
-                        path = list(struct.unpack("<%di" % plen, raw))
-            except Exception:
-                path = []
-
-        order_type = None
-        if off_order_ptr >= 0 and off_order_type >= 0:
-            try:
-                optr = proc.u64(ptr + off_order_ptr)
-                if optr:
-                    order_type = proc.i32(optr + off_order_type)
-            except Exception:
-                order_type = None
-
+        prov_ptr, prov_id, path, order_type = _read_div_secondary_py(
+            proc, ptr, off_prov_ptr, off_prov_id, off_path_ptr, off_path_len,
+            off_order_ptr, off_order_type, clamped_max_path,
+        )
         out.append({
-            "ptr": ptr,
-            "vtable": int(vtable),
-            "prov_ptr": int(prov_ptr),
-            "prov": int(prov_id) if prov_id is not None else None,
-            "path": path,
-            "org_raw": int(org_raw),
-            "str_raw": int(str_raw),
-            "oos": int(oos),
-            "template": int(tmpl_ptr),
-            "str_dmg_raw": int(str_dmg_raw),
-            "org_dmg_raw": int(org_dmg_raw),
-            "og": int(og_ptr),
+            "ptr": ptr, "vtable": int(vtable), "prov_ptr": int(prov_ptr),
+            "prov": int(prov_id) if prov_id is not None else None, "path": path,
+            "org_raw": int(org_raw), "str_raw": int(str_raw), "oos": int(oos),
+            "template": int(tmpl_ptr), "str_dmg_raw": int(str_dmg_raw),
+            "org_dmg_raw": int(org_dmg_raw), "og": int(og_ptr),
             "order_type": int(order_type) if order_type is not None else None,
             "handle": [int(h_type), int(h_id)],
         })
