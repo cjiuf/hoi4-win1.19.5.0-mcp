@@ -5,13 +5,9 @@
     "max_new_file_loc": 500
   },
   "giant_files": {
-    "calling/divreserve.py": 830,
     "calling/doctrine.py": 659,
     "calling/domains/air_navy.py": 635,
-    "calling/domains/resolver.py": 678,
-    "calling/game.py": 743,
     "calling/navalops_win.py": 564,
-    "calling/objindex.py": 902,
     "calling/playbooks.py": 522,
     "calling/process/windows.py": 552,
     "calling/projects_win.py": 522,
@@ -26,14 +22,6 @@
     "calling/assets.py::rebuild": {
       "loc": 93,
       "branches": 20
-    },
-    "calling/divreserve.py::_group_identity": {
-      "loc": 81,
-      "branches": 19
-    },
-    "calling/divreserve.py::prune_stale_entries": {
-      "loc": 89,
-      "branches": 23
     },
     "calling/doctrine.py::__init__": {
       "loc": 99,
@@ -55,10 +43,6 @@
       "loc": 115,
       "branches": 22
     },
-    "calling/domains/resolver.py::resolve": {
-      "loc": 122,
-      "branches": 51
-    },
     "calling/fastmem.py::read_divisions_batch_py": {
       "loc": 97,
       "branches": 19
@@ -70,14 +54,6 @@
     "calling/milestones.py::evaluate_milestones": {
       "loc": 109,
       "branches": 16
-    },
-    "calling/objindex.py::build": {
-      "loc": 92,
-      "branches": 23
-    },
-    "calling/objindex.py::refresh": {
-      "loc": 75,
-      "branches": 20
     },
     "calling/pecmd.py::build": {
       "loc": 66,
@@ -216,7 +192,6 @@
     "calling/diplomacy_sub/timed_activities.py": 1,
     "calling/diplomacy_sub/wargoals.py": 3,
     "calling/divenum.py": 1,
-    "calling/divreserve.py": 8,
     "calling/domains/_bp_execute.py": 1,
     "calling/domains/_bp_select.py": 5,
     "calling/domains/_bpo_fronts.py": 2,
@@ -247,7 +222,6 @@
     "calling/front_topology_sub/static_data.py": 3,
     "calling/front_topology_sub/theatres.py": 2,
     "calling/frontd.py": 7,
-    "calling/game.py": 5,
     "calling/housekeep_sub/air_navy.py": 3,
     "calling/housekeep_sub/construction.py": 2,
     "calling/housekeep_sub/military.py": 1,
@@ -274,7 +248,6 @@
     "calling/milestones.py": 1,
     "calling/navalops_win.py": 5,
     "calling/navalregions.py": 1,
-    "calling/objindex.py": 9,
     "calling/offsets_win.py": 1,
     "calling/paradrop_sub/coastal_checks.py": 3,
     "calling/paradrop_sub/coastal_sm_core.py": 1,

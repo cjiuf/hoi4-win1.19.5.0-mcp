@@ -1,28 +1,20 @@
-"""
-Scans live memory for RTTI vtable pointers and builds a class -> objects index.
+"""扫描进程内存中的 RTTI vtable 指针，构建 class -> objects 对象索引。
 
-Every game object (CNationalFocusDatabase, CTechnologyDatabase, ...) starts with
-a vtable pointer. RTTI gives us the vtable address of all 18,882 classes in the
-binary, so scanning memory for those values tells us where each object lives.
-
-A single pass scans ~3.8 GB, which takes a few seconds with numpy.
-
-MEMORY (this file used to OOM-kill the machine):
-  * The addresses are stored RELATIVE to the image base, so the cache survives
-    a game restart (ASLR moves the base every launch). Keying the cache on the
-    pid or on the absolute base threw it away on every restart and forced a
-    live rescan.
-  * The per-class address lists are numpy/array('q') arrays, not Python lists.
-    5.7 M addresses in Python lists cost ~2.6 GB of RSS; in int64 arrays they
-    cost ~46 MB. The live scan therefore peaks at a few hundred MB instead of
-    several GB, which is what used to OOM-kill the MCP child (10.2 GB) and,
-    with it, the ptrace-attached game.
+底层扫描引擎与磁盘缓存逻辑已分别下沉至 `_objindex_scan.py` 与 `_objindex_cache.py`，
+本模块保持 `ObjectIndex` 及所有历史模块级符号（`_NP` / `_np` / `_scan_regions_for_vptrs` 等）
+100% 向后兼容。
 """
 from __future__ import annotations
+
 import bisect
-import os, re, struct, sys
+import os
+import re
+import struct
 import time as _time
 from array import array
+
+import _objindex_cache as _OC
+import _objindex_scan as _SC
 
 _NP = None
 
@@ -35,180 +27,35 @@ def _np():
         _NP = _numpy
     return _NP
 
-# 缓存 Win32 GetProcessMemoryInfo 与 Linux malloc_trim 句柄，避免在扫描循环里重复加载 DLL
-_WIN_RSS_FN = None
-_WIN_RSS_INIT = False
-_LIBC_TRIM_FN = None
-_LIBC_TRIM_INIT = False
+
+_init_win_rss = _SC.init_win_rss
+_read_chunk = _SC.read_chunk
+_proc_start_ticks = _SC.proc_start_ticks
+_plain_cls_name = _SC.plain_cls_name
+_pack_regions = _SC.pack_regions
+_unpack_regions = _SC.unpack_regions
 
 
-def _init_win_rss():
-    global _WIN_RSS_FN, _WIN_RSS_INIT
-    if _WIN_RSS_INIT:
-        return _WIN_RSS_FN
-    _WIN_RSS_INIT = True
-    if sys.platform != "win32":
-        return None
+def _try_refresh_maps(proc) -> bool:
+    """尝试刷新进程内存映射；失败时记录诊断日志而不中断扫描。"""
     try:
-        import ctypes
-        import ctypes.wintypes as wt
-
-        class _PMC(ctypes.Structure):
-            _fields_ = [("cb", wt.DWORD), ("PageFaultCount", wt.DWORD),
-                        ("PeakWorkingSetSize", ctypes.c_size_t),
-                        ("WorkingSetSize", ctypes.c_size_t),
-                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-                        ("PagefileUsage", ctypes.c_size_t),
-                        ("PeakPagefileUsage", ctypes.c_size_t)]
-
-        psapi = ctypes.WinDLL("psapi")
-        k32 = ctypes.WinDLL("kernel32")
-        k32.GetCurrentProcess.restype = ctypes.c_void_p
-        psapi.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p,
-                                               ctypes.POINTER(_PMC),
-                                               ctypes.c_ulong]
-        cur_proc = k32.GetCurrentProcess()
-        pmc = _PMC()
-        pmc_cb = ctypes.sizeof(_PMC)
-        pmc.cb = pmc_cb
-
-        def _get():
-            if psapi.GetProcessMemoryInfo(cur_proc, ctypes.byref(pmc), pmc_cb):
-                return int(pmc.WorkingSetSize) // (1024 * 1024)
-            return 0
-
-        _WIN_RSS_FN = _get
-    except Exception:
-        _WIN_RSS_FN = None
-    return _WIN_RSS_FN
-
-
-def _read_chunk(proc, addr, buf, n):
-    """优先使用 try_read_into 零拷贝读入缓冲；兼容仅提供 try_read 的测试替身。"""
-    fn = getattr(proc, "try_read_into", None)
-    if fn is not None:
-        return fn(addr, buf, n)
-    data = proc.try_read(addr, n)
-    if not data:
-        return 0
-    got = len(data)
-    buf[:got] = data
-    return got
+        proc.refresh_maps()
+        return True
+    except (OSError, AttributeError, RuntimeError) as exc:
+        try:
+            import diag as _diag
+            _diag.warn("objindex.refresh_maps", exc)
+        except Exception:
+            return False
+        return False
 
 
 def _scan_regions_for_vptrs(proc, region_list, want_vptrs, max_hits=5000, chunk_size=4 << 20):
     """复用固定缓冲扫描指定区域内任意个 8 字节对齐 vptr；可用时自动切至 Rust 多核扩展。"""
-    if not region_list or not want_vptrs:
-        return []
-    try:
-        import fastmem as _fm
-        fast = _fm.scan_vptrs_flat(
-            proc, region_list, want_vptrs,
-            max_hits=max_hits, chunk_mb=max(1, chunk_size >> 20),
-        )
-        if fast is not None:
-            return fast
-    except Exception:
-        pass
-    np = _np()
-    targets = np.array(sorted({int(v) for v in want_vptrs}), dtype=np.uint64)
-    lo, hi = int(targets[0]), int(targets[-1])
-    single = targets.size == 1
-    t0 = targets[0]
-    buf = bytearray(chunk_size)
-    mv = memoryview(buf)
-    hits = []
-    for rg in region_list:
-        a = rg["start"]
-        rem = a % 8
-        if rem:
-            a += 8 - rem
-        end = rg["end"]
-        while a < end:
-            n = min(chunk_size, end - a)
-            n -= n % 8
-            if n <= 0:
-                break
-            got = _read_chunk(proc, a, buf, n)
-            got -= got % 8
-            if got >= 8:
-                arr = np.frombuffer(mv[:got], dtype=np.uint64)
-                if single:
-                    idx = np.nonzero(arr == t0)[0]
-                else:
-                    cand = np.nonzero((arr >= lo) & (arr <= hi))[0]
-                    if cand.size:
-                        vals = arr[cand]
-                        pos = np.clip(np.searchsorted(targets, vals), 0, targets.size - 1)
-                        idx = cand[targets[pos] == vals]
-                    else:
-                        idx = cand
-                if idx.size:
-                    room = max_hits - len(hits)
-                    if idx.size >= room:
-                        hits.extend((np.int64(a) + idx[:room].astype(np.int64) * np.int64(8)).tolist())
-                        del arr
-                        return hits
-                    hits.extend((np.int64(a) + idx.astype(np.int64) * np.int64(8)).tolist())
-                del arr
-            a += n
-    return hits
-
-
-def _proc_start_ticks(pid: int) -> int:
-    """获取进程创建时间指纹，防止重启后同 PID 被操作系统复用导致误读旧缓存。"""
-    if not pid:
-        return 0
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            import ctypes.wintypes as wt
-            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            h = k32.OpenProcess(0x1000, False, int(pid))
-            if not h:
-                return 0
-            try:
-                ct, et, kt, ut = wt.FILETIME(), wt.FILETIME(), wt.FILETIME(), wt.FILETIME()
-                if k32.GetProcessTimes(h, ctypes.byref(ct), ctypes.byref(et),
-                                       ctypes.byref(kt), ctypes.byref(ut)):
-                    return (ct.dwHighDateTime << 32) | ct.dwLowDateTime
-            finally:
-                k32.CloseHandle(h)
-        except Exception:
-            pass
-        return 0
-    try:
-        with open("/proc/%d/stat" % int(pid)) as f:
-            return int(f.read().rsplit(")", 1)[1].split()[19])
-    except Exception:
-        return 0
-
-
-def _plain_cls_name(name: str) -> str:
-    """剥离 Linux Itanium 长度前缀（如 '22CNationalFocusDatabase' -> 'CNationalFocusDatabase'）。"""
-    return re.sub(r"^\d+", "", name or "")
-
-
-def _pack_regions(region_set) -> bytes:
-    """把 {(start, end), ...} 紧凑序列化为 uint64 扁平字节流（15k 区域 ~240 KB，读写 <2 ms）。"""
-    if not region_set:
-        return b""
-    flat = array("Q")
-    for s, e in sorted(region_set):
-        flat.append(int(s))
-        flat.append(int(e))
-    return flat.tobytes()
-
-
-def _unpack_regions(raw: bytes) -> set:
-    if not raw:
-        return set()
-    flat = array("Q")
-    flat.frombytes(raw)
-    return {(flat[i], flat[i + 1]) for i in range(0, len(flat) - 1, 2)}
+    return _SC.scan_regions_for_vptrs(
+        proc, region_list, want_vptrs, _np,
+        max_hits=max_hits, chunk_size=chunk_size,
+    )
 
 
 class ObjectIndex:
@@ -250,6 +97,12 @@ class ObjectIndex:
         "CGenerateWarGoalAction",
     })
 
+    # 局中动态创建的类：索引快照无法看到新对象，查询时实时扫堆区
+    DYNAMIC_CLASSES = {
+        "CWarGoal", "CTimedWargoalActivity", "CFront", "CAirWing",
+        "CMilitaryDeploymentConveyor", "COrdersGroup", "CWar",
+    }
+
     def __init__(self, proc, rtti_map, cache_path=None):
         self.p = proc
         self.rtti = rtti_map                 # {class_name: [vaddr,...]}
@@ -259,7 +112,6 @@ class ObjectIndex:
         for cls, vps in rtti_map.items():
             for v in vps:
                 self._vptr_class[proc.va(v)] = cls
-        # Signature of the binary the cache belongs to: the RTTI vtable set.
         flat = sorted(v for vps in rtti_map.values() for v in vps)
         self.sig = (len(flat), sum(flat))
         self.ttl_s = 600
@@ -291,9 +143,8 @@ class ObjectIndex:
             return list(self._vptr_class.keys()), True
         return picked, False
 
-    # ------------------------------------------------------------- heap shape
     def _regions_digest(self):
-        """A cheap fingerprint of the writable map: count, total bytes, highest end."""
+        """可写内存映射轻量摘要：(区域数, 总字节数, 最高结束地址)。"""
         try:
             regs = self.p.regions(writable=True)
         except Exception:
@@ -302,229 +153,56 @@ class ObjectIndex:
             return None
         return (len(regs), sum(r["end"] - r["start"] for r in regs), max(r["end"] for r in regs))
 
-    # ------------------------------------------------------------------ cache
+    # ------------------------------------------------------------------ 缓存薄转发
     def _to_rel(self, m):
-        """将运行时地址转为相对 image_base 偏移（仅在 numpy 已载入时走向量化，避免热命中拉起 numpy）。"""
-        base_int = int(self.p.base)
-        np_mod = _NP
-        out = {}
-        for k, v in (m or {}).items():
-            if not len(v):
-                out[int(k) - base_int] = array("q")
-            elif np_mod is not None:
-                rel_arr = array("q")
-                np_rel = np_mod.asarray(v, dtype=np_mod.int64) - np_mod.int64(base_int)
-                rel_arr.frombytes(np_rel.tobytes())
-                out[int(k) - base_int] = rel_arr
-            else:
-                out[int(k) - base_int] = array("q", (int(x) - base_int for x in v))
-        return out
+        return _OC.to_rel(int(self.p.base), m, np_mod=_NP)
 
     def _from_rel(self, rel):
-        base_int = int(self.p.base)
-        np_mod = _NP
-        out = {}
-        for k, v in (rel or {}).items():
-            if not len(v):
-                out[int(k) + base_int] = array("q")
-            elif np_mod is not None:
-                abs_arr = array("q")
-                np_abs = np_mod.asarray(v, dtype=np_mod.int64) + np_mod.int64(base_int)
-                abs_arr.frombytes(np_abs.tobytes())
-                out[int(k) + base_int] = abs_arr
-            else:
-                out[int(k) + base_int] = array("q", (int(x) + base_int for x in v))
-        return out
+        return _OC.from_rel(int(self.p.base), rel, np_mod=_NP)
 
     def _game_session_sig(self):
-        """读取极轻量的对局会话指纹（仅 3-4 次内存读，<0.1 ms），防止同 PID 读档/重开新局沿用旧缓存。"""
-        if sys.platform != "win32":
-            return None, None
-        try:
-            import offsets_win as _ow
-            gs_rva = getattr(_ow, "G_GAMESTATE", None)
-            if not gs_rva:
-                return None, None
-            gs = int(self.p.u64(int(self.p.base) + int(gs_rva)))
-            if not (0x10000 < gs < 0x7FFFFFFFFFFF):
-                return None, None
-            c_rva = getattr(_ow, "GS_COUNTRIES", None)
-            c_data = int(self.p.u64(gs + int(c_rva))) if c_rva else 0
-            clk_off = getattr(_ow, "GS_CLOCK", None)
-            clk = int(self.p.i32(gs + int(clk_off))) if clk_off else None
-            return (gs, c_data), clk
-        except Exception:
-            return None, None
+        return _OC.game_session_sig(self.p)
 
     def _load_cache(self, want_full=False):
-        """加载并校验磁盘缓存（绑定 sig + pid + image_base + proc_start + session_sig + mode）。
-
-        不再因为 region 数量小幅变化而整份作废：恢复 `_seen_regions` 后由调用方
-        对新增 region 执行毫秒级增量 `refresh()`；同 PID 读档/重开新局或超过 TTL 时重扫。
-        """
-        if not self.cache_path:
-            return None
-        try:
-            import safe_cache
-            if not safe_cache.exists(self.cache_path):
-                return None
-            data = safe_cache.load(self.cache_path)
-        except Exception:
-            return None
-        if not isinstance(data, dict):
-            return None
-        sig = data.get("sig")
-        if sig is not None and tuple(sig) != tuple(self.sig):
-            return None                      # 不同二进制构建
-        if data.get("pid") != self.p.pid:
-            return None                      # 不同进程
-        if data.get("base") is not None and int(data["base"]) != int(self.p.base):
-            return None                      # 不同 ASLR 基址
-        cur_start = _proc_start_ticks(self.p.pid)
-        cached_start = data.get("proc_start")
-        if cached_start and cur_start and int(cached_start) != int(cur_start):
-            return None                      # PID 被新进程复用
-        cur_sess, cur_clk = self._game_session_sig()
-        cached_sess = data.get("session_sig")
-        if cached_sess is not None and cur_sess is not None and tuple(cached_sess) != tuple(cur_sess):
-            return None                      # 同进程内重开新局或读档，CGameState/国家表堆址已换
-        cached_clk = data.get("clock_tick")
-        if cached_clk is not None and cur_clk is not None and int(cur_clk) < int(cached_clk):
-            return None                      # 游戏时钟倒退（读旧档或同剧本重开）
-        cached_full = bool(data.get("full", True))
-        if want_full and not cached_full:
-            return None                      # 请求全量但缓存只是精简版
-        ts = data.get("ts")
-        if self.ttl_s and ts and (_time.time() - ts) > self.ttl_s:
-            return None                      # 超过 TTL：老堆区可能已原地复用对象，重扫更安全
-        rel = data.get("rel")
-        if rel is None:
-            return None
-        seen_raw = data.get("seen_regions_bin")
-        if seen_raw is None:
-            # 兼容旧版缓存：无 region 列表时回退为摘要比对
-            if data.get("regions") is not None and data.get("regions") != self._regions_digest():
-                return None
-            self._seen_regions = set()
-        else:
-            self._seen_regions = _unpack_regions(seen_raw)
-
-        self.built_at = ts
-        self.regions_digest = data.get("regions")
-        self._is_full = cached_full
-        idx_rvas = data.get("indexed_rvas")
-        if idx_rvas is not None:
-            self._indexed_vptrs = {int(r) + int(self.p.base) for r in idx_rvas}
-        elif cached_full:
-            self._indexed_vptrs = set(self._vptr_class.keys())
-        else:
-            self._indexed_vptrs = {int(k) + int(self.p.base) for k in rel.keys()}
-        return self._from_rel(rel)
+        return _OC.load_cache(self, want_full=want_full, start_ticks_fn=_proc_start_ticks)
 
     def _save_cache(self):
-        if not self.cache_path:
-            return
-        try:
-            import safe_cache
-            base_int = int(self.p.base)
-            sess_sig, clk_tick = self._game_session_sig()
-            payload = {
-                "sig": self.sig,
-                "pid": self.p.pid,
-                "base": base_int,
-                "proc_start": _proc_start_ticks(self.p.pid),
-                "session_sig": sess_sig,
-                "clock_tick": clk_tick,
-                "full": bool(self._is_full),
-                "ts": _time.time(),
-                "regions": self.regions_digest,
-                "seen_regions_bin": _pack_regions(self._seen_regions),
-                "indexed_rvas": None if self._is_full else sorted(
-                    int(vp) - base_int for vp in self._indexed_vptrs
-                ),
-                "n": len(self._byvptr or {}),
-                "rel": self._to_rel(self._byvptr),
-            }
-            safe_cache.save(self.cache_path, payload, fmt="json.gz")
-        except Exception as _e:
-            try:
-                import diag as _diag
-                _diag.warn("objindex.save_cache", _e, detail=self.cache_path)
-            except Exception:
-                pass
+        _OC.save_cache(self, start_ticks_fn=_proc_start_ticks)
 
-    # ------------------------------------------------------------------ scanning
+    # ------------------------------------------------------------------ 扫描与增量刷新
     def _rss_mb(self):
-        if sys.platform == "win32":
-            # 复用模块级缓存的 GetProcessMemoryInfo 句柄，避免扫描循环内反复加载 DLL
-            fn = _init_win_rss()
-            if fn is not None:
-                try:
-                    return fn()
-                except Exception:
-                    return 0
-            return 0
-        try:
-            with open("/proc/self/status") as fh:
-                for line in fh:
-                    if line.startswith("VmRSS"):
-                        return int(line.split()[1]) // 1024
-        except Exception:
-            pass
-        return 0
+        return _SC.rss_mb()
+
+    @staticmethod
+    def _trim():
+        _SC.trim_heap()
 
     @staticmethod
     def _merge_hits(out, base_addr, cand_idx, vals, targets, max_per_class=None):
-        """向量化分组并按 vtable 批量追加到 array('q')，替代百万次 Python 循环。"""
-        np = _np()
-        idx = np.clip(np.searchsorted(targets, vals), 0, targets.size - 1)
-        good = targets[idx] == vals
-        if not np.any(good):
-            return 0
-        g_vals = vals[good]
-        g_addrs = np.int64(base_addr) + cand_idx[good].astype(np.int64) * np.int64(8)
-        if g_vals.size > 1:
-            order = np.argsort(g_vals, kind="mergesort")
-            g_vals = g_vals[order]
-            g_addrs = g_addrs[order]
-        uniq, starts = np.unique(g_vals, return_index=True)
-        ends = np.append(starts[1:], g_vals.size)
-        added = 0
-        for v_u64, s_i, e_i in zip(uniq.tolist(), starts.tolist(), ends.tolist()):
-            lst = out.get(v_u64)
-            if lst is None:
-                lst = out[v_u64] = array("q")
-            if max_per_class is not None:
-                room = max_per_class - len(lst)
-                if room <= 0:
-                    continue
-                end_i = min(e_i, s_i + room)
-            else:
-                end_i = e_i
-            if end_i > s_i:
-                lst.frombytes(g_addrs[s_i:end_i].tobytes())
-                added += end_i - s_i
-        return added
+        return _SC.merge_hits(out, base_addr, cand_idx, vals, targets, _np(), max_per_class)
+
+    def _try_cache_hit(self, want_full: bool):
+        cached = self._load_cache(want_full=want_full)
+        if cached is None:
+            return None
+        self._byvptr = cached
+        if self._seen_regions:
+            try:
+                cur_regs = self.p.regions(writable=True)
+                if any((r["start"], r["end"]) not in self._seen_regions for r in cur_regs):
+                    self.refresh(refresh_maps=False)
+            except Exception:
+                return self._byvptr
+        return self._byvptr
 
     def build(self, force=False, max_per_class=200000, progress=None, mem_limit_mb=1200, full=None):
         want_full = self._default_full_mode() if full is None else bool(full)
-        if self._byvptr is not None and not force:
-            if not want_full or self._is_full:
-                return self._byvptr
+        if self._byvptr is not None and not force and (not want_full or self._is_full):
+            return self._byvptr
         if not force:
-            cached = self._load_cache(want_full=want_full)
-            if cached is not None:
-                self._byvptr = cached
-                # 缓存命中但 region 列表有增长时，仅增量扫新增 region（毫秒级）而不整份作废
-                if self._seen_regions:
-                    try:
-                        cur_regs = self.p.regions(writable=True)
-                        if any((r["start"], r["end"]) not in self._seen_regions for r in cur_regs):
-                            self.refresh(refresh_maps=False)
-                    except Exception:
-                        pass
-                return self._byvptr
-
+            hit = self._try_cache_hit(want_full)
+            if hit is not None:
+                return hit
         if not self._vptr_class:
             self._byvptr = {}
             self._is_full = True
@@ -534,62 +212,14 @@ class ObjectIndex:
             return self._byvptr
 
         target_list, is_full = self._target_vptrs(want_full)
-        # 优先走 Rust 多核扩展（.rdata Bitset + Rayon 并行），不可用时优雅回落至 numpy 路径
         regions = self.p.regions(writable=True)
         self._seen_regions = {(r["start"], r["end"]) for r in regions}
-        aborted = False
-        out = None
-        try:
-            import fastmem as _fm
-            out = _fm.scan_vtables_arrays(
-                self.p, regions, target_list,
-                max_per_class=max_per_class, chunk_mb=4,
-            )
-        except Exception:
-            out = None
-
-        if out is None:
-            np = _np()
-            targets = np.array(sorted(target_list), dtype=np.uint64)
-            lo, hi = int(targets[0]), int(targets[-1])
-            out = {}
-            CH = 4 << 20
-            RSS_CHECK_STEP = 64 << 20
-            buf = bytearray(CH)
-            mv = memoryview(buf)
-            bytes_since_rss = 0
-            for ri, m in enumerate(regions):
-                if aborted:
-                    break
-                a = m["start"]
-                rem = a % 8
-                if rem:
-                    a += 8 - rem
-                if progress:
-                    progress(ri, len(regions))
-                while a < m["end"]:
-                    n = min(CH, m["end"] - a)
-                    n -= n % 8
-                    if n <= 0:
-                        break
-                    got = _read_chunk(self.p, a, buf, n)
-                    got -= got % 8
-                    if got >= 8:
-                        arr = np.frombuffer(mv[:got], dtype=np.uint64)
-                        cand = np.nonzero((arr >= lo) & (arr <= hi))[0]
-                        if cand.size:
-                            vals = arr[cand]
-                            self._merge_hits(out, a, cand, vals, targets, max_per_class)
-                            del vals
-                        del cand, arr
-                    a += n
-                    bytes_since_rss += n
-                    if bytes_since_rss >= RSS_CHECK_STEP:
-                        bytes_since_rss = 0
-                        self._trim()
-                        if self._rss_mb() > mem_limit_mb:
-                            aborted = True
-                            break
+        out, _added, aborted = _SC.scan_vtables_into(
+            self.p, regions, target_list, _np,
+            out=None, max_per_class=max_per_class,
+            progress=progress, mem_limit_mb=mem_limit_mb,
+            rss_fn=self._rss_mb, trim_fn=self._trim,
+        )
         self._byvptr = out
         self._is_full = is_full
         self._indexed_vptrs = set(target_list)
@@ -606,10 +236,7 @@ class ObjectIndex:
         if not self._vptr_class:
             return self._byvptr
         if refresh_maps:
-            try:
-                self.p.refresh_maps()
-            except Exception:
-                pass
+            _try_refresh_maps(self.p)
         target_list = (
             list(self._vptr_class.keys())
             if self._is_full or not self._indexed_vptrs
@@ -619,90 +246,23 @@ class ObjectIndex:
             regions = self.p.regions(writable=True)
         except Exception:
             return self._byvptr
-        new = [r for r in regions if (r["start"], r["end"]) not in self._seen_regions]
-        CH = 4 << 20
+        new_regs = [r for r in regions if (r["start"], r["end"]) not in self._seen_regions]
         added = 0
-        if new:
-            fast_new = None
-            try:
-                import fastmem as _fm
-                fast_new = _fm.scan_vtables_arrays(
-                    self.p, new, target_list, chunk_mb=4
-                )
-            except Exception:
-                fast_new = None
-            if fast_new is not None:
-                for vp, addrs in fast_new.items():
-                    lst = self._byvptr.get(vp)
-                    if lst is None:
-                        self._byvptr[vp] = addrs
-                    else:
-                        lst.extend(addrs)
-                    added += len(addrs)
-            else:
-                np = _np()
-                targets = np.array(sorted(target_list), dtype=np.uint64)
-                lo, hi = int(targets[0]), int(targets[-1])
-                buf = bytearray(CH)
-                mv = memoryview(buf)
-                for m in new:
-                    a = m["start"]
-                    rem = a % 8
-                    if rem:
-                        a += 8 - rem
-                    while a < m["end"]:
-                        n = min(CH, m["end"] - a)
-                        n -= n % 8
-                        if n <= 0:
-                            break
-                        got = _read_chunk(self.p, a, buf, n)
-                        got -= got % 8
-                        if got >= 8:
-                            arr = np.frombuffer(mv[:got], dtype=np.uint64)
-                            cand = np.nonzero((arr >= lo) & (arr <= hi))[0]
-                            if cand.size:
-                                vals = arr[cand]
-                                added += self._merge_hits(self._byvptr, a, cand, vals, targets)
-                                del vals
-                            del cand, arr
-                        a += n
-        self._seen_regions.update((r["start"], r["end"]) for r in new)
+        if new_regs:
+            _, added, _ = _SC.scan_vtables_into(
+                self.p, new_regs, target_list, _np, out=self._byvptr,
+            )
+        self._seen_regions.update((r["start"], r["end"]) for r in new_regs)
         self.regions_digest = self._regions_digest()
         self.stats = getattr(self, "stats", {})
         self.stats["refresh_added"] = self.stats.get("refresh_added", 0) + added
-        self.stats["refresh_regions"] = len(new)
-        if new:
+        self.stats["refresh_regions"] = len(new_regs)
+        if new_regs:
             self._save_cache()
         return self._byvptr
 
-    @staticmethod
-    def _trim():
-        """Return freed pages to the OS so the RSS does not creep up."""
-        global _LIBC_TRIM_FN, _LIBC_TRIM_INIT
-        if sys.platform == "win32":
-            return                      # ReadProcessMemory leaks nothing; no libc here
-        if not _LIBC_TRIM_INIT:
-            _LIBC_TRIM_INIT = True
-            try:
-                import ctypes
-                _LIBC_TRIM_FN = ctypes.CDLL("libc.so.6").malloc_trim
-            except Exception:
-                _LIBC_TRIM_FN = None
-        if _LIBC_TRIM_FN is not None:
-            try:
-                _LIBC_TRIM_FN(0)
-            except Exception:
-                pass
-
+    # ------------------------------------------------------------------ 查询接口
     def _rtti_keys(self, class_name: str):
-        """RTTI keys for a class name, in whichever mangling this build uses.
-
-        Linux  : the Itanium name is length-prefixed -> "22CNationalFocusDatabase"
-        Windows: the MSVC name is reduced to plain         -> "CNationalFocusDatabase"
-
-        `instances()` accepts either spelling (with or without the length prefix),
-        so a caller never has to know which build it is running against.
-        """
         if class_name in self.rtti:
             return [class_name]
         plain = re.sub(r"^\d+", "", class_name)
@@ -711,37 +271,23 @@ class ObjectIndex:
         cands = [c for c in self.rtti if re.fullmatch(r"\d+" + re.escape(plain), c)]
         return cands[:1]
 
-    # ------------------------------------------------------------------ queries
-    # Classes whose instances are CREATED MID-GAME. The index is a snapshot taken
-    # when the world loads, so a CWarGoal created by "Danzig or War" in 1939, a new
-    # CFront after a conquest, etc. is invisible to it. For these we re-read memory.
-    DYNAMIC_CLASSES = {"CWarGoal", "CTimedWargoalActivity", "CFront", "CAirWing",
-                       "CMilitaryDeploymentConveyor", "COrdersGroup", "CWar"}
-
     def live_instances(self, class_name: str, max_hits: int = 5000):
-        """Real-time scan for ONE class's vtable.
-
-        Scans the heap regions that already hold instances of this class first (new
-        objects are allocated in the same arena), and only falls back to the whole
-        writable address space when that finds nothing. Returns object addresses.
-        """
-        import time as _t
+        """单类实时扫描（2 秒短缓存），优先扫已知热堆区，空则全量回退。"""
         cache = getattr(self, "_live_cache", None)
         if cache is None:
             cache = self._live_cache = {}
         hit = cache.get(class_name)
-        if hit and _t.time() - hit[0] < 2.0:
+        if hit and _time.time() - hit[0] < 2.0:
             return list(hit[1])
         out = self._live_scan(class_name, max_hits)
-        cache[class_name] = (_t.time(), list(out))
+        cache[class_name] = (_time.time(), list(out))
         return out
 
     def _live_scan(self, class_name: str, max_hits: int = 5000):
         keys = self._rtti_keys(class_name)
         if not keys:
             return []
-        vptrs = [int(self.p.va(v))
-                 for k in keys for v in self.rtti.get(k, [])]
+        vptrs = [int(self.p.va(v)) for k in keys for v in self.rtti.get(k, [])]
         if not vptrs:
             return []
         want = set(vptrs)
@@ -750,10 +296,8 @@ class ObjectIndex:
         for vp in want:
             known.extend(m.get(vp, []))
         regs = self.p.regions(writable=True)
-
         hot = []
         if known:
-            # 用二分定位包含已知实例的堆区，把 O(|regs| * |known|) 降到 O(|regs| log |known|)
             known_sorted = sorted(known)
             n_known = len(known_sorted)
             for r in regs:
@@ -762,31 +306,21 @@ class ObjectIndex:
                     hot.append(r)
         hits = _scan_regions_for_vptrs(self.p, hot, want, max_hits) if hot else []
         if not hits:
-            # B4 (review 2026-11-07): `self.maps` is read once at attach time, so a
-            # heap arena mmapped later in the campaign was never scanned and new
-            # objects were invisible. Re-read the map before the full fallback.
-            try:
-                self.p.refresh_maps()
-                regs = self.p.regions(writable=True)
-            except Exception:
-                pass
+            if _try_refresh_maps(self.p):
+                try:
+                    regs = self.p.regions(writable=True)
+                except (OSError, AttributeError, RuntimeError):
+                    regs = regs
             hits = _scan_regions_for_vptrs(self.p, regs, want, max_hits)
         return sorted(set(hits))
 
     def deep_instances(self, class_name: str, max_hits: int = 20000, ttl: float = 5.0):
-        """Scan EVERY writable region for this class's vtable.
-
-        `live_instances` restricts itself to the arenas that already held an
-        instance when the index was built; an object allocated later in a
-        different arena is invisible to it. This walks writable heap memory
-        with numpy + reused buffers and caches the result for `ttl` seconds.
-        """
-        import time as _t
+        """扫描全部可写区域以查找指定类的全部实例（带 TTL 缓存）。"""
         cache = getattr(self, "_deep_cache", None)
         if cache is None:
             cache = self._deep_cache = {}
         hit = cache.get(class_name)
-        if hit and _t.time() - hit[0] < ttl:
+        if hit and _time.time() - hit[0] < ttl:
             return list(hit[1])
         keys = self._rtti_keys(class_name)
         if not keys:
@@ -794,13 +328,10 @@ class ObjectIndex:
         want = [self.p.va(v) for k in keys for v in self.rtti.get(k, [])]
         if not want:
             return []
-        try:
-            self.p.refresh_maps()
-        except Exception:
-            pass
+        _try_refresh_maps(self.p)
         hits = _scan_regions_for_vptrs(self.p, self.p.regions(writable=True), want, max_hits)
         out = sorted(set(hits))
-        cache[class_name] = (_t.time(), list(out))
+        cache[class_name] = (_time.time(), list(out))
         return out
 
     def _sanitised(self):
@@ -813,19 +344,11 @@ class ObjectIndex:
         if self._is_full:
             if len(self._vptr_class) >= 8000 and len(m) < 8000:
                 m = self.build(force=True, full=True)
-        else:
-            # 精简模式下不再拿全量 8000 类阈值误杀，仅在核心类全空时重试一次
-            if len(self._vptr_class) > 64 and not m:
-                m = self.build(force=True, full=False)
+        elif len(self._vptr_class) > 64 and not m:
+            m = self.build(force=True, full=False)
         return m
 
     def _maybe_refresh(self):
-        """Keep the index from ageing out of truth.
-
-        Half a ttl in, read the regions the game has grown since the scan (cheap).
-        A full ttl in, rescan outright: most allocations reuse existing heap, so a
-        region-level top-up alone would keep missing them.
-        """
         if not self.ttl_s or not self.built_at:
             return
         age = _time.time() - self.built_at
@@ -837,10 +360,25 @@ class ObjectIndex:
             else:
                 self.refresh()
         except Exception:
-            self.built_at = _time.time()     # do not retry on every single call
+            self.built_at = _time.time()
+
+    def _backfill_missing_vptrs(self, m: dict, missing: list) -> None:
+        regs = self.p.regions(writable=True)
+        fast_map = _SC._try_fastmem_arrays(self.p, regs, missing, max_per_class=200000, chunk_mb=4)
+        if fast_map is not None:
+            for vp in missing:
+                if vp in fast_map:
+                    m[vp] = fast_map[vp]
+        else:
+            for vp in missing:
+                hits = _scan_regions_for_vptrs(self.p, regs, [vp], max_hits=200000)
+                if hits:
+                    m[vp] = array("q", hits)
+        self._indexed_vptrs.update(missing)
+        self._save_cache()
 
     def instances(self, class_name: str):
-        """Either the mangled name ('22CNationalFocusDatabase') or the plain one."""
+        """接受修饰名（'22CNationalFocusDatabase'）或纯类名。"""
         plain = re.sub(r"^\d+", "", class_name)
         if plain in self.DYNAMIC_CLASSES:
             return self.live_instances(plain)
@@ -848,27 +386,9 @@ class ObjectIndex:
         vptrs = [self.p.va(v) for key in self._rtti_keys(class_name) for v in self.rtti.get(key, [])]
         if not vptrs:
             return []
-        # 精简模式下遇到未收录的类：按需单类扫描并并入索引，绝不静默返回空！
         missing = [vp for vp in vptrs if not self._is_full and vp not in self._indexed_vptrs]
         if missing:
-            regs = self.p.regions(writable=True)
-            fast_map = None
-            try:
-                import fastmem as _fm
-                fast_map = _fm.scan_vtables_arrays(self.p, regs, missing, max_per_class=200000, chunk_mb=4)
-            except Exception:
-                fast_map = None
-            if fast_map is not None:
-                for vp in missing:
-                    if vp in fast_map:
-                        m[vp] = fast_map[vp]
-            else:
-                for vp in missing:
-                    hits = _scan_regions_for_vptrs(self.p, regs, [vp], max_hits=200000)
-                    if hits:
-                        m[vp] = array("q", hits)
-            self._indexed_vptrs.update(missing)
-            self._save_cache()
+            self._backfill_missing_vptrs(m, missing)
         res = []
         for vp in vptrs:
             res.extend(m.get(vp, []))
@@ -879,7 +399,7 @@ class ObjectIndex:
         return inst[0] if inst else None
 
     def class_of(self, addr: int):
-        """Resolve an object's class name from its vptr."""
+        """通过对象首字 vptr 解析其类名。"""
         v = self.p.try_read(addr, 8)
         if not v or len(v) < 8:
             return None
@@ -888,7 +408,6 @@ class ObjectIndex:
         return re.sub(r"^\d+", "", c) if c else None
 
     def counts(self, pattern=""):
-        # 逆向排障统计明确需要全进程所有类，显式切至 full=True
         m = self.build(full=True)
         out = {}
         for vp, addrs in m.items():
