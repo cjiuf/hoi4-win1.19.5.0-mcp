@@ -2,13 +2,6 @@
 """Windows 陆军集团军、战线、进攻计划、伞降与两栖登陆门面模块（拆解至 calling/armyops_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 import offsets_win as _OW
 
 from armyops_sub.constants import (

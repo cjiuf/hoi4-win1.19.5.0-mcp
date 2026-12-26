@@ -21,10 +21,6 @@ T_STR2, T_I64, T_F64 = 0x0017, 0x0167, 0x0290
 
 def dump_tokens(g, path=TOKCACHE, limit=None):
     """从运行中游戏镜像按 0x48 哨兵链无地址依赖提取 Token 词表并落盘为 JSON.GZ。"""
-    import sys
-    root = os.path.dirname(HERE)
-    if root not in sys.path:
-        sys.path.insert(0, root)
     from engine_abi.fieldmap_win import extract_tokens_from_image
     import offsets_win as _ow
 

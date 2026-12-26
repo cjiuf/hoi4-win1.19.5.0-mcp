@@ -2,13 +2,6 @@
 """空降突袭（P2.2）与海狮联合突击（P3.1）状态机门面模块（实际实现拆解至 calling/paradrop_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from paradrop_sub.coastal_checks import (
     _check_troops_at_port,
     _estimate_naval_supremacy,

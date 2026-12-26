@@ -2,13 +2,6 @@
 """外交、战争目标、正当化活动、阵营关系与宣战连锁推演门面模块（实际实现拆解至 calling/diplomacy_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from diplomacy_sub.escalation import (
     _border_exposure_for_tags,
     _quick_division_count,

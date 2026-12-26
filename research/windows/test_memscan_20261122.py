@@ -6,7 +6,10 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "calling"))
+_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+for _p in (_ROOT, os.path.join(_ROOT, "calling")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import mem
 import objindex

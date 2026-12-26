@@ -32,8 +32,6 @@ def _load_profile_module() -> Any:
     existing = sys.modules.get("profile")
     if existing is not None and hasattr(existing, "verify_live_process"):
         return existing
-    if _CALLING_DIR not in sys.path:
-        sys.path.insert(0, _CALLING_DIR)
     prof_path = os.path.join(_CALLING_DIR, "profile.py")
     spec = importlib.util.spec_from_file_location("profile", prof_path)
     if spec is None or spec.loader is None:

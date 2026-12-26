@@ -10,13 +10,6 @@
 """
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from macros_sub.allocation import plan_front_allocation
 from macros_sub.health import (
     _BATTALION_ARMOR_BASE,

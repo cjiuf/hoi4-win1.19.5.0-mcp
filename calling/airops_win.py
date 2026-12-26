@@ -2,13 +2,6 @@
 """Windows (PE) 1.19.5.0 空军读写与命令门面模块（实际实现已按无环 DAG 拆解至 calling/airops_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 import offsets_win as _OW
 
 from airops_sub.airbases import (

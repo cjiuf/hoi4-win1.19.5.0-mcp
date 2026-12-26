@@ -8,8 +8,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 LEGACY_DIR = ROOT / "research" / "windows" / "legacy"
 CALLING_DIR = ROOT / "calling"
 
-if str(LEGACY_DIR) not in sys.path:
-    sys.path.insert(0, str(LEGACY_DIR))
+for _p in (str(ROOT), str(LEGACY_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import gamehost
 import gh

@@ -9,13 +9,6 @@
 """
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from designmeta_sub.parser_modules import (
     DEFAULT_MODULE_ADD_XP,
     DEFAULT_MODULE_CONVERT_XP,

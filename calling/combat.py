@@ -2,13 +2,6 @@
 """陆战分析、跨帧红黄绿泡趋势追踪、师级活动采样与纯只读战态检测薄门面（实现已拆解至 calling/combat_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from combat_sub.constants import (
     ATTACK_PROV, A_HANDLE, A_KILLED, A_MANPOWER, A_OOS, A_ORG, A_ORG_DAMAGE,
     A_STR, A_STR_DAMAGE, A_TAG, A_TMPL, A_XP,

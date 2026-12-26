@@ -2,13 +2,6 @@
 """Windows 和平会议读写、命令投递、索赔构造与结算薄门面（实现已拆解至 calling/peacewin_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 import offsets_win as _OW
 
 from peacewin_sub.constants import (

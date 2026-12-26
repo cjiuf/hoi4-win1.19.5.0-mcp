@@ -8,7 +8,6 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from process import Backend, find_pid          # noqa: E402,F401
 
 

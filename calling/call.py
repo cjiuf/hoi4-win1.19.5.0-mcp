@@ -2,8 +2,6 @@
 
 Delegates to the active platform injector backend in `calling/process/`.
 """
-import os
-import sys
+from process import Injector, CallError
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from process import Injector, CallError        # noqa: F401
+__all__ = ["Injector", "CallError"]

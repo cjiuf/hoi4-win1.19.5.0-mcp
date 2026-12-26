@@ -14,10 +14,6 @@ import sys as _sys
 
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _ROOT_DIR = _os.path.dirname(_HERE)
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-if _ROOT_DIR not in _sys.path:
-    _sys.path.insert(0, _ROOT_DIR)
 
 _DEFAULTS_PATH = _os.path.join(_ROOT_DIR, "engine_abi", "spec", "defaults_1.19.5.0.json")
 

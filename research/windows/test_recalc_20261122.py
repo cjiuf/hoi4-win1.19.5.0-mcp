@@ -12,7 +12,9 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "calling"))
+for _p in (ROOT, os.path.join(ROOT, "calling")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import config
 import offsets_win as OW

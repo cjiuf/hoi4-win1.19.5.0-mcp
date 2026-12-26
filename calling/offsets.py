@@ -5,13 +5,8 @@
 与 `O.X`，又保证运行期动态刷新 `offsets_win` 时零状态分裂，并过滤 `__future__.annotations`。
 """
 import __future__ as _future
-import os as _os
 import sys as _sys
 import types as _types
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
 
 import offsets_win as _ow  # noqa: E402
 

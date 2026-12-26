@@ -12,11 +12,6 @@ import sys
 from typing import Any, Dict, Iterable, Optional, Tuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
 
 from engine_abi.fieldmap_win import TokenTable, resolve_fieldmap_by_offset  # noqa: E402
 

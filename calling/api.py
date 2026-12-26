@@ -7,12 +7,8 @@
 """
 from __future__ import annotations
 
-import contextlib, os, struct, sys, time
+import contextlib, struct, sys, time
 from typing import Iterable, Optional
-
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
 
 from api_clock import ClockMixin  # noqa: E402
 from api_clock_scan import (  # noqa: E402

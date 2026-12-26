@@ -2,13 +2,6 @@
 """地图静态文件、邻接图、像素质心与实时省所有权/控制权门面模块（实际实现拆解至 calling/mapdata_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from mapdata_sub.live_controllers import (
     _win_controller_map,
     border_provinces,

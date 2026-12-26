@@ -2,13 +2,6 @@
 """纯只读战区态势拓扑与战机雷达门面模块（实际实现拆解至 calling/front_topology_sub/）。"""
 from __future__ import annotations
 
-import os as _os
-import sys as _sys
-
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-if _HERE not in _sys.path:
-    _sys.path.insert(0, _HERE)
-
 from front_topology_sub.air_theatres import (
     _classify_plane_role,
     summarize_air_theatres,
