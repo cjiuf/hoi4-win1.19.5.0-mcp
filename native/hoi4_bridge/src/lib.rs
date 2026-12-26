@@ -178,7 +178,7 @@ extern "system" fn detour_session_update(session: *mut u8) -> u8 {
         unsafe {
             let state = ptr::read_unaligned(session.add(0x30) as *const i32);
             let exec_busy = *session.add(CFG_SNAP_EXEC_BUSY.load(Ordering::Relaxed) as usize);
-            let busy_725 = *session.add(CFG_SNAP_BUSY_725.load(Ordering::Relaxed) as usize);
+            let _flag_725 = *session.add(CFG_SNAP_BUSY_725.load(Ordering::Relaxed) as usize);
             let flag_741 = *session.add(0x741);
             let sp_bypass = *session.add(CFG_SNAP_SP_BYPASS.load(Ordering::Relaxed) as usize);
             let machine_id =
@@ -208,8 +208,9 @@ extern "system" fn detour_session_update(session: *mut u8) -> u8 {
                         }
                     }
                 }
-            } else if state == 2 && exec_busy == 0 && flag_741 == 0 && busy_725 != 0 {
-                // 6 条件主线程安全点全部满足：同帧原子执行微批
+            } else if state == 2 && exec_busy == 0 && flag_741 == 0 {
+                // 主线程安全点（实机验证 observe 旁观者模式下 +0x725 为 0，不作为阻塞条件）：
+                // 单机护栏 + 对局运行态 state==2 + 非重入 exec_busy==0 && flag_741==0 满足即同帧原子执行微批
                 let (lock, cv) = batch_sync();
                 if let Ok(mut slot) = lock.lock() {
                     if let Some(pb) = slot.as_mut() {

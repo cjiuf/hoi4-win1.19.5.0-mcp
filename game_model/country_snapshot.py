@@ -50,6 +50,17 @@ def _safe_call(fn: Any, *args: Any, default: Any = None, **kwargs: Any) -> Any:
         return default
 
 
+def _read_player_tag_optional(game: Any) -> str:
+    """安全读取当前人类玩家国；在 observe 旁观者模式下返回空串（无人类玩家国）。"""
+    pt_fn = getattr(game, "player_tag", None)
+    if not callable(pt_fn):
+        return ""
+    try:
+        return str(pt_fn() or "").strip().upper()
+    except (RuntimeError, ValueError, KeyError, OSError):
+        return ""
+
+
 def _read_country_date(game: Any) -> Tuple[Optional[int], str]:
     raw = _safe_call(getattr(game, "date_raw", None), default=None)
     date_obj = _safe_call(getattr(game, "date", None), default=None)
@@ -218,7 +229,7 @@ def collect_country_snapshot(
     def _do_collect() -> Dict[str, Any]:
         co, norm_tag = resolve_country(game, tag)
         date_raw, date_text = _read_country_date(game)
-        player_tag = str(_safe_call(getattr(game, "player_tag", None), default="") or "").upper()
+        player_tag = _read_player_tag_optional(game)
         country_ptr = int(getattr(co, "ptr", 0) or 0)
         tag_id = int(getattr(co, "tag_id", 0) or 0)
 

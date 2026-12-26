@@ -68,7 +68,11 @@ def apply_ai_masks(
     player_tag = ""
     pt_fn = getattr(game, "player_tag", None)
     if callable(pt_fn):
-        player_tag = str(pt_fn() or "").upper()
+        try:
+            player_tag = str(pt_fn() or "").strip().upper()
+        except (RuntimeError, ValueError, KeyError, OSError):
+            # 旁观者模式（observe）下引擎无玩家国（tag index 0），视为无人类受保护国
+            player_tag = ""
 
     applied: Dict[str, Dict[str, Any]] = {}
     for ag in agents:
