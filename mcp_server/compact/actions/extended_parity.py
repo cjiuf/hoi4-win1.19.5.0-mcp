@@ -2,6 +2,10 @@
 """Compact Plan DSL 已有高价值写动作差集补齐（12 项，零复制业务逻辑，直连 Game / L1）。"""
 from __future__ import annotations
 
+from contextlib import nullcontext
+
+from game_model._abi_offsets import is_live_cpp_ptr
+
 from . import parse_ptr_list, register_action, resolve_og_ptr
 
 
@@ -106,17 +110,17 @@ def _resolve_fleet_handle_for_remove(g, fleet_raw, tag):
 
     if hasattr(_nw, "resolve_fleet_handle"):
         return _nw.resolve_fleet_handle(g, fleet_raw, tag=tag)
+    if isinstance(fleet_raw, (list, tuple)) and len(fleet_raw) == 2:
+        return (int(fleet_raw[0]) & 0xFFFFFFFF) | ((int(fleet_raw[1]) & 0xFFFFFFFF) << 32)
     raw_s = str(fleet_raw).strip()
-    if raw_s.lower().startswith("0x"):
-        val = int(raw_s, 16)
-    else:
-        val = int(raw_s)
-    if val > 0x10000 and hasattr(g, "p"):
+    val = int(raw_s, 16) if raw_s.lower().startswith("0x") else int(raw_s)
+    proc = getattr(g, "p", None)
+    if is_live_cpp_ptr(proc, val):
         import offsets as _O
-        h_off = getattr(_O, "NAVAL_FLEET_HANDLE", 0x18)
-        if (val >> 32) < 0x10000:
-            return int(g.p.u64(val + h_off))
-    return val
+        # CFleet 句柄位于 +0x08（NAVAL_FLEET_HANDLE_OFF），仅活体指针才解引用，打包句柄原样返回
+        h_off = int(getattr(_O, "NAVAL_FLEET_HANDLE_OFF", 0x08))
+        return int(proc.u64(val + h_off))
+    return val & 0xFFFFFFFFFFFFFFFF
 
 
 @register_action("naval_remove_regions")
@@ -141,6 +145,18 @@ def _act_naval_remove_regions(g, args, t):
     return _nw.remove_regions(g, fh, regions, tag=t, clear_mission_when_empty=clear_empty)
 
 
+def _parse_wing_handle(raw):
+    """将联队句柄（[type, id] / 0x 十六进制 / 十进制整数）规范为 64 位打包句柄。"""
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        return (int(raw[0]) & 0xFFFFFFFF) | ((int(raw[1]) & 0xFFFFFFFF) << 32)
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return 0
+        return int(s, 16) if s.lower().startswith("0x") else int(s)
+    return int(raw)
+
+
 @register_action("attach_air_wings")
 def _act_attach_air_wings(g, args, t):
     import airops_win as _aw
@@ -149,6 +165,7 @@ def _act_attach_air_wings(g, args, t):
     refresh = bool(args.get("refresh", False))
     wings = _aw.country_wings(g, t, refresh=refresh) if hasattr(_aw, "country_wings") else []
     og_raw = args.get("orders_group")
+    ctx = g if hasattr(g, "__enter__") else nullcontext()
     if og_raw is not None:
         og_ptr, err = resolve_og_ptr(g, og_raw, t)
         if err:
@@ -158,11 +175,12 @@ def _act_attach_air_wings(g, args, t):
             return {"ok": False, "error": f"无法解析集团军 {og_raw!r} 句柄"}
         army_h = (int(hd["type"]) & 0xFFFFFFFF) | ((int(hd["id"]) & 0xFFFFFFFF) << 32)
         target_wings = args.get("wings") or [w.get("handle") for w in wings if w.get("handle")]
-        handles = [int(h, 16) if isinstance(h, str) else int(h) for h in target_wings if h]
+        handles = [h for h in (_parse_wing_handle(x) for x in target_wings if x) if h]
         if not handles:
             return {"ok": False, "error": "无可挂载的空军联队句柄"}
-        cmd = _aw.make_attach(g, handles, army_h)
-        res = _cw.post_drained(g, cmd)
+        with ctx:
+            cmd = _aw.make_attach(g, handles, army_h)
+            res = _cw.post_drained(g, cmd)
         return {"ok": bool(res.get("posted")), "attached_wings": len(handles), "orders_group": hex(og_ptr), **res}
     armies = g.armies(t) if hasattr(g, "armies") else []
     if not armies or not wings:
@@ -170,9 +188,10 @@ def _act_attach_air_wings(g, args, t):
     army_ptr = int(armies[0]["ptr"], 16) if isinstance(armies[0]["ptr"], str) else int(armies[0]["ptr"])
     hd = g.handle_of(army_ptr)
     army_h = (int(hd["type"]) & 0xFFFFFFFF) | ((int(hd["id"]) & 0xFFFFFFFF) << 32)
-    handles = [int(w["handle"], 16) if isinstance(w["handle"], str) else int(w["handle"]) for w in wings if w.get("handle")]
+    handles = [h for h in (_parse_wing_handle(w["handle"]) for w in wings if w.get("handle")) if h]
     if not handles:
         return {"ok": False, "error": "无可挂载的空军联队句柄"}
-    cmd = _aw.make_attach(g, handles, army_h)
-    res = _cw.post_drained(g, cmd)
+    with ctx:
+        cmd = _aw.make_attach(g, handles, army_h)
+        res = _cw.post_drained(g, cmd)
     return {"ok": bool(res.get("posted")), "attached_wings": len(handles), "army": armies[0].get("name"), **res}

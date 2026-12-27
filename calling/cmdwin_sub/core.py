@@ -50,7 +50,7 @@ def delete_cmd(game, ptr):
     return game.call(game.p.base + C.OP_DELETE, (ptr,), absolute=True, force=True)
 
 
-def fake_vtable(game, vt_rva, size=0xB0):
+def fake_vtable(game, vt_rva, size=0xC0):
     """复制命令虚表并将 slot 0 析构槽改为空操作，防止队列释放时 CRT 崩溃。"""
     cache = getattr(game, "_fake_vts", None)
     if cache is None:
@@ -59,7 +59,7 @@ def fake_vtable(game, vt_rva, size=0xB0):
     key = int(vt_rva)
     entry = cache.get(key)
     if entry is not None:
-        cached_ptr, cached_size = entry if isinstance(entry, tuple) else (entry, 0xB0)
+        cached_ptr, cached_size = entry if isinstance(entry, tuple) else (entry, 0xC0)
         if cached_size >= size:
             return cached_ptr
     p = game.p
@@ -71,9 +71,10 @@ def fake_vtable(game, vt_rva, size=0xB0):
     return fake
 
 
-def attach_fake_vtable(game, cmd, vt_rva):
+def attach_fake_vtable(game, cmd, vt_rva, size=None):
     """将命令对象首 qword 重定向到无释放假虚表（在 ctor 运行后调用）。"""
-    fake = cw_hook("fake_vtable", fake_vtable)(game, vt_rva)
+    fv = cw_hook("fake_vtable", fake_vtable)
+    fake = fv(game, vt_rva, size=size) if size is not None else fv(game, vt_rva)
     game.p.write(cmd, struct.pack("<Q", fake))
     return fake
 

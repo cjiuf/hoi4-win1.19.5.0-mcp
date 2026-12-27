@@ -10,9 +10,10 @@ from __future__ import annotations
 import struct
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from engine_abi.command import BASE_INIT
+from engine_abi.command import BASE_INIT, ensure_live_version
 
 from ._abi_offsets import load_scalars, resolve_country
+from ._equip_storage import attach_fake_vtable_sized
 
 
 def _write_msvc_stdstring(
@@ -63,8 +64,7 @@ def _alloc_and_wrap_action(
     patch_fn(game, backend, act, heap_allocs)
     if force:
         p.write(act + flag_off, b"\x01")
-    backend.fake_vtable(game, vt_rva, size=0x280)
-    backend.attach_fake_vtable(game, act, vt_rva)
+    attach_fake_vtable_sized(game, backend, act, vt_rva, 0x280)
 
     cmd = int(backend.alloc(game, 0x30))
     blob = bytearray(0x30)
@@ -74,7 +74,7 @@ def _alloc_and_wrap_action(
     struct.pack_into("<i", blob, 0x24, int(from_id))
     struct.pack_into("<Q", blob, 0x28, act)
     p.write(cmd, bytes(blob))
-    backend.attach_fake_vtable(game, cmd, cmd_vt)
+    attach_fake_vtable_sized(game, backend, cmd, cmd_vt, 0xC0)
     return act, cmd
 
 
@@ -115,6 +115,7 @@ def _dispatch_param_diplo_action(
     if backend is None:
         raise RuntimeError(f"执行 {class_name} 需要注入 cmdwin backend（或 dry_run=True）")
 
+    ensure_live_version(game, only_if_live=True)
     own = getattr(game, "_inj", None) is None
     if own and hasattr(game, "attach"):
         game.attach()

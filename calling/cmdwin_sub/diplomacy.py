@@ -54,7 +54,7 @@ def make_declare_war(game, to_id, from_id=None, wargoal=0, force=True):
     )
     if force:
         p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
-    cw_hook("fake_vtable", fake_vtable)(game, C.VT_DECLARE_WAR, size=0x230)
+    cw_hook("fake_vtable", fake_vtable)(game, C.VT_DECLARE_WAR, size=0x280)
     cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, C.VT_DECLARE_WAR)
     return {"act": act, "cmd": _wrap_diplo_cmd(game, from_id, act), "from": from_id, "to": to_id}
 
@@ -89,7 +89,7 @@ def make_justify_wargoal(game, to_id, wargoal_type_ptr=0, from_id=None, force=Tr
         p.write(act + 0x90, struct.pack("<Q", int(wargoal_type_ptr)))
     if force:
         p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
-    cw_hook("fake_vtable", fake_vtable)(game, C.VT_GENERATE_WARGOAL, size=0x230)
+    cw_hook("fake_vtable", fake_vtable)(game, C.VT_GENERATE_WARGOAL, size=0x280)
     cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, C.VT_GENERATE_WARGOAL)
     return {"act": act, "cmd": _wrap_diplo_cmd(game, from_id, act), "from": from_id, "to": to_id}
 
@@ -133,7 +133,8 @@ def make_diplomatic_action(game, action_key, to_id, from_id=None, force=True):
     p.write(act + 0x14, struct.pack("<iiii", int(from_id), int(from_id), int(to_id), int(to_id)))
     if force:
         p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
-    cw_hook("fake_vtable", fake_vtable)(game, int(spec["vt"]), size=0x230)
+    # 部分多态外交动作（如 4 项情报交接为 71 槽 0x238、CLendLease 为 72 槽 0x240）超过 0x230，统一按 0x280 构造
+    cw_hook("fake_vtable", fake_vtable)(game, int(spec["vt"]), size=0x280)
     cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, int(spec["vt"]))
     return {
         "action": key, "class": spec["class"], "act": act,

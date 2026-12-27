@@ -263,6 +263,7 @@ def _build_production_line_row(game, p, idx, ln_ptr, vt_names, batch_data):
 
     row = {
         "index": idx,
+        "ptr": hex(ln_ptr),
         "equipment": game._eq_by_id.get(eid),
         "variant_name": vname,
         "variant_handle": vhandle,

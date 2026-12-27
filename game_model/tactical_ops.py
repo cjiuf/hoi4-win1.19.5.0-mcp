@@ -136,6 +136,24 @@ def strategic_redeploy(
     }
 
 
+def _extract_conveyor_line_handle(game: Any, row: Dict[str, Any]) -> int:
+    """从单条训练排线或旧式训练行字典中提取 64 位打包句柄。"""
+    for key in ("packed_handle", "line_handle", "handle"):
+        if row.get(key) is not None:
+            return _pack_handle(row[key])
+    raw_ptr = row.get("line_ptr") or row.get("ptr")
+    if raw_ptr:
+        ptr = _parse_int(raw_ptr)
+        if ptr and hasattr(game, "handle_of"):
+            hd = game.handle_of(ptr)
+            if hd:
+                return _pack_handle([hd["type"], hd["id"]])
+        proc = getattr(game, "p", None)
+        if is_live_cpp_ptr(proc, ptr):
+            return int(proc.u64(ptr + 0x08))
+    return 0
+
+
 def _resolve_conveyor_line_handle(
     game: Any,
     conveyor_index: Optional[int],
@@ -143,24 +161,52 @@ def _resolve_conveyor_line_handle(
     tag: str,
 ) -> Tuple[int, str]:
     if conveyor_handle is not None:
-        return _pack_handle(conveyor_handle), str(conveyor_handle)
+        if isinstance(conveyor_handle, (list, tuple)) and len(conveyor_handle) == 2:
+            return _pack_handle(conveyor_handle), str(conveyor_handle)
+        val = _parse_int(conveyor_handle)
+        proc = getattr(game, "p", None)
+        if is_live_cpp_ptr(proc, val):
+            if hasattr(game, "handle_of"):
+                hd = game.handle_of(val)
+                if hd:
+                    return _pack_handle([hd["type"], hd["id"]]), hex(val)
+            return int(proc.u64(val + 0x08)), hex(val)
+        return val & 0xFFFFFFFFFFFFFFFF, str(conveyor_handle)
     if conveyor_index is None:
         raise ValueError("必须提供 conveyor_index 或 conveyor_handle")
     idx = int(conveyor_index)
+    if idx < 0:
+        raise ValueError(f"conveyor_index 不可为负: {idx}")
+    if hasattr(game, "conveyors"):
+        convs = game.conveyors(tag) or []
+        # 优先按传送带下标取该带中训练进度最高且具备有效排线句柄的 CDeploymentConveyorLine
+        if 0 <= idx < len(convs) and isinstance(convs[idx], dict):
+            details = [d for d in (convs[idx].get("lines_detail") or []) if isinstance(d, dict)]
+            details_sorted = sorted(details, key=lambda d: float(d.get("progress") or 0.0), reverse=True)
+            for lrow in details_sorted:
+                lh = _extract_conveyor_line_handle(game, lrow)
+                if lh:
+                    return lh, f"conveyor[{idx}]"
+            ch = _extract_conveyor_line_handle(game, convs[idx])
+            if ch:
+                return ch, f"conveyor[{idx}]"
+        # 若 idx 超出传送带数，则回退按全部传送带展平后的排线下标定位
+        flat_lines = [
+            d for cv in convs if isinstance(cv, dict)
+            for d in (cv.get("lines_detail") or []) if isinstance(d, dict)
+        ]
+        if 0 <= idx < len(flat_lines):
+            lh = _extract_conveyor_line_handle(game, flat_lines[idx])
+            if lh:
+                return lh, f"conveyor_line[{idx}]"
     if hasattr(game, "training_lines"):
         rows = game.training_lines(tag) or []
         if isinstance(rows, dict):
             rows = rows.get("lines") or rows.get("conveyors") or []
-        if 0 <= idx < len(rows):
-            row = rows[idx]
-            if isinstance(row, dict):
-                if row.get("line_handle") is not None:
-                    return _pack_handle(row["line_handle"]), f"conveyor[{idx}]"
-                if row.get("handle") is not None:
-                    return _pack_handle(row["handle"]), f"conveyor[{idx}]"
-                if row.get("ptr") and hasattr(game, "handle_of"):
-                    hd = game.handle_of(_parse_int(row["ptr"]))
-                    return _pack_handle([hd["type"], hd["id"]]), f"conveyor[{idx}]"
+        if 0 <= idx < len(rows) and isinstance(rows[idx], dict):
+            lh = _extract_conveyor_line_handle(game, rows[idx])
+            if lh:
+                return lh, f"conveyor[{idx}]"
     raise ValueError(f"无法解析训练队列下标 {idx} 的句柄")
 
 
@@ -271,10 +317,6 @@ def bypass_focus(
 
 def _resolve_state_ptr(game: Any, state_id: int, tag: str) -> int:
     sid = int(state_id)
-    if hasattr(game, "state_ptr"):
-        ptr = game.state_ptr(sid)
-        if ptr:
-            return int(ptr)
     if hasattr(game, "states"):
         for row in (game.states(tag) or []):
             if isinstance(row, dict) and int(row.get("id") or -1) == sid and row.get("ptr"):

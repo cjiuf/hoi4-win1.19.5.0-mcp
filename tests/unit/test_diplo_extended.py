@@ -103,7 +103,7 @@ class TestDiploExtended(unittest.TestCase):
                 self.calls.append((addr, args))
                 return 0
 
-        # 1. 验证 cmdwin_sub.diplomacy 三条动作构造路径真实传入 fake_vtable(..., size=0x230)
+        # 1. 验证 cmdwin_sub.diplomacy 三条动作构造路径真实传入 fake_vtable(..., size=0x280) 覆盖 71/72 槽子类
         dip_vt_calls = []
         alloc_cursor = [0x900000]
 
@@ -112,7 +112,7 @@ class TestDiploExtended(unittest.TestCase):
             alloc_cursor[0] += max(0x100, ((int(sz) + 0xFF) // 0x100) * 0x100)
             return addr
 
-        def _spy_fake_vtable(_g, vt, size=0xB0):
+        def _spy_fake_vtable(_g, vt, size=0xC0):
             dip_vt_calls.append((int(vt), int(size)))
             return 0x140000000 + int(vt)
 
@@ -130,13 +130,13 @@ class TestDiploExtended(unittest.TestCase):
         self.assertEqual(
             dip_vt_calls,
             [
-                (int(C.VT_DECLARE_WAR), 0x230),
-                (int(C.VT_GENERATE_WARGOAL), 0x230),
-                (int(C.DIPLO_ACTION_SPECS["join_faction"]["vt"]), 0x230),
+                (int(C.VT_DECLARE_WAR), 0x280),
+                (int(C.VT_GENERATE_WARGOAL), 0x280),
+                (int(C.DIPLO_ACTION_SPECS["join_faction"]["vt"]), 0x280),
             ],
-            "三条外交动作构造路径均必须以 size=0x230 建立完整 70 槽假虚表",
+            "三条外交动作构造路径均必须以 size=0x280 建立覆盖 71/72 槽的假虚表",
         )
-        self.assertTrue(all(sz == 0x230 and sz != 0x1D8 for _, sz in dip_vt_calls))
+        self.assertTrue(all(sz == 0x280 and sz != 0x1D8 for _, sz in dip_vt_calls))
 
         # 2. 验证 _diplo_extended 三条扩展外交路径真实传入 fake_vtable(..., size=0x230)
         ext_vt_calls = []

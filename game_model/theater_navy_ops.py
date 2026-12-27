@@ -29,6 +29,7 @@ from .logistics_ops import (
     _parse_enum,
     _parse_int,
     _resolve_order_group,
+    _resolve_production_line_handle,
 )
 from .tactical_ops import _collect_unit_handles
 
@@ -181,7 +182,7 @@ def navy_repair_now(
     """
     sc = load_scalars(game)
     _, eff_tag = resolve_country(game, tag)
-    tf_h = _resolve_naval_handle(game, task_force, int(sc.get("NAVAL_TF_HANDLE", 0x18)))
+    tf_h = _resolve_naval_handle(game, task_force, int(sc.get("NAVAL_TF_HANDLE_OFF", 0x18)))
     if not tf_h:
         raise ValueError(f"无效特遣队标识: {task_force!r}")
     port = int(port_province or 0)
@@ -216,16 +217,11 @@ def set_naval_deployment_target(
     """
     sc = load_scalars(game)
     _, eff_tag = resolve_country(game, tag)
-    line_h = _resolve_naval_handle(game, line, int(sc.get("ML_HANDLE", 0x08)))
-    if not line_h and hasattr(game, "production_lines"):
-        idx = _parse_int(line)
-        lines = game.production_lines(eff_tag) or []
-        if 0 <= idx < len(lines) and lines[idx].get("ptr"):
-            line_h = _resolve_naval_handle(game, lines[idx]["ptr"], int(sc.get("ML_HANDLE", 0x08)))
+    line_h, _line_label = _resolve_production_line_handle(game, line, eff_tag)
     if not line_h:
         raise ValueError(f"无法解析船坞产线句柄: {line!r}")
-    tf_h = _resolve_naval_handle(game, task_force, int(sc.get("NAVAL_TF_HANDLE", 0x18)))
-    fl_h = _resolve_naval_handle(game, fleet, int(sc.get("NAVAL_FLEET_HANDLE", 0x18)))
+    tf_h = _resolve_naval_handle(game, task_force, int(sc.get("NAVAL_TF_HANDLE_OFF", 0x18)))
+    fl_h = _resolve_naval_handle(game, fleet, int(sc.get("NAVAL_FLEET_HANDLE_OFF", 0x08)))
     port = int(port_province or 0)
     if port < 0:
         raise ValueError(f"port_province 不可为负: {port_province!r}")

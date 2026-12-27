@@ -17,7 +17,14 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from engine_abi.command import dispatch_command
 
-from ._abi_offsets import build_base_init_bytes, load_scalars, resolve_command_spec, resolve_country
+from ._abi_offsets import (
+    build_base_init_bytes,
+    is_live_cpp_ptr,
+    load_scalars,
+    read_array_ptrs,
+    resolve_command_spec,
+    resolve_country,
+)
 
 _MOTORIZATION_MAP: Dict[str, int] = {
     "0": 0, "cavalry": 0, "horse": 0, "none": 0,
@@ -97,9 +104,12 @@ def _resolve_order_group(game: Any, orders_group: Any, tag: str) -> Tuple[int, i
                     hd = game.handle_of(ptr)
                     return _pack_handle([hd["type"], hd["id"]]), ptr, name or str(idx)
     val = _parse_int(orders_group)
-    if val > 0x10000 and hasattr(game, "handle_of"):
-        hd = game.handle_of(val)
-        return _pack_handle([hd["type"], hd["id"]]), val, hex(val)
+    proc = getattr(game, "p", None)
+    if is_live_cpp_ptr(proc, val):
+        if hasattr(game, "handle_of"):
+            hd = game.handle_of(val)
+            return _pack_handle([hd["type"], hd["id"]]), val, hex(val)
+        return int(proc.u64(val + int(load_scalars(game).get("OG_HANDLE", 0x08)))), val, hex(val)
     return val & 0xFFFFFFFFFFFFFFFF, 0, hex(val)
 
 
@@ -267,27 +277,96 @@ def set_equipment_priority(
     )
 
 
+def _line_ptr_to_handle(game: Any, ptr: int, sc: Dict[str, int]) -> int:
+    """将活体产线指针转换为 64 位打包句柄（优先 handle_of，回退直读 +ML_HANDLE）。"""
+    if not ptr:
+        return 0
+    if hasattr(game, "handle_of"):
+        hd = game.handle_of(ptr)
+        if hd:
+            return _pack_handle([hd["type"], hd["id"]])
+    proc = getattr(game, "p", None)
+    if proc is not None:
+        return int(proc.u64(ptr + int(sc.get("ML_HANDLE", 0x08))))
+    return 0
+
+
+def _fallback_line_ptr_by_index(game: Any, idx: int, tag: str, sc: Dict[str, int]) -> int:
+    """当 production_lines() 行未携带 ptr/handle 时，从 CProductionStatus.PS_LINES 直读第 idx 条产线指针。"""
+    proc = getattr(game, "p", None)
+    if proc is None or not hasattr(game, "_c"):
+        return 0
+    try:
+        co = game._c(tag)
+        co_prod = int(sc.get("CO_PRODUCTION", 0))
+        ps_lines = int(sc.get("PS_LINES", 0))
+        if not co_prod or not getattr(co, "ptr", 0):
+            return 0
+        ps = int(proc.u64(int(co.ptr) + co_prod))
+        if not ps:
+            return 0
+        ptrs = read_array_ptrs(proc, ps, ps_lines)
+        return int(ptrs[idx]) if 0 <= idx < len(ptrs) else 0
+    except Exception:
+        return 0
+
+
 def _resolve_production_line_handle(game: Any, line: Any, tag: str) -> Tuple[int, str]:
-    """将产线行号、装备名或句柄解析为 `(packed_handle, label)`。"""
+    """将产线行号、装备名、活体指针或句柄解析为 `(packed_handle, label)`。"""
+    if line is None or (isinstance(line, str) and not line.strip()):
+        return 0, str(line)
     if isinstance(line, (list, tuple)) and len(line) == 2:
         return _pack_handle(line), str(line)
+    sc = load_scalars(game)
+    # 明确的大整数/十六进制地址或 64 位打包句柄优先直解，避免被误当作小下标
+    parsed_val: Optional[int] = None
+    try:
+        parsed_val = _parse_int(line)
+    except (TypeError, ValueError):
+        parsed_val = None
+    if parsed_val is not None and parsed_val > 0x10000:
+        proc = getattr(game, "p", None)
+        if is_live_cpp_ptr(proc, parsed_val):
+            return _line_ptr_to_handle(game, parsed_val, sc), hex(parsed_val)
+        return parsed_val & 0xFFFFFFFFFFFFFFFF, hex(parsed_val)
+
+    want_s = str(line).strip().lower()
+    matched_idx: Optional[int] = None
+    matched_label = str(line)
     if hasattr(game, "production_lines"):
         rows = game.production_lines(tag, include_obsolete=True) or []
-        want_s = str(line).strip().lower()
         for idx, row in enumerate(rows):
             if not isinstance(row, dict):
                 continue
+            row_idx = row.get("index", row.get("line", idx))
             eq = str(row.get("equipment") or "").lower()
-            if want_s == str(idx) or (want_s and want_s == eq):
+            vname = str(row.get("variant_name") or "").lower()
+            if (
+                (parsed_val is not None and parsed_val == idx)
+                or want_s == str(idx)
+                or want_s == str(row_idx)
+                or (want_s and want_s in (eq, vname))
+            ):
+                label = f"line {idx} ({row.get('equipment')})"
                 h = row.get("handle")
                 if h is not None:
-                    return _pack_handle(h), f"line {idx} ({row.get('equipment')})"
+                    return _pack_handle(h), label
                 ptr = row.get("ptr")
-                if ptr and hasattr(game, "handle_of"):
-                    hd = game.handle_of(_parse_int(ptr))
-                    return _pack_handle([hd["type"], hd["id"]]), f"line {idx} ({row.get('equipment')})"
-    val = _parse_int(line)
-    return val & 0xFFFFFFFFFFFFFFFF, hex(val)
+                if ptr:
+                    lh = _line_ptr_to_handle(game, _parse_int(ptr), sc)
+                    if lh:
+                        return lh, label
+                matched_idx, matched_label = idx, label
+                break
+    # 行号匹配但字典不含 ptr/handle 时，尝试从内存产线数组兜底；绝不把小整数行号当 64 位句柄返回
+    fb_idx = matched_idx if matched_idx is not None else (parsed_val if (parsed_val is not None and parsed_val >= 0) else None)
+    if fb_idx is not None:
+        ln_ptr = _fallback_line_ptr_by_index(game, fb_idx, tag, sc)
+        if ln_ptr:
+            lh = _line_ptr_to_handle(game, ln_ptr, sc)
+            if lh:
+                return lh, matched_label
+    return 0, str(line)
 
 
 def set_production_convert(

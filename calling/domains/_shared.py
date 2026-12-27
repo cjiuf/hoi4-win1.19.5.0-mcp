@@ -299,9 +299,9 @@ ST_BUILDING_LEVELS  = O.ST_BUILDING_LEVELS     # 56-entry building level array
 ST_BUILDING_MAX     = O.ST_BUILDING_MAX
 ST_BUILDINGS        = O.ST_BUILDINGS           # CPdxArray<CBuilding*>
 BG_LEVEL            = O.BG_LEVEL               # int16, building level
-ST_RESISTANCE       = O.ST_RESISTANCE          # int64 Q1000 (CState+0x268 CResistance+0x10 = 0x278)
-ST_COMPLIANCE       = O.ST_COMPLIANCE          # int64 Q1000 (CState+0x268 CResistance+0x40 = 0x2A8)
-ST_RESISTANCE_TARGET = O.ST_RESISTANCE_TARGET  # int64 Q1000 (CState+0x268 CResistance+0x28 = 0x290)
+ST_RESISTANCE       = O.ST_RESISTANCE          # int64 Q1000 percentage (100000 = 100%, CState+0x268+0x10 = 0x278), / O.FIXED -> 0..1
+ST_COMPLIANCE       = O.ST_COMPLIANCE          # int64 Q1000 percentage (100000 = 100%, CState+0x268+0x40 = 0x2A8), / O.FIXED -> 0..1
+ST_RESISTANCE_TARGET = O.ST_RESISTANCE_TARGET  # int64 Q1000 percentage (100000 = 100%, CState+0x268+0x28 = 0x290), / O.FIXED -> 0..1
 ST_RESISTANCE_ACTIVE = O.ST_RESISTANCE_ACTIVE  # u8 bool operational_status (CState+0x268 + 0x208 = 0x470)
 
 

@@ -2,10 +2,11 @@
 """L1 公共基础设施：`CEquipmentStorage`（0x40B）原生填充、装备变体解析与带自定义构造器的外交投递器。"""
 from __future__ import annotations
 
+import inspect
 import struct
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from engine_abi.command import BASE_INIT
+from engine_abi.command import BASE_INIT, ensure_live_version
 
 from ._abi_offsets import load_scalars
 from .logistics_ops import _parse_int
@@ -125,6 +126,34 @@ def alloc_date_scope(game: Any, backend: Any, sc: Dict[str, int], heap_allocs: L
     return scope
 
 
+def attach_fake_vtable_sized(
+    game: Any,
+    backend: Any,
+    obj_ptr: int,
+    vt_rva: int,
+    size: int,
+) -> None:
+    """以显式槽宽为命令/外交对象挂接假虚表，同时兼容仅接受 3 参数的旧式或测试 backend。"""
+    attach_fn = getattr(backend, "attach_fake_vtable", None)
+    if attach_fn is None:
+        return
+    accepts_size = False
+    try:
+        sig = inspect.signature(attach_fn)
+        accepts_size = "size" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_size = False
+    if accepts_size:
+        attach_fn(game, obj_ptr, vt_rva, size=size)
+        return
+    fv_fn = getattr(backend, "fake_vtable", None)
+    if fv_fn is not None:
+        fv_fn(game, vt_rva, size=size)
+    attach_fn(game, obj_ptr, vt_rva)
+
+
 def dispatch_custom_diplo_action(
     game: Any,
     *,
@@ -139,7 +168,7 @@ def dispatch_custom_diplo_action(
     seconds: float = 2.0,
     backend: Any = None,
 ) -> Dict[str, Any]:
-    """通用带自定义构造器的 `CDiplomaticAction` 投递器（CanExecute + fake_vtable + 拒令回收）。"""
+    """通用带自定义构造器的 `CDiplomaticAction` 投递器（版本门禁 + CanExecute + fake_vtable + 临时堆回收）。"""
     sc = load_scalars(game)
     cmd_vt = int(sc["CMD_VT_DIPLO_CMD"])
     fn_validate = int(sc["CMD_FN_DIPLO_VALIDATE"])
@@ -147,24 +176,26 @@ def dispatch_custom_diplo_action(
     if backend is None:
         raise RuntimeError(f"执行 {class_name} 需要注入 cmdwin backend（或 dry_run=True）")
 
+    ensure_live_version(game, only_if_live=True)
     p = game.p
     own = getattr(game, "_inj", None) is None
     if own and hasattr(game, "attach"):
         game.attach()
     act, cmd = 0, 0
-    heap_allocs: List[Tuple[int, int]] = []
+    # build_act_fn 登记的缓冲均为 param_ctor 按值拷贝的临时入参（scope/f_buf/t_buf/draft/out_def），
+    # 无论是否投递成功都应在 finally 立即回收，避免远程引擎堆持续泄漏。
+    temp_allocs: List[Tuple[int, int]] = []
     posted = False
     try:
         act = int(backend.alloc(game, size))
         p.write(act, b"\x00" * size)
-        err_msg = build_act_fn(game, backend, act, heap_allocs)
+        err_msg = build_act_fn(game, backend, act, temp_allocs)
         if err_msg:
             return {"ok": False, "action": action_name, "class": class_name, "error": err_msg}
         if force:
             p.write(act + flag_off, b"\x01")
-        # CLendLeaseAction 虚表含 72 槽（0x240B），统一按 0x280（80 槽）创建假虚表防尾部槽截断
-        backend.fake_vtable(game, vt_rva, size=0x280)
-        backend.attach_fake_vtable(game, act, vt_rva)
+        # CLendLeaseAction 虚表含 72 槽（0x240B），统一按 0x280（80 槽）挂接假虚表防尾部槽截断
+        attach_fake_vtable_sized(game, backend, act, vt_rva, 0x280)
 
         cmd = int(backend.alloc(game, 0x30))
         blob = bytearray(0x30)
@@ -174,7 +205,7 @@ def dispatch_custom_diplo_action(
         struct.pack_into("<i", blob, 0x24, int(from_id))
         struct.pack_into("<Q", blob, 0x28, act)
         p.write(cmd, bytes(blob))
-        backend.attach_fake_vtable(game, cmd, cmd_vt)
+        attach_fake_vtable_sized(game, backend, cmd, cmd_vt, 0xC0)
 
         can_ok = bool(backend.can_exec(game, cmd, fn_validate))
         if not can_ok:
@@ -192,12 +223,13 @@ def dispatch_custom_diplo_action(
             "error": "" if posted else f"Post refused {class_name}",
         }
     finally:
-        if not posted and hasattr(backend, "free"):
-            for ptr, _sz in heap_allocs:
+        if hasattr(backend, "free"):
+            for ptr, _sz in temp_allocs:
                 backend.free(game, ptr)
-            if cmd:
-                backend.free(game, cmd)
-            if act:
-                backend.free(game, act)
+            if not posted:
+                if cmd:
+                    backend.free(game, cmd)
+                if act:
+                    backend.free(game, act)
         if own and hasattr(game, "detach"):
             game.detach()

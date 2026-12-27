@@ -7,10 +7,10 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from tests.retest7._common import (  # noqa: F401
-    AW, DIP, HK, MC, MCP, PW, RD, ROOT, SS, TE, TL,
-    _MemProc, check, cmdwin, counts, FAILURES, game_mod,
-    json, mock, reset_counts, struct, tempfile, time, types,
+from tests.retest7._common import (
+    AW, DIP, HK, MC, MCP, PW, RD, SS, TE, TL,
+    _MemProc, check, counts, FAILURES, game_mod,
+    json, mock, reset_counts, tempfile, time, types,
 )
 
 

@@ -14,12 +14,13 @@ from __future__ import annotations
 import struct
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from engine_abi.command import BASE_INIT, dispatch_command
+from engine_abi.command import BASE_INIT, dispatch_command, ensure_live_version
 
 from ._abi_offsets import build_base_init_bytes, load_scalars, resolve_command_spec, resolve_country
 from ._equip_storage import (
     Q1E5,
     alloc_date_scope,
+    attach_fake_vtable_sized,
     dispatch_custom_diplo_action,
     fill_equipment_storage,
     parse_eq_map,
@@ -180,6 +181,7 @@ def market_sell_equipment(
     if backend is None:
         raise RuntimeError("执行 CMarketStockpileEquipmentTransferCommand 需要注入 cmdwin backend")
 
+    ensure_live_version(game, only_if_live=True)
     p = game.p
     own = getattr(game, "_inj", None) is None
     if own and hasattr(game, "attach"):
@@ -195,7 +197,7 @@ def market_sell_equipment(
         p.write(cmd, bytes(blob))
         fill_equipment_storage(game, cmd + 0x28, res_list, sc, call_ctor=True)
         fill_equipment_storage(game, cmd + 0x68, rel_list, sc, call_ctor=True)
-        backend.attach_fake_vtable(game, cmd, spec.vt)
+        attach_fake_vtable_sized(game, backend, cmd, spec.vt, 0xC0)
         can_ok = bool(backend.can_exec(game, cmd, spec.can_execute))
         if not can_ok:
             return {"ok": False, "command": spec.cls, "can_execute": False, "error": "CanExecute refused", **meta}

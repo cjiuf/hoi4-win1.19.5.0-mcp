@@ -11,7 +11,6 @@
   #6  冷启动 _tech_by_name 未热时 tech_cost_days 回落静态 techdata，彻底消除科研进度 ?%
 """
 import os
-import struct
 import sys
 import types
 import unittest

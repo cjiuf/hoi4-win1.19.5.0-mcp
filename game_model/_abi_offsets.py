@@ -95,8 +95,8 @@ def is_live_cpp_ptr(proc: Any, val: int) -> bool:
     """判断 64 位整数是否为活体 C++ 对象指针，避免把 64 位打包句柄（如 0x100000045）误作指针解引用。"""
     if proc is None or val <= 0x10000 or (val & 7) != 0:
         return False
-    # 打包句柄低 32 位为小整数 type_id（通常 < 0x1000），高 32 位为对象 id
-    if (val >> 32) > 0 and (val & 0xFFFFFFFF) < 0x1000:
+    # 打包句柄低 32 位为小整数 type_id（HOI4 已知对象 type_id 均 < 0x200），高 32 位为对象 id
+    if (val >> 32) > 0 and (val & 0xFFFFFFFF) < 0x200:
         return False
     base = int(getattr(proc, "base", 0) or 0)
     try:
