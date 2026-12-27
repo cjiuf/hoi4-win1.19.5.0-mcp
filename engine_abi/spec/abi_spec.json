@@ -973,6 +973,42 @@
       "class": "CSetCountryUpgradePriorityCommand",
       "slot": "vt"
     },
+    "MARKET_CANEXEC_AUTO_OPT": {
+      "class": "CSetMarketRequestAutomationOptionsCommand",
+      "slot": "can_execute"
+    },
+    "MARKET_CANEXEC_CLEAR": {
+      "class": "CMarketStockpileClearCommand",
+      "slot": "can_execute"
+    },
+    "MARKET_CANEXEC_TRANSFER": {
+      "class": "CMarketStockpileEquipmentTransferCommand",
+      "slot": "can_execute"
+    },
+    "MARKET_SIZE_AUTO_OPT": {
+      "class": "CSetMarketRequestAutomationOptionsCommand",
+      "slot": "size"
+    },
+    "MARKET_SIZE_CLEAR": {
+      "class": "CMarketStockpileClearCommand",
+      "slot": "size"
+    },
+    "MARKET_SIZE_TRANSFER": {
+      "class": "CMarketStockpileEquipmentTransferCommand",
+      "slot": "size"
+    },
+    "MARKET_VT_AUTO_OPT": {
+      "class": "CSetMarketRequestAutomationOptionsCommand",
+      "slot": "vt"
+    },
+    "MARKET_VT_CLEAR": {
+      "class": "CMarketStockpileClearCommand",
+      "slot": "vt"
+    },
+    "MARKET_VT_TRANSFER": {
+      "class": "CMarketStockpileEquipmentTransferCommand",
+      "slot": "vt"
+    },
     "MIO_CANEXEC_ADD_TRAIT": {
       "class": "CAddIndustrialOrgTraitToQueueCommand",
       "slot": "can_execute"
@@ -1915,6 +1951,18 @@
       "class": "CLeaveFactionAction",
       "slot": "vt"
     },
+    "DIPLO_ACT_LEND_LEASE_PCTOR": {
+      "class": "CLendLeaseAction",
+      "slot": "param_ctor"
+    },
+    "DIPLO_ACT_LEND_LEASE_SIZE": {
+      "class": "CLendLeaseAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_LEND_LEASE_VT": {
+      "class": "CLendLeaseAction",
+      "slot": "vt"
+    },
     "DIPLO_ACT_LICENSE_ACCESS_CTOR": {
       "class": "CRequestAccessToLicenseProductionAction",
       "slot": "ctor"
@@ -1937,6 +1985,18 @@
     },
     "DIPLO_ACT_MARKET_ACCESS_VT": {
       "class": "CRequestMarketAccessRightsAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_MARKET_PURCHASE_PCTOR": {
+      "class": "CRequestEquipmentPurchaseAction",
+      "slot": "param_ctor"
+    },
+    "DIPLO_ACT_MARKET_PURCHASE_SIZE": {
+      "class": "CRequestEquipmentPurchaseAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_MARKET_PURCHASE_VT": {
+      "class": "CRequestEquipmentPurchaseAction",
       "slot": "vt"
     },
     "DIPLO_ACT_MIL_ACCESS_CTOR": {
@@ -2105,6 +2165,18 @@
     },
     "DIPLO_ACT_SEND_ATTACHE_VT": {
       "class": "CSendAttacheAction",
+      "slot": "vt"
+    },
+    "DIPLO_ACT_SEND_EXPED_CTOR": {
+      "class": "CSendExpeditionaryForceAction",
+      "slot": "ctor"
+    },
+    "DIPLO_ACT_SEND_EXPED_SIZE": {
+      "class": "CSendExpeditionaryForceAction",
+      "slot": "size"
+    },
+    "DIPLO_ACT_SEND_EXPED_VT": {
+      "class": "CSendExpeditionaryForceAction",
       "slot": "vt"
     },
     "DIPLO_ACT_SEND_VOLUNTEER_CTOR": {

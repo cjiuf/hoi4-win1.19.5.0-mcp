@@ -53,6 +53,10 @@
     "housekeep",
     "justify_wargoal",
     "launch_operation",
+    "market_clear_stockpile",
+    "market_purchase_equipment",
+    "market_sell_equipment",
+    "market_set_automation",
     "merge_armies",
     "merge_task_forces",
     "mio_attach_policy",
@@ -91,6 +95,8 @@
     "select_decision",
     "select_event",
     "select_prototype_reward",
+    "send_expeditionary_force",
+    "send_lend_lease",
     "send_state_control_action",
     "send_volunteer_action",
     "set_air_wing_aggressiveness",
@@ -1181,6 +1187,62 @@
         "dry_run": "bool"
       }
     },
+    "market_clear_stockpile": {
+      "required": [],
+      "optional": [
+        "dry_run"
+      ],
+      "types": {
+        "dry_run": "bool"
+      }
+    },
+    "market_purchase_equipment": {
+      "required": [
+        "seller",
+        "equipments"
+      ],
+      "optional": [
+        "factories",
+        "force",
+        "dry_run"
+      ],
+      "aliases": {
+        "target": "seller",
+        "target_tag": "seller"
+      },
+      "types": {
+        "seller": "str",
+        "equipments": "dict",
+        "factories": "pos_int",
+        "force": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "market_sell_equipment": {
+      "required": [],
+      "optional": [
+        "reserve",
+        "release",
+        "dry_run"
+      ],
+      "types": {
+        "reserve": "dict",
+        "release": "dict",
+        "dry_run": "bool"
+      }
+    },
+    "market_set_automation": {
+      "required": [
+        "auto_accept"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "types": {
+        "auto_accept": "bool",
+        "dry_run": "bool"
+      }
+    },
     "merge_armies": {
       "required": [
         "target_army",
@@ -1842,6 +1904,54 @@
         "option_index": "nonneg_int",
         "dry_run": "bool",
         "option_token_id": "nonneg_int"
+      }
+    },
+    "send_expeditionary_force": {
+      "required": [
+        "target"
+      ],
+      "optional": [
+        "divisions",
+        "orders_group",
+        "force",
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target"
+      },
+      "types": {
+        "target": "str",
+        "divisions": "list_str",
+        "orders_group": "int_or_str",
+        "force": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "send_lend_lease": {
+      "required": [
+        "target"
+      ],
+      "optional": [
+        "once",
+        "monthly",
+        "production_pct",
+        "fuel_daily",
+        "fuel_percentage",
+        "force",
+        "dry_run"
+      ],
+      "aliases": {
+        "target_tag": "target"
+      },
+      "types": {
+        "target": "str",
+        "once": "dict",
+        "monthly": "dict",
+        "production_pct": "dict",
+        "fuel_daily": "float",
+        "fuel_percentage": "float",
+        "force": "bool",
+        "dry_run": "bool"
       }
     },
     "send_state_control_action": {

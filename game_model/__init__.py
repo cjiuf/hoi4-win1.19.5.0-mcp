@@ -24,7 +24,8 @@ def ensure_operations_loaded() -> OperationRegistry:
     if not _OPERATIONS_LOADED:
         from . import registry_bindings as _rb  # noqa: F401
         from . import registry_bindings_wave3 as _rb3  # noqa: F401
-        _OPERATIONS_LOADED = bool(_rb) and bool(_rb3)
+        from . import registry_bindings_wave4 as _rb4  # noqa: F401
+        _OPERATIONS_LOADED = bool(_rb) and bool(_rb3) and bool(_rb4)
     return REGISTRY
 
 

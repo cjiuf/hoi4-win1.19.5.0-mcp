@@ -138,3 +138,77 @@ def _create_faction(a):
 )
 def _request_foreign_manpower(a):
     return _dispatch_registry_tool("hoi4_request_foreign_manpower", a)
+
+
+# ===================================================================== Wave 4: 远征军 / 租借 / 国际军火市场（6 项）
+
+_OBJ = {"type": "object"}
+_NUM = {"type": "number"}
+
+
+@tool(
+    "hoi4_send_expeditionary_force",
+    "Send specified divisions or an orders_group as expeditionary forces to an ally (CSendExpeditionaryForceAction).",
+    dict(TAG_DEFAULT, target=_STR, divisions=_STR_ARR, orders_group=_INT_OR_STR, force=_BOOL, dry_run=_BOOL),
+    ["target"],
+)
+def _send_expeditionary_force(a):
+    return _dispatch_registry_tool("hoi4_send_expeditionary_force", a)
+
+
+@tool(
+    "hoi4_send_lend_lease",
+    "Send Lend-Lease equipment (once/monthly/production_pct dicts mapping variant key/ptr to amount) and/or fuel to a target country (CLendLeaseAction).",
+    dict(
+        TAG_DEFAULT,
+        target=_STR,
+        once=_OBJ,
+        monthly=_OBJ,
+        production_pct=_OBJ,
+        fuel_daily=_NUM,
+        fuel_percentage=_NUM,
+        force=_BOOL,
+        dry_run=_BOOL,
+    ),
+    ["target"],
+)
+def _send_lend_lease(a):
+    return _dispatch_registry_tool("hoi4_send_lend_lease", a)
+
+
+@tool(
+    "hoi4_market_sell_equipment",
+    "Reserve stockpile equipment for sale on the International Market (reserve={variant: count}) or release it back to stockpile (release={variant: count}) (CMarketStockpileEquipmentTransferCommand).",
+    dict(TAG_DEFAULT, reserve=_OBJ, release=_OBJ, dry_run=_BOOL),
+)
+def _market_sell_equipment(a):
+    return _dispatch_registry_tool("hoi4_market_sell_equipment", a)
+
+
+@tool(
+    "hoi4_market_clear_stockpile",
+    "Clear all equipment currently listed for sale on the International Market back into national stockpile (CMarketStockpileClearCommand).",
+    dict(TAG_DEFAULT, dry_run=_BOOL),
+)
+def _market_clear_stockpile(a):
+    return _dispatch_registry_tool("hoi4_market_clear_stockpile", a)
+
+
+@tool(
+    "hoi4_market_set_automation",
+    "Toggle automatic approval of incoming International Market access requests (CSetMarketRequestAutomationOptionsCommand).",
+    dict(TAG_DEFAULT, auto_accept=_BOOL, dry_run=_BOOL),
+    ["auto_accept"],
+)
+def _market_set_automation(a):
+    return _dispatch_registry_tool("hoi4_market_set_automation", a)
+
+
+@tool(
+    "hoi4_market_purchase_equipment",
+    "Submit an International Market purchase contract to seller for equipments={variant: count} paying with factories (1..15) civilian factories (CRequestEquipmentPurchaseAction).",
+    dict(TAG_DEFAULT, seller=_STR, equipments=_OBJ, factories=_INT, force=_BOOL, dry_run=_BOOL),
+    ["seller", "equipments"],
+)
+def _market_purchase_equipment(a):
+    return _dispatch_registry_tool("hoi4_market_purchase_equipment", a)

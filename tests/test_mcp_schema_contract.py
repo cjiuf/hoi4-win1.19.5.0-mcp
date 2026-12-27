@@ -19,8 +19,8 @@ import game as game_mod
 import server as MCP
 
 
-TOTAL_TOOLS = 245
-PUBLIC_TOOLS = 230
+TOTAL_TOOLS = 251
+PUBLIC_TOOLS = 236
 
 
 class TestMCPSchemaContract(unittest.TestCase):
