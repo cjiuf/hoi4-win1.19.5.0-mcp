@@ -14,7 +14,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from engine_abi.command import dispatch_command
 
-from ._abi_offsets import build_base_init_bytes, load_scalars, resolve_command_spec, resolve_country
+from ._abi_offsets import (
+    build_base_init_bytes,
+    is_live_cpp_ptr,
+    load_scalars,
+    resolve_command_spec,
+    resolve_country,
+)
 from .logistics_ops import _default_alloc_va, _pack_handle, _parse_enum, _parse_int
 
 # CAirMission::ctor @ 0xff9a6b 初始化 period=2（全天候昼夜），0=仅白天 / 1=仅夜间 / 2=昼夜全天候
@@ -39,7 +45,7 @@ def _resolve_air_wing_handle(game: Any, wing_ref: Any, sc: Dict[str, int]) -> Tu
     if val <= 0:
         raise ValueError(f"无效空军联队标识: {wing_ref!r}")
     proc = getattr(game, "p", None)
-    if proc is not None and val > 0x10000 and (val >> 32) < 0x10000:
+    if is_live_cpp_ptr(proc, val):
         h_off = int(sc.get("AIR_WING_HANDLE", 0x18))
         handle = int(proc.u64(val + h_off))
         if handle > 0:

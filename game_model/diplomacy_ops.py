@@ -63,7 +63,7 @@ def _alloc_and_wrap_action(
     patch_fn(game, backend, act, heap_allocs)
     if force:
         p.write(act + flag_off, b"\x01")
-    backend.fake_vtable(game, vt_rva, size=0x230)
+    backend.fake_vtable(game, vt_rva, size=0x280)
     backend.attach_fake_vtable(game, act, vt_rva)
 
     cmd = int(backend.alloc(game, 0x30))

@@ -91,6 +91,24 @@ def resolve_country(game: Any, tag: Optional[str] = None):
     return country, eff_tag
 
 
+def is_live_cpp_ptr(proc: Any, val: int) -> bool:
+    """判断 64 位整数是否为活体 C++ 对象指针，避免把 64 位打包句柄（如 0x100000045）误作指针解引用。"""
+    if proc is None or val <= 0x10000 or (val & 7) != 0:
+        return False
+    # 打包句柄低 32 位为小整数 type_id（通常 < 0x1000），高 32 位为对象 id
+    if (val >> 32) > 0 and (val & 0xFFFFFFFF) < 0x1000:
+        return False
+    base = int(getattr(proc, "base", 0) or 0)
+    try:
+        vt = int(proc.u64(val))
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+    if base > 0 and vt != 0:
+        return base <= vt < base + 0x10000000
+    # 离线 FakeProc（未写入虚表，vt==0）按高位阈值兼容既有单测
+    return (val >> 32) < 0x10000
+
+
 def read_stdstring_safe(proc: Any, addr: int) -> str:
     """安全读取 MSVC `std::string`，读取失败时返回空串。"""
     try:

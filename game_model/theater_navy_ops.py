@@ -15,7 +15,13 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from engine_abi.command import dispatch_command
 
-from ._abi_offsets import build_base_init_bytes, load_scalars, resolve_command_spec, resolve_country
+from ._abi_offsets import (
+    build_base_init_bytes,
+    is_live_cpp_ptr,
+    load_scalars,
+    resolve_command_spec,
+    resolve_country,
+)
 from .logistics_ops import (
     _MOTORIZATION_MAP,
     _default_alloc_va,
@@ -49,7 +55,7 @@ def _resolve_template_handle_or_zero(game: Any, template: Any, tag: str, sc: Dic
                     return int(proc.u64(ptr + int(sc.get("TMPL_HANDLE", 0x08))))
     val = _parse_int(template)
     proc = getattr(game, "p", None)
-    if proc is not None and val > 0x10000 and (val >> 32) < 0x10000:
+    if is_live_cpp_ptr(proc, val):
         return int(proc.u64(val + int(sc.get("TMPL_HANDLE", 0x08))))
     return val & 0xFFFFFFFFFFFFFFFF
 
@@ -64,7 +70,7 @@ def _resolve_naval_handle(game: Any, raw: Any, handle_off: int) -> int:
     if val <= 0:
         return 0
     proc = getattr(game, "p", None)
-    if proc is not None and val > 0x10000 and (val >> 32) < 0x10000:
+    if is_live_cpp_ptr(proc, val):
         h = int(proc.u64(val + handle_off))
         if h > 0:
             return h

@@ -15,7 +15,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from engine_abi.command import dispatch_command
 
-from ._abi_offsets import build_base_init_bytes, load_scalars, resolve_command_spec, resolve_country
+from ._abi_offsets import (
+    build_base_init_bytes,
+    is_live_cpp_ptr,
+    load_scalars,
+    resolve_command_spec,
+    resolve_country,
+)
 from .transport_unit import _collect_group_divisions, _pack_handle, _parse_int
 
 
@@ -32,7 +38,7 @@ def _resolve_unit_handle(game: Any, raw_div: Any, sc: Dict[str, int]) -> Tuple[i
         return 0, f"师指针/句柄必须为正值: {raw_div!r}"
 
     proc = getattr(game, "p", None)
-    if proc is not None and val > 0x10000 and (val >> 32) < 0x10000:
+    if is_live_cpp_ptr(proc, val):
         try:
             h_off = int(sc["ORDER_CARMY_HANDLE"])
             handle = int(proc.u64(val + h_off))

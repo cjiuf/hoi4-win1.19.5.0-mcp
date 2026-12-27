@@ -60,6 +60,7 @@ class _FakeBackend:
         self.allocs: list[tuple[int, int]] = []
         self.frees: list[int] = []
         self.posted_cmds: list[int] = []
+        self.vtable_sizes: list[tuple[int, int]] = []
 
     def alloc(self, game, size: int) -> int:
         addr = self._next
@@ -72,6 +73,7 @@ class _FakeBackend:
         self.frees.append(addr)
 
     def fake_vtable(self, game, vt_rva: int, size: int = 0x230) -> int:
+        self.vtable_sizes.append((vt_rva, size))
         return 0x60000000
 
     def attach_fake_vtable(self, game, obj: int, vt_rva: int) -> None:
@@ -271,6 +273,40 @@ class TestWave4MarketLendExped(unittest.TestCase):
         for step in plan["actions"]:
             res = dispatch_action(g, step["op"], step["args"], "GER")
             self.assertTrue(res.get("ok"), f"{step['op']} dry_run 失败: {res}")
+
+
+    def test_live_regressions_packed_handle_variant_ptr_and_vtable_size(self):
+        """实机回归：打包句柄不误判为堆指针、stockpile.variant_ptr 可解析、CLendLeaseAction 假虚表 >= 0x240。"""
+        from game_model._abi_offsets import is_live_cpp_ptr
+        from game_model._equip_storage import resolve_variant_ptr
+
+        # 1. 打包句柄 0x100000045 不对齐且不在虚表区间，绝不可当作 C++ 对象指针解引用
+        p = _FakeProc(base=0x7FF780000000)
+        self.assertFalse(is_live_cpp_ptr(p, 0x100000045))
+        p.write(0x13CF72242B0, struct.pack("<Q", 0x7FF7829F7748))
+        self.assertTrue(is_live_cpp_ptr(p, 0x13CF72242B0))
+
+        # 2. equipment_stockpile 返回 variant_ptr 字段时精准解析
+        class _StockGame:
+            def equipment_variants(self, tag=None):
+                return {"variants": []}
+
+            def equipment_stockpile(self, tag=None):
+                return {
+                    "stockpile": [
+                        {"equipment": "artillery_equipment_1", "variant_ptr": "0x13d279888e0", "count": 1736.0}
+                    ]
+                }
+
+        self.assertEqual(resolve_variant_ptr(_StockGame(), "artillery_equipment_1", "GER"), 0x13D279888E0)
+
+        # 3. send_lend_lease 创建的假虚表必须 >= 0x240 覆盖 72 槽 CLendLeaseAction 虚表
+        g = _FakeGame()
+        b = _FakeBackend()
+        res = send_lend_lease(g, "ITA", once={"infantry_equipment_1": 100}, backend=b)
+        self.assertTrue(res["ok"])
+        self.assertTrue(b.vtable_sizes)
+        self.assertGreaterEqual(b.vtable_sizes[0][1], 0x240)
 
 
 if __name__ == "__main__":

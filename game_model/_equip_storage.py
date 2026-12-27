@@ -38,12 +38,29 @@ def resolve_variant_ptr(game: Any, eq_key: Any, owner_tag: str) -> int:
                 return _parse_int(row["ptr"])
     if hasattr(game, "equipment_stockpile"):
         st = game.equipment_stockpile(owner_tag)
-        rows = (st.get("variants") or st.get("items") or []) if isinstance(st, dict) else []
+        if isinstance(st, dict):
+            rows = (
+                list(st.get("available_variants") or [])
+                + list(st.get("stockpile") or [])
+                + list(st.get("variants") or [])
+                + list(st.get("items") or [])
+            )
+        else:
+            rows = []
         for row in rows:
-            if not isinstance(row, dict) or not row.get("ptr"):
+            raw_ptr = row.get("variant_ptr") or row.get("ptr") if isinstance(row, dict) else None
+            if not raw_ptr:
                 continue
-            if want in (str(row.get("name") or "").lower(), str(row.get("type") or "").lower()):
-                return _parse_int(row["ptr"])
+            cand = (
+                str(row.get("key") or "").lower(),
+                str(row.get("name") or "").lower(),
+                str(row.get("equipment") or "").lower(),
+                str(row.get("type") or "").lower(),
+                str(row.get("archetype") or "").lower(),
+                str(raw_ptr).lower(),
+            )
+            if want in cand:
+                return _parse_int(raw_ptr)
     raise ValueError(f"无法在 {owner_tag} 装备变体中定位 {eq_key!r}（可传变体键名或 0x 指针）")
 
 
@@ -145,7 +162,8 @@ def dispatch_custom_diplo_action(
             return {"ok": False, "action": action_name, "class": class_name, "error": err_msg}
         if force:
             p.write(act + flag_off, b"\x01")
-        backend.fake_vtable(game, vt_rva, size=0x230)
+        # CLendLeaseAction 虚表含 72 槽（0x240B），统一按 0x280（80 槽）创建假虚表防尾部槽截断
+        backend.fake_vtable(game, vt_rva, size=0x280)
         backend.attach_fake_vtable(game, act, vt_rva)
 
         cmd = int(backend.alloc(game, 0x30))
