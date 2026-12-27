@@ -26,7 +26,7 @@ class _FakeGame:
 
 class TestDiploExtended(unittest.TestCase):
     def test_diplo_action_specs_include_faction_and_blockade(self):
-        self.assertEqual(len(C.DIPLO_ACTION_SPECS), 26)
+        self.assertEqual(len(C.DIPLO_ACTION_SPECS), 33)
         for key in (
             "join_faction",
             "offer_join_faction",

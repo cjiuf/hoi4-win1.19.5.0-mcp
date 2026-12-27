@@ -21,6 +21,8 @@ from ._shared import (
     ST_ID,
     ST_PROVINCES,
     ST_RESISTANCE,
+    ST_RESISTANCE_ACTIVE,
+    ST_RESISTANCE_TARGET,
     _arr,
     _count,
     item_name,
@@ -149,10 +151,24 @@ def _read_state_cores(game, p, state_ptr):
     return None
 
 
+def _read_state_occupation(p, state_ptr, is_core):
+    """读取内联 CResistance（CState+0x268）中的抵抗度、顺从度、抵抗目标与激活状态。"""
+    active = None
+    if ST_RESISTANCE_ACTIVE:
+        try:
+            active = bool(p.read(state_ptr + ST_RESISTANCE_ACTIVE, 1)[0])
+        except OSError:
+            active = None
+    if is_core is True and active is False:
+        return None, None, None, active
+    res_val = round(p.i64(state_ptr + ST_RESISTANCE) / O.FIXED, 3) if ST_RESISTANCE else None
+    comp_val = round(p.i64(state_ptr + ST_COMPLIANCE) / O.FIXED, 3) if ST_COMPLIANCE else None
+    tgt_val = round(p.i64(state_ptr + ST_RESISTANCE_TARGET) / O.FIXED, 3) if ST_RESISTANCE_TARGET else None
+    return res_val, comp_val, tgt_val, active
+
+
 def _format_occupation_note(is_core, owner_tag, cores):
     """按 is_core_of_owner 精确生成占领/核心说明，绝不把非核心占领州误报为核心州。"""
-    # 2026-11-21 (P3-6) & 2026-11-26 (P2-8 根治): 严格区分核心州与非核心占领州；
-    # Windows 1.19.5.0 上 ST_RESISTANCE/ST_COMPLIANCE 尚未验证时按 cores 准确标注。
     if is_core is True:
         return (
             "null = no occupation data: this is a CORE state of the country "
@@ -161,14 +177,13 @@ def _format_occupation_note(is_core, owner_tag, cores):
         )
     if is_core is False:
         return (
-            "null = resistance/compliance memory offsets are not verified on this build "
-            "(ST_RESISTANCE/ST_COMPLIANCE=None); this is a NON-CORE occupied state "
-            "(owner=%s, cores=%s), NOT a core state."
+            "null = resistance/compliance memory offsets are not available on this build; "
+            "this is a NON-CORE occupied state (owner=%s, cores=%s), NOT a core state."
             % (owner_tag, cores)
         )
     return (
         "null = occupation data unavailable (resistance/compliance offsets are not "
-        "verified on this build or core list could not be read)."
+        "available on this build or core list could not be read)."
     )
 
 
@@ -313,6 +328,9 @@ class EconomyBuildStatesMixin:
         blds = _read_state_buildings(p, s, self._bld_by_id)
         cores = _read_state_cores(self, p, s)
         is_core = bool(owner_tag in cores) if (cores is not None and owner_tag) else None
+        resistance, compliance, resistance_target, resistance_active = _read_state_occupation(
+            p, s, is_core
+        )
         res = {
             "ok": True,
             "id": state_id,
@@ -322,8 +340,10 @@ class EconomyBuildStatesMixin:
             "provinces": _count(p, s, ST_PROVINCES),
             "cores": cores,
             "is_core_of_owner": is_core,
-            "resistance": round(p.i64(s + ST_RESISTANCE) / O.FIXED, 3) if ST_RESISTANCE else None,
-            "compliance": round(p.i64(s + ST_COMPLIANCE) / O.FIXED, 3) if ST_COMPLIANCE else None,
+            "resistance": resistance,
+            "compliance": compliance,
+            "resistance_target": resistance_target,
+            "resistance_active": resistance_active,
             "building_status_ptr": hex(s + 0x120),
         }
         if req_tag and owner_tag and req_tag != str(owner_tag).upper():
@@ -334,6 +354,12 @@ class EconomyBuildStatesMixin:
             )
         if res.get("resistance") is None and res.get("compliance") is None:
             res["occupation_note"] = _format_occupation_note(is_core, owner_tag, cores)
+        elif is_core is False:
+            res["occupation_note"] = (
+                "NON-CORE occupied state (owner=%s, cores=%s); "
+                "resistance/compliance read from inline CResistance (CState+0x268)."
+                % (owner_tag, cores)
+            )
         _attach_state_meta(self, state_id, blds, owner_tag or tag, res)
         return res
 

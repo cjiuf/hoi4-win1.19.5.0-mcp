@@ -99,6 +99,13 @@ _DIPLO_ROWS = (
     ("kick_from_faction", "CKickFromFactionAction", "DIPLO_ACT_KICK_FACTION", "将目标国踢出阵营"),
     ("dismantle_faction", "CDismantleFactionAction", "DIPLO_ACT_DISMANTLE_FACTION", "解散当前阵营"),
     ("naval_blockade", "CNavalBlockadeAction", "DIPLO_ACT_NAVAL_BLOCKADE", "实施海上封锁"),
+    ("request_market_access", "CRequestMarketAccessRightsAction", "DIPLO_ACT_MARKET_ACCESS", "请求国际军火市场准入"),
+    ("request_license_access", "CRequestAccessToLicenseProductionAction", "DIPLO_ACT_LICENSE_ACCESS", "请求生产许可证准入"),
+    ("peace_proposal", "CPeaceProposalAction", "DIPLO_ACT_PEACE_PROPOSAL", "发起和平建议/有条件停战"),
+    ("transfer_spymaster", "CTransferSpyMasterAction", "DIPLO_ACT_TRANSFER_SPYMASTER", "移交阵营间谍大师"),
+    ("transfer_head_of_operations", "CTransferHeadOfOperationsAction", "DIPLO_ACT_TRANSFER_OPS_HEAD", "移交阵营情报行动主管"),
+    ("transfer_head_of_cryptology", "CTransferHeadOfCryptologyAction", "DIPLO_ACT_TRANSFER_CRYPTO_HEAD", "移交阵营密码主管"),
+    ("transfer_head_of_counter_intel", "CTransferHeadOfCounterIntelAction", "DIPLO_ACT_TRANSFER_CI_HEAD", "移交阵营反间谍主管"),
 )
 
 DIPLO_ACTION_SPECS = {

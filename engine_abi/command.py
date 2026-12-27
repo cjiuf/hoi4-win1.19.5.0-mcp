@@ -98,7 +98,12 @@ def _write_handle_array_fields(
     for off, handles, alloc_va in handle_array_fields:
         items = list(handles)
         count = len(items)
-        raw = b"".join(struct.pack("<ii", int(h[0]), int(h[1])) for h in items)
+        raw = b"".join(
+            struct.pack("<Q", int(h) & 0xFFFFFFFFFFFFFFFF)
+            if isinstance(h, int)
+            else struct.pack("<ii", int(h[0]), int(h[1]))
+            for h in items
+        )
         arr_ptr = backend.alloc(game, max(8, len(raw)))
         if not arr_ptr:
             raise RuntimeError(f"引擎堆分配 CPdxArray<Handle> 失败（count={count}）")

@@ -90,7 +90,7 @@ def _bind_l1_registry_actions() -> None:
 
 
 # 导入各领域子模块触发装饰器注册，并桥接 L1 `@operation` 声明式动作
-from . import diplomacy, economy, military, politics, system
+from . import diplomacy, economy, extended_parity, military, politics, system  # noqa: F401
 _bind_l1_registry_actions()
 
 __all__ = [
@@ -101,6 +101,7 @@ __all__ = [
     "dispatch_action",
     "diplomacy",
     "economy",
+    "extended_parity",
     "military",
     "politics",
     "system",
