@@ -2101,5 +2101,181 @@
       "kind": "ptr",
       "scan_end": 512
     }
-  ]
+  ],
+  "commands": {
+    "LOGI_CANEXEC_BUILD_RAILWAY": {
+      "class": "CBuildRailwayCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_GARRISON_PRIO": {
+      "class": "CSetCountryGarrisonPriorityCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_MAIN_GARRISON_TPL": {
+      "class": "CSetMainGarrisonTemplateCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_MAX_REPAIR_FACTORIES": {
+      "class": "CSetMaxAllowedRepairFactoriesCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_MOTORIZATION": {
+      "class": "CSetOrderGroupMotorizationCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_NAVAL_REGION_ACCESS": {
+      "class": "CSetNavalRegionAccessCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_PROD_CONVERT": {
+      "class": "CSetProductionLineConvertCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_REINFORCE_PRIO": {
+      "class": "CSetCountryReinforcementPriorityCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_CANEXEC_UPGRADE_PRIO": {
+      "class": "CSetCountryUpgradePriorityCommand",
+      "slot": "can_execute"
+    },
+    "LOGI_SIZE_BUILD_RAILWAY": {
+      "class": "CBuildRailwayCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_GARRISON_PRIO": {
+      "class": "CSetCountryGarrisonPriorityCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_MAIN_GARRISON_TPL": {
+      "class": "CSetMainGarrisonTemplateCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_MAX_REPAIR_FACTORIES": {
+      "class": "CSetMaxAllowedRepairFactoriesCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_MOTORIZATION": {
+      "class": "CSetOrderGroupMotorizationCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_NAVAL_REGION_ACCESS": {
+      "class": "CSetNavalRegionAccessCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_PROD_CONVERT": {
+      "class": "CSetProductionLineConvertCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_REINFORCE_PRIO": {
+      "class": "CSetCountryReinforcementPriorityCommand",
+      "slot": "size"
+    },
+    "LOGI_SIZE_UPGRADE_PRIO": {
+      "class": "CSetCountryUpgradePriorityCommand",
+      "slot": "size"
+    },
+    "LOGI_VT_BUILD_RAILWAY": {
+      "class": "CBuildRailwayCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_GARRISON_PRIO": {
+      "class": "CSetCountryGarrisonPriorityCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_MAIN_GARRISON_TPL": {
+      "class": "CSetMainGarrisonTemplateCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_MAX_REPAIR_FACTORIES": {
+      "class": "CSetMaxAllowedRepairFactoriesCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_MOTORIZATION": {
+      "class": "CSetOrderGroupMotorizationCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_NAVAL_REGION_ACCESS": {
+      "class": "CSetNavalRegionAccessCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_PROD_CONVERT": {
+      "class": "CSetProductionLineConvertCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_REINFORCE_PRIO": {
+      "class": "CSetCountryReinforcementPriorityCommand",
+      "slot": "vt"
+    },
+    "LOGI_VT_UPGRADE_PRIO": {
+      "class": "CSetCountryUpgradePriorityCommand",
+      "slot": "vt"
+    },
+    "TACT_CANEXEC_BYPASS_FOCUS": {
+      "class": "CBypassNationalFocusCommand",
+      "slot": "can_execute"
+    },
+    "TACT_CANEXEC_DELETE_UNIT": {
+      "class": "CDeleteUnitCommand",
+      "slot": "can_execute"
+    },
+    "TACT_CANEXEC_DEPLOY_CONVEYOR": {
+      "class": "CDeployConveyorLineCommand",
+      "slot": "can_execute"
+    },
+    "TACT_CANEXEC_SCORCHED_STATE": {
+      "class": "CSetScorchedStateCommand",
+      "slot": "can_execute"
+    },
+    "TACT_CANEXEC_STRAT_REDEPLOY": {
+      "class": "CStrategicRedeploymentCommand",
+      "slot": "can_execute"
+    },
+    "TACT_SIZE_BYPASS_FOCUS": {
+      "class": "CBypassNationalFocusCommand",
+      "slot": "size"
+    },
+    "TACT_SIZE_DELETE_UNIT": {
+      "class": "CDeleteUnitCommand",
+      "slot": "size"
+    },
+    "TACT_SIZE_DEPLOY_CONVEYOR": {
+      "class": "CDeployConveyorLineCommand",
+      "slot": "size"
+    },
+    "TACT_SIZE_SCORCHED_STATE": {
+      "class": "CSetScorchedStateCommand",
+      "slot": "size"
+    },
+    "TACT_SIZE_STRAT_REDEPLOY": {
+      "class": "CStrategicRedeploymentCommand",
+      "slot": "size"
+    },
+    "TACT_VT_BYPASS_FOCUS": {
+      "class": "CBypassNationalFocusCommand",
+      "slot": "vt"
+    },
+    "TACT_VT_DELETE_UNIT": {
+      "class": "CDeleteUnitCommand",
+      "slot": "vt"
+    },
+    "TACT_VT_DEPLOY_CONVEYOR": {
+      "class": "CDeployConveyorLineCommand",
+      "slot": "vt"
+    },
+    "TACT_VT_SCORCHED_STATE": {
+      "class": "CSetScorchedStateCommand",
+      "slot": "vt"
+    },
+    "TACT_VT_STRAT_REDEPLOY": {
+      "class": "CStrategicRedeploymentCommand",
+      "slot": "vt"
+    }
+  },
+  "vtables": {
+    "TACT_VT_UNIT_STRAT_MOVE_ACT": {
+      "class": "CUnitStrategicMoveAction",
+      "index": 0
+    }
+  }
 }

@@ -25,7 +25,7 @@ class TestMCPSchemaContract(unittest.TestCase):
         handlers = dict(MCP.HANDLERS)
         names = [t.get("name") for t in tools]
         self.assertEqual(len(names), len(set(names)), "TOOLS 中不得存在重复工具名")
-        self.assertEqual(len(names), 220, f"全量 MCP 工具总数应锁定为 220，当前={len(names)}")
+        self.assertEqual(len(names), 232, f"全量 MCP 工具总数应锁定为 232，当前={len(names)}")
         self.assertEqual(set(names), set(handlers.keys()), "TOOLS 与 HANDLERS 必须 1:1 严格对齐")
 
         for t in tools:
@@ -53,24 +53,24 @@ class TestMCPSchemaContract(unittest.TestCase):
             if t["name"].startswith("hoi4_debug_") or t["name"] in debug_names
         )
         try:
-            # 1) 默认 full：0 debug/自检工具泄漏（220 - 15 = 205）
+            # 1) 默认 full：0 debug/自检工具泄漏（232 - 15 = 217）
             MCP._MCP_PROFILE = "full"
             MCP._ALLOW_DEBUG, MCP._ALLOW_EVAL = False, False
             full_names = [t["name"] for t in MCP._active_tools()]
-            self.assertEqual(len(full_names), 220 - linux_filtered - debug_total)
+            self.assertEqual(len(full_names), 232 - linux_filtered - debug_total)
             self.assertFalse(any(n.startswith("hoi4_debug_") or n in debug_names for n in full_names))
 
-            # 2) 仅开 DEBUG：暴露非 eval 的 debug 与自检工具，仍隐藏 hoi4_debug_eval（219）
+            # 2) 仅开 DEBUG：暴露非 eval 的 debug 与自检工具，仍隐藏 hoi4_debug_eval（231）
             MCP._ALLOW_DEBUG, MCP._ALLOW_EVAL = True, False
             dbg_names = [t["name"] for t in MCP._active_tools()]
-            self.assertEqual(len(dbg_names), 220 - linux_filtered - 1)
+            self.assertEqual(len(dbg_names), 232 - linux_filtered - 1)
             self.assertNotIn("hoi4_debug_eval", dbg_names)
             self.assertIn("hoi4_province_ptr", dbg_names)
 
-            # 3) 双开关全开：暴露全部 220 个工具含 hoi4_debug_eval
+            # 3) 双开关全开：暴露全部 232 个工具含 hoi4_debug_eval
             MCP._ALLOW_DEBUG, MCP._ALLOW_EVAL = True, True
             all_names = [t["name"] for t in MCP._active_tools()]
-            self.assertEqual(len(all_names), 220 - linux_filtered)
+            self.assertEqual(len(all_names), 232 - linux_filtered)
             self.assertIn("hoi4_debug_eval", all_names)
 
             # 4) compact 模式：严格 5 工具
@@ -115,7 +115,7 @@ class TestMCPSchemaContract(unittest.TestCase):
             env["HOI4_NO_PICKLE"] = "1"
             env.pop("HOI4_MCP_ALLOW_DEBUG", None)
             env.pop("HOI4_MCP_ALLOW_EVAL", None)
-            for args, expected_cnt in (([], 205), (["--compact"], 5)):
+            for args, expected_cnt in (([], 217), (["--compact"], 5)):
                 cp = subprocess.run(
                     [sys.executable, server_py] + args,
                     input=payload,

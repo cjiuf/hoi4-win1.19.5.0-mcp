@@ -112,6 +112,31 @@ def _write_handle_array_fields(
     return allocated
 
 
+def _write_i32_array_fields(
+    game: Any,
+    backend: Any,
+    cmd_ptr: int,
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]],
+) -> list[int]:
+    """按引擎 `CPdxArray<int32>`（24B：`ptr/cap/count/alloc_va`）布局写入整型数组，返回分配指针列表。"""
+    allocated: list[int] = []
+    for off, values, alloc_va in i32_array_fields:
+        items = [int(v) for v in values]
+        count = len(items)
+        raw = b"".join(struct.pack("<i", v) for v in items)
+        arr_ptr = backend.alloc(game, max(8, len(raw)))
+        if not arr_ptr:
+            raise RuntimeError(f"引擎堆分配 CPdxArray<int32> 失败（count={count}）")
+        allocated.append(int(arr_ptr))
+        if raw:
+            game.p.write(arr_ptr, raw)
+        game.p.write(
+            cmd_ptr + int(off),
+            struct.pack("<QiiQ", int(arr_ptr), count, count, int(alloc_va)),
+        )
+    return allocated
+
+
 def _free_ptrs(backend: Any, game: Any, ptrs: Sequence[int]) -> None:
     """安全释放已分配但未投递（或被拒绝）的引擎堆指针列表。"""
     if not hasattr(backend, "free"):
@@ -186,6 +211,7 @@ def _prepare_cmd_memory(
     field_writes: Sequence[Tuple[int, str, Any]],
     string_fields: Sequence[Tuple[int, str]],
     handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]],
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]],
     base_init: Optional[bytes],
 ) -> Tuple[int, list[int]]:
     p = game.p
@@ -200,6 +226,8 @@ def _prepare_cmd_memory(
             aux_ptrs.extend(_write_stdstring_fields(game, backend, cmd_ptr, string_fields))
         if handle_array_fields:
             aux_ptrs.extend(_write_handle_array_fields(game, backend, cmd_ptr, handle_array_fields))
+        if i32_array_fields:
+            aux_ptrs.extend(_write_i32_array_fields(game, backend, cmd_ptr, i32_array_fields))
     except Exception:
         _free_ptrs(backend, game, [*aux_ptrs, cmd_ptr])
         raise
@@ -241,6 +269,7 @@ def dispatch_command(
     field_writes: Sequence[Tuple[int, str, Any]] = (),
     string_fields: Sequence[Tuple[int, str]] = (),
     handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]] = (),
     base_init: Optional[bytes] = None,
     dry_run: bool = False,
     check_can_execute: bool = True,
@@ -260,7 +289,7 @@ def dispatch_command(
         return {
             "ok": True, "dry_run": True, "command": spec.cls,
             "vt": hex(spec.vt), "size": hex(spec.size),
-            "fields_count": len(field_writes) + len(string_fields) + len(handle_array_fields),
+            "fields_count": len(field_writes) + len(string_fields) + len(handle_array_fields) + len(i32_array_fields),
             **meta,
         }
 
@@ -277,7 +306,7 @@ def dispatch_command(
         game.attach()
     try:
         cmd_ptr, aux_ptrs = _prepare_cmd_memory(
-            game, backend, spec, field_writes, string_fields, handle_array_fields, base_init
+            game, backend, spec, field_writes, string_fields, handle_array_fields, i32_array_fields, base_init
         )
         if not cmd_ptr:
             return {"ok": False, "command": spec.cls, "error": "alloc_failed", **meta}

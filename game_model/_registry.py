@@ -42,6 +42,8 @@ def _type_matches(value: Any, expected: Any) -> bool:
         return True
     if isinstance(expected, dict):
         expected = expected.get("type")
+    if isinstance(expected, (list, tuple)):
+        return any(_type_matches(value, item) for item in expected)
     if not expected:
         return True
     if expected == "boolean":

@@ -15,6 +15,8 @@
     "attach_scientist",
     "autopilot_tick",
     "become_spymaster",
+    "build_railway",
+    "bypass_focus",
     "cancel_training",
     "clear_spearhead_task",
     "clear_standing_orders",
@@ -26,12 +28,14 @@
     "delete_order",
     "deploy_air_wing",
     "deploy_ready",
+    "deploy_training_line",
     "design_equipment",
     "design_equipment_preset",
     "detach_ships_repair",
     "diplomatic_action",
     "disarm_coastal_assault",
     "disarm_paradrop_assault",
+    "disband_divisions",
     "drop_focus",
     "duplicate_template",
     "edit_area_defense_states",
@@ -75,18 +79,25 @@
     "send_volunteer_action",
     "set_area_defense_setting",
     "set_army_leader",
+    "set_army_motorization",
     "set_army_role",
     "set_army_training",
     "set_decryption",
+    "set_equipment_priority",
     "set_fleet_leader",
     "set_focus",
     "set_game_speed",
+    "set_main_garrison_template",
+    "set_max_repair_factories",
+    "set_naval_region_access",
     "set_navy_auto_reinforce",
     "set_navy_engagement",
     "set_navy_repair_mode",
     "set_occupation_policy",
     "set_operative_mission",
     "set_production",
+    "set_production_convert",
+    "set_scorched_state",
     "set_spearhead_task",
     "set_standing_orders",
     "set_state_occupation_policy",
@@ -95,6 +106,7 @@
     "start_research",
     "start_special_project",
     "stop_special_project",
+    "strategic_redeploy",
     "trade",
     "train_divisions",
     "transport_units",
@@ -2157,6 +2169,201 @@
         "source_province": "pos_int",
         "force_move": "bool",
         "clear_existing": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_army_motorization": {
+      "required": [
+        "orders_group",
+        "level"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "army": "orders_group",
+        "group": "orders_group"
+      },
+      "types": {
+        "orders_group": "int_or_str",
+        "level": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "build_railway": {
+      "required": [
+        "provinces"
+      ],
+      "optional": [
+        "level",
+        "move_to_top",
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "provinces": "list_int",
+        "level": "pos_int",
+        "move_to_top": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_naval_region_access": {
+      "required": [],
+      "optional": [
+        "regions",
+        "access",
+        "reset_all",
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "regions": "list_int",
+        "access": "int_or_str",
+        "reset_all": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_max_repair_factories": {
+      "required": [
+        "max_factories"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "factories": "max_factories"
+      },
+      "types": {
+        "max_factories": "nonneg_int",
+        "dry_run": "bool"
+      }
+    },
+    "set_equipment_priority": {
+      "required": [
+        "category",
+        "priority"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "category": "str",
+        "priority": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "set_production_convert": {
+      "required": [
+        "line"
+      ],
+      "optional": [
+        "convert",
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "line": "int_or_str",
+        "convert": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "set_main_garrison_template": {
+      "required": [
+        "template"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "template": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "strategic_redeploy": {
+      "required": [
+        "target_province"
+      ],
+      "optional": [
+        "divisions",
+        "orders_group",
+        "append",
+        "dry_run"
+      ],
+      "aliases": {
+        "target": "target_province"
+      },
+      "types": {
+        "target_province": "pos_int",
+        "divisions": "list_str",
+        "orders_group": "int_or_str",
+        "append": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "deploy_training_line": {
+      "required": [],
+      "optional": [
+        "conveyor_index",
+        "conveyor_handle",
+        "dry_run"
+      ],
+      "aliases": {
+        "index": "conveyor_index",
+        "line": "conveyor_index"
+      },
+      "types": {
+        "conveyor_index": "nonneg_int",
+        "conveyor_handle": "int_or_str",
+        "dry_run": "bool"
+      }
+    },
+    "disband_divisions": {
+      "required": [
+        "divisions"
+      ],
+      "optional": [
+        "force_without_return",
+        "dry_run"
+      ],
+      "aliases": {},
+      "types": {
+        "divisions": "list_str",
+        "force_without_return": "bool",
+        "dry_run": "bool"
+      }
+    },
+    "bypass_focus": {
+      "required": [
+        "focus_key"
+      ],
+      "optional": [
+        "dry_run"
+      ],
+      "aliases": {
+        "focus": "focus_key",
+        "key": "focus_key"
+      },
+      "types": {
+        "focus_key": "str",
+        "dry_run": "bool"
+      }
+    },
+    "set_scorched_state": {
+      "required": [
+        "state_id"
+      ],
+      "optional": [
+        "scorched",
+        "dry_run"
+      ],
+      "aliases": {
+        "state": "state_id"
+      },
+      "types": {
+        "state_id": "pos_int",
+        "scorched": "bool",
         "dry_run": "bool"
       }
     }
