@@ -174,10 +174,10 @@ class ConstructionHousekeepMixin:
         return before, primary, batches
 
     def _load_slot_buildings(self):
-        """加载占用州建筑槽的建筑类型集合，失败时回退内置清单。"""
+        """加载占用州建筑槽的建筑类型集合，失败或无游戏目录时回退内置清单。"""
         try:
             import statemeta as _sm
-            return _sm._load_slot_buildings()
+            return _sm._load_slot_buildings() or set(_DEFAULT_SLOT_BUILDINGS)
         except Exception:
             return set(_DEFAULT_SLOT_BUILDINGS)
 

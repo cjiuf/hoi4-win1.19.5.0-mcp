@@ -208,9 +208,10 @@ class TestBug3LocMacros(unittest.TestCase):
         self.assertNotIn("德国", out)
 
     def test_3f2_explicit_from_tag_is_used(self):
-        out = EW.resolve_loc_text("梅梅尔问题 - [FROM.GetNameDef]屈服", lang="zh",
-                                  g=None, root_tag="GER", event_id="germany.22",
-                                  from_tag="LIT")
+        with mock.patch.object(EW, "_load_full_loc", return_value={"LIT_DEF": "立陶宛", "LIT": "立陶宛"}):
+            out = EW.resolve_loc_text("梅梅尔问题 - [FROM.GetNameDef]屈服", lang="zh",
+                                      g=None, root_tag="GER", event_id="germany.22",
+                                      from_tag="LIT")
         self.assertIn("立陶宛", out)
         self.assertNotIn("[", out)
 
@@ -422,9 +423,13 @@ class TestBug3LocMacros(unittest.TestCase):
 
     def test_3l2_resolved_from_from_leader_is_used(self):
         """作用域解析出来时必须用该国的领导人，而不是 ROOT 的。"""
-        out = EW.resolve_loc_text("[From.From.GetLeader]", lang="zh", g=None,
-                                  root_tag="GER", event_id="country_capitulated.0",
-                                  from_tag="POL", from_from_tag="SOV")
+        with mock.patch.dict(EW._COUNTRY_LEADER_CACHE, {"SOV": {"stalinism": "SOV_iosif_stalin"}}), \
+             mock.patch.object(EW, "_lookup_event_loc_fallback",
+                               side_effect=lambda k, lg: {"SOV_iosif_stalin": "约瑟夫·斯大林"}.get(k)):
+            out = EW.resolve_loc_text("[From.From.GetLeader]", lang="zh", g=None,
+                                      root_tag="GER", event_id="country_capitulated.0",
+                                      from_tag="POL", from_from_tag="SOV")
+        self.assertIn("斯大林", out)
         self.assertNotIn("[", out)
         self.assertNotIn("另一位领导人", out)
 
@@ -464,9 +469,14 @@ class TestBug3LocMacros(unittest.TestCase):
             self.assertTrue(str(v).strip(), name)
 
     def test_dollar_refs_still_expand(self):
-        out = EW.resolve_loc_text("$country_capitulated.0.t$", lang="zh", g=None,
-                                  root_tag="GER")
+        with mock.patch.object(
+            EW, "_load_full_loc",
+            return_value={"country_capitulated.0.t": "[Root.GetName]已经停止抵抗"},
+        ):
+            out = EW.resolve_loc_text("$country_capitulated.0.t$", lang="zh", g=None,
+                                      root_tag="GER")
         self.assertNotIn("$", out)
+        self.assertIn("已经停止抵抗", out)
 
     def test_3n_shared_character_file_does_not_pollute_country_leaders(self):
         """Warlords_China.txt 里的 SIK_/YUN_ 角色绝不能污染 CHI 领导人表。"""

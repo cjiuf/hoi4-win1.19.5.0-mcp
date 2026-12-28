@@ -787,8 +787,31 @@ def _retest11_p2_3_lar_news_1_recommendation():
         politics=lambda tag=None: {"ruling_ideology": "fascism"},
         country=lambda tag: (_ for _ in ()).throw(KeyError(tag)),
     )
-    orig_pend, orig_make, orig_ce = EW.pending, EW.make_select_option, EW.can_execute
+    fake_lar_db = {
+        "lar_news.1": {
+            "kind": "news_event", "file": "events/LAR_NewsEvents.txt", "picture": None,
+            "major": True, "hidden": False, "fire_only_once": False,
+            "title": "lar_news.1.t_franco", "title_zh": "国民军在西班牙内战中获胜", "title_en": "Nationalist Victory",
+            "desc": "lar_news.1.desc_franco", "desc_zh": "", "desc_en": "",
+            "options": [
+                {"name": "lar_news.1.a", "name_zh": "选项1", "name_en": "Opt 1", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("country_exists", "SPB"), ("SPB", [("has_capitulated", "no")]), ("NOT", [("tag", "SPB")]), ("NOT", [("original_tag", "SPR")]), ("has_government", "neutrality")]},
+                {"name": "lar_news.1.b", "name_zh": "选项2", "name_en": "Opt 2", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("country_exists", "SPB"), ("SPB", [("has_capitulated", "no")]), ("NOT", [("tag", "SPB")]), ("NOT", [("original_tag", "SPR")]), ("NOT", [("has_government", "neutrality")])]},
+                {"name": "lar_news.1.c", "name_zh": "选项3", "name_en": "Opt 3", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("OR", [("AND", [("tag", "GER"), ("has_government", "fascism")]), ("AND", [("tag", "ITA"), ("has_government", "fascism")])]), ("NOT", [("original_tag", "SPR")]), ("country_exists", "SPA"), ("SPA", [("has_capitulated", "no")]), ("NOT", [("tag", "SPA")])]},
+                {"name": "news.28.a", "name_zh": "选项4", "name_en": "Opt 4", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("NOT", [("AND", [("tag", "GER"), ("has_government", "fascism")]), ("AND", [("tag", "ITA"), ("has_government", "fascism")]), ("tag", "SOV")]), ("NOT", [("original_tag", "SPR")]), ("country_exists", "SPA"), ("SPA", [("has_capitulated", "no")]), ("NOT", [("tag", "SPA")])]},
+                {"name": "lar_news.1.e", "name_zh": "选项5", "name_en": "Opt 5", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("tag", "SOV"), ("country_exists", "SPA"), ("SPA", [("has_capitulated", "no")]), ("NOT", [("tag", "SPA")]), ("NOT", [("original_tag", "SPR")])]},
+                {"name": "lar_news.1.f", "name_zh": "选项6", "name_en": "Opt 6", "ai_chance": "", "trigger": "", "effects": [],
+                 "trigger_raw": [("OR", [("tag", "SPA"), ("tag", "SPB")])]},
+            ],
+        }
+    }
+    orig_pend, orig_make, orig_ce, orig_ldb = EW.pending, EW.make_select_option, EW.can_execute, EW.load_db
     try:
+        EW.load_db = lambda: fake_lar_db
         EW.pending = lambda g_: [{"slot": 1, "event_id": "lar_news.1", "event_ptr": "0x15e50001000"}]
         EW.make_select_option = lambda g_, slot_, eptr_, idx_, name_: 0x15e50002000
         EW.can_execute = lambda g_, cmd_: True
@@ -800,7 +823,7 @@ def _retest11_p2_3_lar_news_1_recommendation():
               (r_lar.get("recommended"), r_lar.get("recommendation_basis"),
                [(o["index"], o["applicable"]) for o in r_lar.get("options", [])]))
     finally:
-        EW.pending, EW.make_select_option, EW.can_execute = orig_pend, orig_make, orig_ce
+        EW.pending, EW.make_select_option, EW.can_execute, EW.load_db = orig_pend, orig_make, orig_ce, orig_ldb
 
 
 def test_retest11_all_fixes():

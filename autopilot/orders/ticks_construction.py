@@ -5,15 +5,18 @@ from __future__ import annotations
 from .predicates import eval_predicate
 
 
+_DEFAULT_SLOT_BUILDINGS = frozenset({
+    "industrial_complex", "arms_factory", "dockyard",
+    "synthetic_refinery", "fuel_silo", "rocket_site", "nuclear_reactor",
+})
+
+
 def _load_slot_buildings():
     try:
         import statemeta as _sm
-        return _sm._load_slot_buildings()
+        return _sm._load_slot_buildings() or set(_DEFAULT_SLOT_BUILDINGS)
     except Exception:
-        return {
-            "industrial_complex", "arms_factory", "dockyard",
-            "synthetic_refinery", "fuel_silo", "rocket_site", "nuclear_reactor",
-        }
+        return set(_DEFAULT_SLOT_BUILDINGS)
 
 
 def _select_states_for_building(g, tag, building, state_strategy, count=5, already_queued=None):

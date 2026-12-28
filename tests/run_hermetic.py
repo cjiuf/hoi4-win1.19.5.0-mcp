@@ -20,11 +20,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS_DIR = os.path.join(ROOT, "tests")
 
 
-def run_unittest_suite(verbosity: int = 2) -> unittest.TestResult:
-    if ROOT not in sys.path:
+CROSS_PLATFORM_DIRS = ("abi", "game_model", "autopilot")
+
+
+def run_unittest_suite(verbosity: int = 2, cross_platform: bool = False) -> unittest.TestResult:
+    # 始终剔除 tests/ 目录并置顶仓库根目录 ROOT，防止 tests/game_model 与 tests/autopilot 遮蔽顶层生产包
+    sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != TESTS_DIR]
+    if not sys.path or os.path.abspath(sys.path[0]) != ROOT:
+        sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != ROOT]
         sys.path.insert(0, ROOT)
     loader = unittest.TestLoader()
-    suite = loader.discover(TESTS_DIR, pattern="test_*.py", top_level_dir=ROOT)
+    if cross_platform:
+        suite = unittest.TestSuite()
+        for sub in CROSS_PLATFORM_DIRS:
+            suite.addTests(loader.discover(os.path.join(TESTS_DIR, sub), pattern="test_*.py", top_level_dir=ROOT))
+    else:
+        suite = loader.discover(TESTS_DIR, pattern="test_*.py", top_level_dir=ROOT)
     runner = unittest.TextTestRunner(verbosity=verbosity)
     return runner.run(suite)
 
@@ -53,6 +64,7 @@ def run_legacy_scripts(env: dict) -> tuple[int, list[tuple[str, int, str]]]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="运行零依赖纯逻辑离线回归测试")
     ap.add_argument("--with-legacy", action="store_true", help="同时运行 research/windows/test_*.py 全部旧回归脚本")
+    ap.add_argument("--cross-platform", action="store_true", help="仅运行跨平台纯逻辑套件（abi/game_model/autopilot），供非 Windows CI 使用")
     ap.add_argument("--no-pickle", action="store_true", help="全局强制 HOI4_NO_PICKLE=1（注意：依赖本地未入库 evdb_win.pkl 的用例将拒载）")
     ap.add_argument("-q", "--quiet", action="store_true", help="精简输出")
     ns = ap.parse_args(argv)
@@ -67,7 +79,7 @@ def main(argv=None) -> int:
         if ns.no_pickle:
             os.environ["HOI4_NO_PICKLE"] = "1"
         try:
-            res = run_unittest_suite(verbosity=1 if ns.quiet else 2)
+            res = run_unittest_suite(verbosity=1 if ns.quiet else 2, cross_platform=ns.cross_platform)
             ok_unit = res.wasSuccessful()
         finally:
             if old_state is None:

@@ -8,12 +8,18 @@ import sys
 import tempfile
 import unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS_DIR)
 CALLING = os.path.join(ROOT, "calling")
 MCP_DIR = os.path.join(ROOT, "mcp")
-for p in (ROOT, CALLING, MCP_DIR):
+# 始终确保仓库根目录 ROOT 位于 sys.path[0] 且剔除 tests/，避免 tests/game_model 遮蔽顶层 game_model 包
+sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != TESTS_DIR]
+if not sys.path or os.path.abspath(sys.path[0]) != ROOT:
+    sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != ROOT]
+    sys.path.insert(0, ROOT)
+for p in (CALLING, MCP_DIR):
     if p not in sys.path:
-        sys.path.insert(0, p)
+        sys.path.append(p)
 
 import game as game_mod
 import server as MCP

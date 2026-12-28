@@ -411,16 +411,38 @@ class TestStage1Fixes20261207(unittest.TestCase):
                 return []
 
         lg = _LocG()
-        for raw, eid in [
-            ("加强[GetStrengthenKriegsmarineName]", None),
-            ("建设[GetAutobahnName]", None),
-            ("[GetKfdWagenNames]", None),
-            ("建立[GetReichsWerkeName]", None),
-            ("[FROM.GetNameDefCap]取缔德意志国家社会主义工人党", "AUS_political_events.15"),
-            ("[FROM.GetName]寻求投资；[SOU.GetAdjective]/[FROM.GetNonIdeologyName]", "AFG_political_events.20"),
-        ]:
-            out = EW.resolve_loc_text(raw, lang="zh", g=lg, root_tag="GER", event_id=eid)
-            self.assertNotIn("[", out, f"unresolved bracket in {raw!r} -> {out!r}")
+        fake_sdefs = {
+            "GetStrengthenKriegsmarineName": [("", "GER_strengthen_kriegsmarine_loc")],
+            "GetAutobahnName": [("", "GER_autobahn_loc")],
+            "GetKfdWagenNames": [("", "GER_kdf_wagen_loc")],
+            "GetReichsWerkeName": [("", "GER_reichswerke_loc")],
+        }
+        fake_loc = {
+            "GER_strengthen_kriegsmarine_loc": "海军力量",
+            "GER_autobahn_loc": "帝国高速公路",
+            "GER_kdf_wagen_loc": "国民轿车工厂",
+            "GER_reichswerke_loc": "帝国工业集团",
+            "AUS_DEF": "奥地利",
+            "AUS": "奥地利",
+            "AFG_DEF": "阿富汗",
+            "AFG": "阿富汗",
+        }
+        orig_sdefs = EW._load_scripted_loc_defs()
+        orig_loc = EW._load_full_loc("zh")
+        sdefs_merged = {**fake_sdefs, **(orig_sdefs or {})}
+        loc_merged = {**fake_loc, **(orig_loc or {})}
+        with mock.patch("events_sub.loc_resolve._load_scripted_loc_defs", return_value=sdefs_merged), \
+             mock.patch.object(EW, "_load_full_loc", return_value=loc_merged):
+            for raw, eid in [
+                ("加强[GetStrengthenKriegsmarineName]", None),
+                ("建设[GetAutobahnName]", None),
+                ("[GetKfdWagenNames]", None),
+                ("建立[GetReichsWerkeName]", None),
+                ("[FROM.GetNameDefCap]取缔德意志国家社会主义工人党", "AUS_political_events.15"),
+                ("[FROM.GetName]寻求投资；[SOU.GetAdjective]/[FROM.GetNonIdeologyName]", "AFG_political_events.20"),
+            ]:
+                out = EW.resolve_loc_text(raw, lang="zh", g=lg, root_tag="GER", event_id=eid)
+                self.assertNotIn("[", out, f"unresolved bracket in {raw!r} -> {out!r}")
 
         # 2) inspect(topic='decisions') 过滤不可见危机模板与未满足 visible 的 GER_plan_z
         class _DecG:

@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """阶段 3 WP0 单元测试：WinCommandPipeline 与 PE 精确版本安全门禁（纯离线零注入）。"""
+import json
 import os
 import struct
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -70,9 +72,32 @@ class _MockLiveProc:
 class TestWinPipelineAndVersionGate(unittest.TestCase):
     def setUp(self):
         self._old_env = os.environ.get("HOI4_ALLOW_UNVERIFIED_VERSION")
+        self._old_profile_env = os.environ.get("HOI4_PROFILE")
+        self._tmp_dir = None
         os.environ.pop("HOI4_ALLOW_UNVERIFIED_VERSION", None)
         _wp.clear_version_cache()
         prof = _profile.load()
+        if prof is None:
+            # 干净离线 CI 无本地 hoi4_recalc 产物时，自动注入合成 PE Profile 夹具以完整覆盖门禁逻辑
+            self._tmp_dir = tempfile.TemporaryDirectory()
+            fake_path = os.path.join(self._tmp_dir.name, "profile_ci_synthetic.json")
+            fake_prof = {
+                "schema_version": 2,
+                "pe": {
+                    "path": "hoi4.exe",
+                    "image_base": 0x140000000,
+                    "size_of_image": 0x38A3000,
+                    "timestamp": 0x69E60681,
+                    "build_id": "CI Synthetic 1.19.5.0",
+                },
+                "anchors": {},
+                "commands": {},
+            }
+            with open(fake_path, "w", encoding="utf-8") as fh:
+                json.dump(fake_prof, fh)
+            os.environ["HOI4_PROFILE"] = fake_path
+            _profile.reset_cache()
+            prof = _profile.load()
         self.assertIsNotNone(prof, "默认 profile 应当可加载")
         pe = prof["pe"]
         self.good_ts = int(pe["timestamp"])
@@ -85,6 +110,14 @@ class TestWinPipelineAndVersionGate(unittest.TestCase):
             os.environ.pop("HOI4_ALLOW_UNVERIFIED_VERSION", None)
         else:
             os.environ["HOI4_ALLOW_UNVERIFIED_VERSION"] = self._old_env
+        if self._tmp_dir is not None:
+            if self._old_profile_env is None:
+                os.environ.pop("HOI4_PROFILE", None)
+            else:
+                os.environ["HOI4_PROFILE"] = self._old_profile_env
+            _profile.reset_cache()
+            self._tmp_dir.cleanup()
+            self._tmp_dir = None
         _wp.clear_version_cache()
 
     def test_exact_match_passes_and_caches(self):
@@ -129,7 +162,8 @@ class TestWinPipelineAndVersionGate(unittest.TestCase):
         h._inj = None
         h._lock = None
 
-        with mock.patch("api.Injector") as mock_inj, \
+        with mock.patch.object(sys, "platform", "win32"), \
+             mock.patch("api.Injector") as mock_inj, \
              mock.patch("xlock.FileLock") as mock_lock:
             with self.assertRaises(_wp.VersionMismatchError):
                 h.attach()
@@ -142,13 +176,14 @@ class TestWinPipelineAndVersionGate(unittest.TestCase):
         proc = _MockLiveProc(self.bad_hdr)
         g = type("LiveLikeGame", (), {"p": proc})()
 
-        with self.assertRaises(_wp.VersionMismatchError):
-            _cmdwin.set_game_speed(g, 3)
-        self.assertEqual(proc.writes, [], "被版本门禁拦截后严禁写入任何内存")
+        with mock.patch.object(sys, "platform", "win32"):
+            with self.assertRaises(_wp.VersionMismatchError):
+                _cmdwin.set_game_speed(g, 3)
+            self.assertEqual(proc.writes, [], "被版本门禁拦截后严禁写入任何内存")
 
-        with self.assertRaises(_wp.VersionMismatchError):
-            _session.pause(g, paused=True)
-        self.assertEqual(proc.writes, [], "被版本门禁拦截后严禁写入暂停字节")
+            with self.assertRaises(_wp.VersionMismatchError):
+                _session.pause(g, paused=True)
+            self.assertEqual(proc.writes, [], "被版本门禁拦截后严禁写入暂停字节")
 
         # 纯只读 get_game_speed 必须保持放行
         self.assertEqual(_cmdwin.get_game_speed(g), 2)
@@ -254,15 +289,16 @@ class TestWinPipelineAndVersionGate(unittest.TestCase):
 
         g = _LiveGame()
         plan = {"actions": [{"op": "set_focus", "args": {"key": "GER_rhineland"}}]}
-        with mock.patch.object(
-            _prof,
-            "verify_live_process",
-            return_value={
-                "status": "mismatch",
-                "live": {"timestamp": 0x70000000, "size_of_image": 0x3900000},
-                "profile": {"timestamp": 0x69E60681, "size_of_image": 0x38A3000},
-            },
-        ):
+        with mock.patch.object(sys, "platform", "win32"), \
+             mock.patch.object(
+                _prof,
+                "verify_live_process",
+                return_value={
+                    "status": "mismatch",
+                    "live": {"timestamp": 0x70000000, "size_of_image": 0x3900000},
+                    "profile": {"timestamp": 0x69E60681, "size_of_image": 0x38A3000},
+                },
+             ):
             res = _te.execute_plan(g, plan, dry_run=False, persist_state=False)
         self.assertFalse(res["ok"])
         self.assertEqual(res.get("blocked_by"), "version_mismatch")

@@ -64,6 +64,8 @@ def _build_steps(ns: argparse.Namespace) -> Tuple[List[Tuple[str, List[str], dic
     ])
 
     hermetic_cmd = [py, "tests/run_hermetic.py", "-q"]
+    if ns.cross_platform:
+        hermetic_cmd.append("--cross-platform")
     if not ns.no_legacy:
         hermetic_cmd.append("--with-legacy")
     steps.append(("hermetic", hermetic_cmd, base_env))
@@ -116,6 +118,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--with-pyflakes", action="store_true", help="额外检查 L0-L4 核心包 pyflakes 零警告")
     ap.add_argument("--with-rust", action="store_true", help="额外运行全部 3 个 Rust crate 的 cargo test")
     ap.add_argument("--no-legacy", action="store_true", help="跳过 research/windows/test_*.py 旧回归脚本")
+    ap.add_argument("--cross-platform", action="store_true", help="仅运行跨平台纯逻辑套件（供非 Windows CI 验证零导入硬锁与 L0-L3 契约）")
     ap.add_argument("--fail-fast", action="store_true", help="任一步骤失败后立即中止")
     ap.add_argument("-v", "--verbose", action="store_true", help="实时透传子命令完整输出")
     ns = ap.parse_args(argv)

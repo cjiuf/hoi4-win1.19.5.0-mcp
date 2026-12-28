@@ -77,38 +77,56 @@ class TestAutopilotSoakAndFixes20261126(AutopilotTestBase):
     def test_soak20261126_s4_obsolete_requires_active_variant_and_researched_slot_done(self):
         import equipmeta as _em
 
+        fake_eq_data = {
+            "version": _em._CACHE_VERSION,
+            "equipments": {
+                "artillery_equipment_1": {
+                    "key": "artillery_equipment_1", "archetype": "artillery_equipment",
+                    "parent": None, "year": 1936, "visual_level": 0,
+                    "stats": {"soft_attack": 25.0}, "types": ["artillery"],
+                },
+                "artillery_equipment_2": {
+                    "key": "artillery_equipment_2", "archetype": "artillery_equipment",
+                    "parent": "artillery_equipment_1", "year": 1939, "visual_level": 1,
+                    "stats": {"soft_attack": 30.0}, "types": ["artillery"],
+                },
+            },
+            "tech_to_eq": {"artillery1": ["artillery_equipment_2"]},
+            "eq_to_tech": {"artillery_equipment_2": "artillery1"},
+        }
         lines = [{
             "index": 2, "equipment": "artillery_equipment_1", "factories": 14,
             "output_per_day": 45.0, "output_units_per_day": 12.8, "unit_cost": 3.5,
             "class": "CMilitaryProductionLine",
         }]
         avail_no_art2 = ["infantry_equipment_1", "artillery_equipment_1"]
-        # artillery_equipment_2 不在 PS_VARIANTS_ACTIVE 时，默认绝不可伪造幽灵 OBSOLETE_LINE
-        self.assertEqual(_em.check_tech_unlocks_obsolete(["artillery1"], lines, avail_no_art2), [])
-        # 当 artillery_equipment_2 真正进入 PS_VARIANTS_ACTIVE 时才正常报警
-        hits_real = _em.check_tech_unlocks_obsolete(["artillery1"], lines, avail_no_art2 + ["artillery_equipment_2"])
-        self.assertEqual(len(hits_real), 1)
-        self.assertEqual(hits_real[0]["upgrade_to"], "artillery_equipment_2")
+        with mock.patch.object(_em, "load", return_value=fake_eq_data):
+            # artillery_equipment_2 不在 PS_VARIANTS_ACTIVE 时，默认绝不可伪造幽灵 OBSOLETE_LINE
+            self.assertEqual(_em.check_tech_unlocks_obsolete(["artillery1"], lines, avail_no_art2), [])
+            # 当 artillery_equipment_2 真正进入 PS_VARIANTS_ACTIVE 时才正常报警
+            hits_real = _em.check_tech_unlocks_obsolete(["artillery1"], lines, avail_no_art2 + ["artillery_equipment_2"])
+            self.assertEqual(len(hits_real), 1)
+            self.assertEqual(hits_real[0]["upgrade_to"], "artillery_equipment_2")
 
-        # TurnLoop: artillery1 从槽中离开但不在 g.researched()（中途换槽/取消）绝不触发 OBSOLETE_LINE
-        self.g.prod_lines = list(lines)
-        self.g._active_variant_names = lambda tag=None: avail_no_art2 + ["artillery_equipment_2"]
-        self.g.slots = [{"slot": 0, "researching": "artillery1", "slot_busy": True, "slot_done": False}]
-        self.g.researched_set = {"gw_artillery"}  # artillery1 尚未真正完成
-        step_i = [0]
+            # TurnLoop: artillery1 从槽中离开但不在 g.researched()（中途换槽/取消）绝不触发 OBSOLETE_LINE
+            self.g.prod_lines = list(lines)
+            self.g._active_variant_names = lambda tag=None: avail_no_art2 + ["artillery_equipment_2"]
+            self.g.slots = [{"slot": 0, "researching": "artillery1", "slot_busy": True, "slot_done": False}]
+            self.g.researched_set = {"gw_artillery"}  # artillery1 尚未真正完成
+            step_i = [0]
 
-        def _fake_sleep(_s):
-            step_i[0] += 1
-            self.g.advance_days(2)
-            if step_i[0] == 1:
-                self.g.slots = [{"slot": 0, "researching": "radio", "slot_busy": True, "slot_done": False}]
+            def _fake_sleep(_s):
+                step_i[0] += 1
+                self.g.advance_days(2)
+                if step_i[0] == 1:
+                    self.g.slots = [{"slot": 0, "researching": "radio", "slot_busy": True, "slot_done": False}]
 
-        with mock.patch("time.sleep", side_effect=_fake_sleep), \
-             mock.patch.object(RD, "check_unpause_gate", return_value=None), \
-             mock.patch.object(RD, "evaluate", return_value={"has_blocking": False, "blocking": [], "acked": []}):
-            tl = TL.TurnLoop(self.g, poll=0.01)
-            w = tl.wait(max_days=2, timeout_seconds=5, signals=("research",),
-                        pause_on_wake=False, respect_red_dots=True, autopilot=False)
+            with mock.patch("time.sleep", side_effect=_fake_sleep), \
+                 mock.patch.object(RD, "check_unpause_gate", return_value=None), \
+                 mock.patch.object(RD, "evaluate", return_value={"has_blocking": False, "blocking": [], "acked": []}):
+                tl = TL.TurnLoop(self.g, poll=0.01)
+                w = tl.wait(max_days=2, timeout_seconds=5, signals=("research",),
+                            pause_on_wake=False, respect_red_dots=True, autopilot=False)
         self.assertFalse(any("OBSOLETE_LINE" in str(r) for r in w.get("woke_because") or ()), w)
 
     # 4. 长跑 §5: 和平会议已执行 done 且条约已应用 (+0xDD=1, +0x1C8>0, +0x1F8=0) 时不再报 open=True

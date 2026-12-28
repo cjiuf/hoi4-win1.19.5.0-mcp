@@ -193,7 +193,7 @@ _BUILTIN_LAW_SLOTS = {
     "economy": (
         "undisturbed_isolation", "isolation", "civilian_economy",
         "low_economic_mobilisation", "partial_economic_mobilisation",
-        "war_economy", "autarkic_economy", "tot_economic_mobilisation",
+        "war_economy", "tot_economic_mobilisation",
         "totaler_krieg_economy",
     ),
     "mobilization_laws": (
@@ -203,6 +203,7 @@ _BUILTIN_LAW_SLOTS = {
     ),
     "trade_laws": (
         "free_trade", "export_focus", "limited_exports", "closed_economy",
+        "autarkic_economy",
     ),
 }
 
