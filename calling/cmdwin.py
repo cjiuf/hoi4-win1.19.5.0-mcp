@@ -166,5 +166,14 @@ _PRIVATE_EXPORTS = (
     _handle_block, _i32buf, _tag_block,
 )
 
-# 向 L0 engine_abi.command 注册默认 Windows 命令通道（依赖反转，彻底消除反向 import 环）
+# 向 L0 engine_abi.command 注册默认 Windows 命令通道与惰性 PE Profile 加载器（依赖反转，彻底消除反向 import 环）
 _register_default_backend(_sys.modules[__name__])
+from engine_abi.transport import register_profile_loader as _register_profile_loader
+
+
+def _load_profile_for_transport():
+    prof_mod = _OW._load_local_profile()
+    return prof_mod.load() if prof_mod is not None else None
+
+
+_register_profile_loader(_load_profile_for_transport)

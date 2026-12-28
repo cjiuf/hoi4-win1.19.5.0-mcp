@@ -1,6 +1,6 @@
-# 安装与挂载（SiliconOKW / Windows HOI4 1.19.5.0）
+# 安装与挂载（IronCouncil / Windows HOI4 1.19.5.0）
 
-这份文档只讲**怎么把它跑起来**。项目介绍与未完成功能见 [`README.md`](README.md)。
+这份文档只讲**怎么把它跑起来**。项目介绍与全量能力见 [`README.md`](README.md)。
 
 ---
 
@@ -15,7 +15,7 @@
 | 依赖 | `numpy`、`Pillow`（见 `requirements.txt`） |
 
 ```powershell
-cd <解压目录>
+cd <仓库目录>
 python -m pip install -r requirements.txt
 ```
 
@@ -25,111 +25,101 @@ python -m pip install -r requirements.txt
 setx HOI4_PATH "D:\SteamLibrary\steamapps\common\Hearts of Iron IV"
 ```
 
+### 推荐：构建 Rust 原生组件（进程内 DLL 通道 + 多核扫描加速）
+
+```powershell
+# 多核只读扫描加速（可选，缺失自动回退 Python/numpy）
+powershell -File native/hoi4_fastmem/build_win.ps1
+
+# 进程内极简 2-Hook DLL（输出 tools/win/hoi4_bridge.dll）
+# 启用后单人 MCP 可享 0 挂起线程、~27 µs 落令与暂停态 0 偷跑时间，同时支持多国 Arena 对战
+powershell -File native/hoi4_bridge/build_win.ps1
+```
+
 ---
 
 ## 2. 目录
 
 ```
-calling/          L1 核心调用层、独立命令封装与命令表/符号表
-mcp/server.py     L4 MCP 服务端（Full 191 合规工具 + 15 debug 隐藏 / --compact 5 工具模式）
-mcp/tools/        Full 模式工具按域实现（共 206 工具）
-engine_abi/       L0 声明式 ABI、版本门禁、能力域熔断与 CommandRunner/dispatch_command
-game_model/       L1 领域服务（MIO/占领/海军/特别工程/演习/子学说）与 @operation 注册表
-autopilot/        L2 红点门禁 / turnloop / Standing Orders
-mcp_server/       L3 运行时桥接与 Compact 5 工具实现（92 动作 / 32 深查）
-clausewitz.py     入口：python clausewitz.py serve [--compact]
-tools/            分发打包（build_bundle.py）与表生成（generate_tables.py）
-native/           可选 Rust 扫描扩展与偏移校验源码
+engine_abi/       L0 声明式 ABI（788 项跨版本符号 / 100% 活跃 RVA 自动重算）、版本门禁、CommandPipeline 与 transport/ (DLL / winject)
+game_model/       L1 领域服务（MIO/占领/海军/特别工程/演习/子学说/后勤/战术/空军微操/高级外交/租借/国际市场）与 @operation 注册表
+calling/          L1 历史核心内存读写与游戏对象模型（C-L0 -> C-L1 -> C-L2 单向子层）
+autopilot/        L2 红点提醒 / turnloop / Standing Orders / 0-Token 快脑执行器
+arena/            L3 多国异构 LLM 博弈竞技场（Lockstep / Realtime / Web & OBS 观战台）
+mcp_server/       L3 运行时桥接与 Compact 5 工具实现（147 动作 / 32 深查）
+mcp/              L4 零依赖 stdio MCP 服务端（251 Full 工具：236 公开 + 15 debug 隐藏）
+clausewitz.py     统一入口：python clausewitz.py serve [--compact] / arena / doctor / status
+native/           3 个 Rust crate：hoi4_fastmem / hoi4_recalc / hoi4_bridge
 research/         PE 逆向工具链 + WINDOWS_1.19.5.md 反汇编笔记 + 回归测试
 docs/             策略提示词与技术说明
 ```
 
-> `calling/objindex.*`（约 50 MB）、`loc.json.gz`、`evdb_win.*` 这些运行期缓存**故意没带**，
-> 首次用到时会自动重建（几秒到几十秒）。
-> `research/windows/profile_1.19.5.0.json`（约 1.2 MB）是 `hoi4_recalc scan` 生成的本地构建产物，不入库；
-> 缺失时自动回退到 `engine_abi/spec/defaults_1.19.5.0.json` 静态基线。
+> `calling/objindex.*`、`loc.json.gz`、`evdb_win.*` 与 `research/windows/profile_1.19.5.0.json` 均为本地运行/构建产物（不入库）；
+> 首次用到时会自动重建或回退到 `engine_abi/spec/defaults_1.19.5.0.json` 静态基线。
 
 ---
 
 ## 3. 挂到 MCP 客户端
 
-服务端是**标准 stdio JSON-RPC**，入口统一走 `clausewitz.py`：
-
-```powershell
-python <目录>\clausewitz.py serve
-```
+服务端是**标准 stdio JSON-RPC**，入口统一走 `clausewitz.py`。推荐为单人 MCP 加上 `HOI4_TRANSPORT=auto`（优先走 `hoi4_bridge.dll` 零挂起单帧落令，DLL 未构建时自动回退 `winject`）：
 
 ### 3.1 Claude Code
 
 ```powershell
-claude mcp add hoi4 -- python "D:\path\to\SiliconOKW\clausewitz.py" serve --compact
+# Compact 5 工具模式（推荐长局运营）
+claude mcp add hoi4 -e HOI4_TRANSPORT=auto -- python "D:\path\to\IronCouncil\clausewitz.py" serve --compact
+
+# 或 Full 236 公开工具模式
+claude mcp add hoi4 -e HOI4_TRANSPORT=auto -- python "D:\path\to\IronCouncil\clausewitz.py" serve
 ```
 
-或直接写 `%USERPROFILE%\.claude.json`（Full 模式去掉 `"--compact"` 即可）：
+或直接写 `%USERPROFILE%\.claude.json`：
 
 ```json
 {
   "mcpServers": {
     "hoi4": {
       "command": "python",
-      "args": ["D:\\path\\to\\SiliconOKW\\clausewitz.py", "serve", "--compact"],
-      "env": { "HOI4_PATH": "D:\\SteamLibrary\\steamapps\\common\\Hearts of Iron IV" }
+      "args": ["D:\\path\\to\\IronCouncil\\clausewitz.py", "serve", "--compact"],
+      "env": {
+        "HOI4_PATH": "D:\\SteamLibrary\\steamapps\\common\\Hearts of Iron IV",
+        "HOI4_TRANSPORT": "auto"
+      }
     }
   }
 }
 ```
 
-### 3.2 Claude Desktop
+### 3.2 Claude Desktop & 其它客户端
 
-`%APPDATA%\Claude\claude_desktop_config.json`，内容同上。
+配置文件（如 `%APPDATA%\Claude\claude_desktop_config.json`）内容同上；仓库模板见 `mcp/config/windows-claude-code.json` 与 `mcp/config/windows-generic.json`。改完重启客户端即可。
 
-### 3.3 其它客户端（通用）
-
-```json
-{
-  "name": "hoi4",
-  "transport": "stdio",
-  "command": "python",
-  "args": ["<目录>\\clausewitz.py", "serve"],
-  "env": {
-    "HOI4_PATH": "<游戏目录>",
-    "CLAUSEWITZ_CACHE": "<目录>\\calling"
-  }
-}
-```
-
-仓库里也放了模板：`mcp/config/windows-claude-code.json`、`mcp/config/windows-generic.json`。
-
-改完配置**重启客户端**，工具列表里应出现 `hoi4_status`、`hoi4_overview` 等。
+> `HOI4_TRANSPORT` 可选值：
+> - `auto`（推荐）：优先连接 `tools/win/hoi4_bridge.dll`，缺失/不可用时自动回退 `winject`；
+> - `dll`：强制走 DLL，失败直接 Fail-Closed 报错；
+> - `winject`（未设时的默认回退值）：走原有外部远程注入路径。
 
 ---
 
-## 4. 第一次跑：按这个顺序自检
+## 4. 第一次跑：自检顺序
 
-游戏先启动并**读进存档**（主菜单里没有国家对象，工具会报 `could not determine
-the played country`）。
+先启动游戏并**读进单机存档**（主菜单里没有国家对象）：
 
 | 步骤 | 调用 | 期望 |
 |---|---|---|
-| 1 | `hoi4_status` | 有 `pid` / `image_base` / `version: 1.19.5.0` / `player: GER` |
-| 2 | `hoi4_division_selftest`（`debug` 分组，需 `HOI4_MCP_ALLOW_DEBUG=1`） | `ok: true`，`identity_count == tag2index_count` |
-| 3 | `hoi4_research_available` | 返回科技列表（第一次可能要等 10~60 秒建库） |
-| 4 | `hoi4_overview` | 有 alerts、工厂数、师数、生产/建设队列 |
-| 5 | `hoi4_date` | `source` 应为 `clock`；不是就先看第 6 节 |
-
-⚠️ **读档后、解暂停前**必须先 `hoi4_purge_orders`，确认没有 0 师订单。
+| 1 | `hoi4_status` | 返回 `pid` / `image_base` / `version: 1.19.5.0` / `player: GER` |
+| 2 | `hoi4_overview` | 返回工厂、师数、警报、生产/建设队列 |
+| 3 | `hoi4_research_available` | 返回可研科技列表（首次约 10~30 秒建库） |
+| 4 | `hoi4_date` | `source` 应为 `clock`（精确读取 `CGameState+0x468`） |
 
 ---
 
-## 5. 必需的操作纪律
+## 5. 使用说明
 
-1. **游戏窗口必须在前台且未最小化。** 最小化会让整个模拟冻结（实测 5 小时墙钟
-   = 0 游戏日）；而且注入要劫持渲染线程，后台窗口会死在 D3D 恢复里。
-2. **一次只发一个写命令**，发完先 `hoi4_status`（纯读、极便宜）确认进程还活着。
-3. **`-32001 Request timed out` 不等于失败**，务必读回验证再决定是否重发。
-4. 换档 / 读档 / 重开游戏之前，先 `hoi4_clear_front_directive()`，确认
-   `front_directives` 的 `armed_count == 0`、`worker.state == "idle"`。
-5. 控制台命令、`instant_wargoal`、裸 `g.call` 都是作弊/危险路径，正常对局不要用。
+1. **避免最小化游戏窗口**：HOI4 最小化后模拟时钟会冻结；非最小化的后台/失焦窗口默认已放行（尤其是 `HOI4_TRANSPORT=auto|dll` 走进程内主线程回调，不挂起渲染线程）。
+2. **读档后清理空订单**：读档后、解暂停前可执行 `hoi4_purge_orders`，消除历史遗留的 0 师订单（防 `0xB2E62E` 崩溃）。
+3. **切档前停止后台微操**：若开启了 `frontd` 后台矛头微操，切档前先调用 `hoi4_clear_front_directive()`。
+4. **回退 `winject` 模式注意**：未启用 DLL 时，写命令会经外部线程挂起并短暂解暂停排空，建议串行发令并回读验真。
 
 ---
 
@@ -137,18 +127,15 @@ the played country`）。
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `hoi4 process not found` | 游戏没开，或进程名不是 `hoi4.exe`；也可能是别的用户启动的 |
+| `hoi4 process not found` | 游戏未启动，或进程名不是 `hoi4.exe`，或与客户端不在同一用户权限级别 |
 | `could not determine the played country` | 还在主菜单/载入中，读档完成后再调 |
-| `VirtualAllocEx failed, GetLastError=5` | **进程已经死了**，不是权限问题，别重试 |
-| `ReadProcessMemory(...) 299` | `ERROR_PARTIAL_COPY` = 目标进程已退出 |
-| `hoi4_date.source` 不是 `clock` | 时钟地址没锁定，日期可能滞后；别拿它做日期门 |
-| `pause_in_hours` 报 `stalled` / `clock_unreliable` | 窗口最小化，或 game.log 成批刷新导致跳变；降到 1~2 速重试 |
-| 工具列表是空的 | 客户端没重启，或 `clausewitz.py` 路径写错（要用绝对路径） |
-| 中文乱码 | 终端编码问题，工具输出本身是 UTF-8 |
+| `未找到 DLL 文件: .../hoi4_bridge.dll` | 先运行 `native/hoi4_bridge/build_win.ps1`，或改用 `HOI4_TRANSPORT=auto` / `winject` |
+| `VirtualAllocEx failed, GetLastError=5` / `299` | 目标游戏进程已退出或重启；重新进入存档后客户端会自动自愈重连 |
+| `pause_in_hours` 报 `stalled` | 游戏窗口被最小化导致模拟时钟停摆，还原窗口即可 |
+| 工具列表为空 | 客户端未重启，或 `clausewitz.py` 路径未写绝对路径 |
 
 ---
 
 ## 7. 卸载
 
-不写注册表、不改游戏文件。删掉目录、移除客户端配置里的 `hoi4` 条目即可。
-运行期只会在 `calling/` 下留几个 json/json.gz 缓存（不要提交）。
+不写注册表、不改游戏本体文件。删掉目录并移除 MCP 客户端配置里的 `hoi4` 条目即可。

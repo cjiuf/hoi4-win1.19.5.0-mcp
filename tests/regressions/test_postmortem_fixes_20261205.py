@@ -330,13 +330,19 @@ class TestPostmortemFixes20261205(unittest.TestCase):
             self.assertEqual(len(dep_calls), 1)
             self.assertFalse(dep_calls[0][1].get("fill_reserve_hubs"))
 
-            # 和平态下同等悬殊比值依然判 suicidal 并拒绝 execute
+            # 和平态下同等悬殊比值判 suicidal，默认放行执行；仅当显式 allow_understrength=False 时拦阻
             peace_diplo = dict(fake_diplo, diplomatic_blockers=[])
             with mock.patch.object(DIP, "war_escalation_forecast", return_value=peace_diplo):
-                res_p = MC.plan_front_allocation(_FakeG(), "SOV", execute=True)
-            self.assertFalse(res_p["ok"])
-            self.assertEqual(res_p["verdict"], "suicidal")
-            self.assertEqual(res_p["blocked_by"], "suicidal_allocation")
+                res_p_default = MC.plan_front_allocation(_FakeG(), "SOV", execute=True)
+                res_p_strict = MC.plan_front_allocation(
+                    _FakeG(), "SOV", execute=True, allow_understrength=False
+                )
+            self.assertTrue(res_p_default["ok"])
+            self.assertTrue(res_p_default["executed"])
+            self.assertEqual(res_p_default["verdict"], "suicidal")
+            self.assertFalse(res_p_strict["ok"])
+            self.assertEqual(res_p_strict["verdict"], "suicidal")
+            self.assertEqual(res_p_strict["blocked_by"], "suicidal_allocation")
 
     # ------------------------------------------------------------------ T7 + T10
     def test_t7_ack_budget_force_override_and_t10_front_collapse(self):

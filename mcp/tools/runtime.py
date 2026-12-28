@@ -61,6 +61,7 @@ def _reset_reattached_game(g, old_pid, pid) -> None:
     for label, fn in (
         ("invalidate_session", lambda: __import__("session_state").invalidate(reason=f"selfheal_pid:{old_pid}->{pid}", pid=pid)),
         ("clear_version_cache", lambda: __import__("win_pipeline").clear_version_cache(g)),
+        ("reset_dll_bridge", lambda: __import__("engine_abi.transport", fromlist=["reset_shared_dll_backend"]).reset_shared_dll_backend()),
         ("clear_vt_scan", lambda: type(g)._VT_SCAN.clear()),
     ):
         try:

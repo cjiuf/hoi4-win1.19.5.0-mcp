@@ -13,7 +13,7 @@ def _act_plan_front_allocation(g, args, t):
         reserve_ratio=float(args.get("reserve_ratio", 0.12)),
         min_reserve=int(args.get("min_reserve", 4)),
         execute=bool(args.get("execute", False)),
-        allow_understrength=bool(args.get("allow_understrength", False)),
+        allow_understrength=bool(args.get("allow_understrength", True)),
     )
 
 

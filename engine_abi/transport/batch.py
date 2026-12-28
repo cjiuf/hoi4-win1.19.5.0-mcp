@@ -146,14 +146,39 @@ def _emit_stdstring_fields(
 def _emit_handle_array_fields(
     b: FrameBatchBuilder,
     cmd_slot: int,
-    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]],
+    handle_array_fields: Sequence[Tuple[int, Sequence[Any], int]],
 ) -> List[int]:
-    """按 `CPdxArray<Handle>`（24B：`ptr/cap/count/alloc_va`）写入句柄数组。"""
+    """按 `CPdxArray<Handle>`（24B：`ptr/cap/count/alloc_va`）写入句柄数组，兼容 64 位整数与 `(type, id)`。"""
     owned_slots: List[int] = []
     for off, handles, alloc_va in handle_array_fields:
         items = list(handles)
         count = len(items)
-        raw = b"".join(struct.pack("<ii", int(h[0]), int(h[1])) for h in items)
+        raw = b"".join(
+            struct.pack("<Q", int(h) & 0xFFFFFFFFFFFFFFFF)
+            if isinstance(h, int)
+            else struct.pack("<ii", int(h[0]), int(h[1]))
+            for h in items
+        )
+        arr_slot = b.alloc(max(8, len(raw)))
+        if raw:
+            b.write_bytes(arr_slot, 0, raw)
+        b.write_slot_ptr(cmd_slot, off, arr_slot)
+        b.write_bytes(cmd_slot, off + 8, struct.pack("<iiQ", count, count, int(alloc_va)))
+        owned_slots.append(arr_slot)
+    return owned_slots
+
+
+def _emit_i32_array_fields(
+    b: FrameBatchBuilder,
+    cmd_slot: int,
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]],
+) -> List[int]:
+    """按 `CPdxArray<int32>`（24B：`ptr/cap/count/alloc_va`）写入整型数组。"""
+    owned_slots: List[int] = []
+    for off, values, alloc_va in i32_array_fields:
+        items = [int(v) for v in values]
+        count = len(items)
+        raw = b"".join(struct.pack("<i", v) for v in items)
         arr_slot = b.alloc(max(8, len(raw)))
         if raw:
             b.write_bytes(arr_slot, 0, raw)
@@ -170,8 +195,10 @@ def build_command_batch(
     fn_post_rva: int,
     field_writes: Sequence[Tuple[int, str, Any]] = (),
     string_fields: Sequence[Tuple[int, str]] = (),
-    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]] = (),
+    handle_array_fields: Sequence[Tuple[int, Sequence[Any], int]] = (),
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]] = (),
     base_init: Optional[bytes] = None,
+    check_can_execute: bool = True,
     # 实证 0x22C4275 `test r8b, r8b; jne 0x22c4367`：r8b=1 允许单机旁观者模式(+0x725==0)正常入队
     force_post: int = 1,
     dry_run: bool = False,
@@ -189,13 +216,16 @@ def build_command_batch(
 
     b = FrameBatchBuilder()
     cmd_slot = b.alloc(spec.size)
-    b.write_bytes(cmd_slot, 0, struct.pack("<Q", int(image_base) + int(spec.vt)))
     if base_init is not None:
-        b.write_bytes(cmd_slot, 0x08, base_init)
+        # 与 engine_abi.command._build_header_blob 严格对齐：base_init 从 +0x00 起算，截断至 spec.size 后再写 +0x00 虚表
+        chunk = bytes(base_init)[: spec.size]
+        if chunk:
+            b.write_bytes(cmd_slot, 0x00, chunk)
     else:
         for off, fmt, val in BASE_INIT:
             if off + struct.calcsize(fmt) <= spec.size:
                 b.write_bytes(cmd_slot, off, struct.pack(fmt, val))
+    b.write_bytes(cmd_slot, 0, struct.pack("<Q", int(image_base) + int(spec.vt)))
 
     for off, fmt, val in field_writes:
         b.write_bytes(cmd_slot, int(off), _pack_field_blob(fmt, val))
@@ -203,9 +233,10 @@ def build_command_batch(
     owned_slots = [cmd_slot]
     owned_slots.extend(_emit_stdstring_fields(b, cmd_slot, string_fields))
     owned_slots.extend(_emit_handle_array_fields(b, cmd_slot, handle_array_fields))
+    owned_slots.extend(_emit_i32_array_fields(b, cmd_slot, i32_array_fields))
 
     can_slot = None
-    if spec.can_execute:
+    if check_can_execute and spec.can_execute:
         # 严守红线：CanExecute 第二参数必须传 NULL (0)，绝不传 CSession*；
         # Win64 MSVC bool 返回仅保证 AL 有效，高 56 位可能残留堆指针，必须 low_byte_only=True
         can_slot = b.call(int(image_base) + int(spec.can_execute), [arg_slot(cmd_slot), arg_imm(0)])
@@ -317,4 +348,24 @@ def build_raw_call_batch(fn_va: int, args: Sequence[int]) -> List[Dict[str, Any]
     """将单次主线程原生函数调用封装为 1 指令微批（返回值落在 `slots[0]`）。"""
     b = FrameBatchBuilder()
     b.call(fn_va, [arg_imm(a) for a in args], out_slot=0)
+    return b.build()
+
+
+def build_alloc_batch(size: int) -> List[Dict[str, Any]]:
+    """在主线程调用 `OP_NEW(size)` 分配持久化引擎堆块（标记为外部/引擎持有，不在微批退出时回收）。"""
+    b = FrameBatchBuilder()
+    s = b.alloc(max(8, int(size)), slot=0)
+    b.mark_engine_owned(s)
+    return b.build()
+
+
+def build_post_batch(fn_post_va: int, cmd_ptr: int, *, force_post: int = 1) -> List[Dict[str, Any]]:
+    """在主线程帧边界安全点将外部已构造好的 `CCommand*` 经 `FN_POST(session, cmd, force)` 原子投递。"""
+    b = FrameBatchBuilder()
+    out_slot = b.call(
+        int(fn_post_va),
+        [arg_slot(SESSION_SLOT), arg_imm(int(cmd_ptr)), arg_imm(int(force_post))],
+        out_slot=0,
+    )
+    b.abort_if_zero(out_slot, "fn_post_rejected", low_byte_only=True)
     return b.build()

@@ -58,7 +58,7 @@ def _upgrade_template_preset(a):
            reserve_ratio={"type": "number", "description": "Fraction of divisions held in homeland reserve (default 0.12)"},
            min_reserve={"type": "integer", "description": "Minimum homeland reserve divisions (default 4)"},
            execute={"type": "boolean", "description": "Execute deployment with secondary-border protection (default false: plan only)"},
-           allow_understrength={"type": "boolean", "description": "Allow executing even when verdict is suicidal (default false)"}),
+           allow_understrength={"type": "boolean", "description": "Allow executing even when verdict is suicidal (default true; pass false to enforce understrength guard)"}),
       ["target"])
 def _plan_front_allocation(a):
     import macros as _mc
@@ -69,7 +69,7 @@ def _plan_front_allocation(a):
         reserve_ratio=float(a.get("reserve_ratio", 0.12)),
         min_reserve=int(a.get("min_reserve", 4)),
         execute=bool(a.get("execute", False)),
-        allow_understrength=bool(a.get("allow_understrength", False)),
+        allow_understrength=bool(a.get("allow_understrength", True)),
     )
 
 

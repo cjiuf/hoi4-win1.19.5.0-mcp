@@ -2,6 +2,7 @@
 """科研前台守卫、失败归类、单槽启动科研与全槽自动填满 Mixin。"""
 from __future__ import annotations
 
+import os
 import sys
 
 _ENV_FAILURE_CODES = frozenset({"foreground", "process_gone", "timeout", "injector_error"})
@@ -239,9 +240,10 @@ class ResearchStartMixin:
     """科研前台守卫、失败归类、单槽启动科研与全槽自动填满 Mixin。"""
 
     def _check_foreground_guard(self):
-        """纯只读检查游戏窗口是否处于前台（绝不调用 SetForegroundWindow 抢焦点）。
+        """纯只读检查游戏窗口是否最小化（绝不调用 SetForegroundWindow 抢焦点）。
 
-        仅在 Windows 真实进程上拦截；返回 None 表示通过，否则返回 (blocked_by, error, ws)。
+        默认不再因失焦后台窗口拦截（兼容 DLL 零挂起通道与现代多线程协作）；
+        如需旧版前台焦点硬锁，可显式设置 HOI4_REQUIRE_FOREGROUND_FOCUS=1。
         """
         if sys.platform != "win32":
             return None
@@ -258,20 +260,22 @@ class ResearchStartMixin:
         # 纯离线 mock 测试对象无真实句柄且找不到该 pid 的窗口，不误拦截
         if ws.get("hwnd") is None:
             if getattr(proc, "h", None):
-                return ("foreground", "game window not found for pid %d: refusing to hijack the render thread." % pid, ws)
+                return ("foreground", "game window not found for pid %d." % pid, ws)
             return None
         if ws.get("minimized"):
             return (
                 "foreground",
-                "game window is minimized (pid %d): refusing to hijack the render thread. "
-                "Restore and focus 'Hearts of Iron IV' and retry." % pid,
+                "game window is minimized (pid %d): simulation clock is frozen while minimized. "
+                "Restore 'Hearts of Iron IV' and retry." % pid,
                 ws,
             )
-        if ws.get("focused") is False:
+        require_focus = os.environ.get("HOI4_REQUIRE_FOREGROUND_FOCUS", "0").strip().lower() in (
+            "1", "true", "yes", "on"
+        )
+        if require_focus and ws.get("focused") is False:
             return (
                 "foreground",
-                "game window is not in the foreground (pid %d): refusing to hijack the "
-                "render thread. Bring 'Hearts of Iron IV' to the foreground and retry." % pid,
+                "game window is not in the foreground (pid %d) while HOI4_REQUIRE_FOREGROUND_FOCUS=1." % pid,
                 ws,
             )
         return None

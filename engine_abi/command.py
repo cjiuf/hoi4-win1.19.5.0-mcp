@@ -167,6 +167,7 @@ def _run_can_execute(game: Any, cmd_ptr: int, can_exec_rva: Optional[int], backe
 
 _DEFAULT_BACKEND: Any = None
 _DEFAULT_BACKEND_LOADER: Optional[Callable[[], Any]] = None
+_TRANSPORT_ROUTER: Optional[Callable[..., Any]] = None
 
 
 def register_default_backend(backend: Any) -> None:
@@ -181,14 +182,36 @@ def register_default_backend_loader(loader: Callable[[], Any]) -> None:
     _DEFAULT_BACKEND_LOADER = loader
 
 
-def _resolve_backend(backend: Any) -> Any:
+def register_transport_router(router: Callable[..., Any]) -> None:
+    """由 `engine_abi.transport` 主动注册传输层路由函数，保持 `transport -> command` 单向依赖。"""
+    global _TRANSPORT_ROUTER
+    _TRANSPORT_ROUTER = router
+
+
+def _resolve_backend(
+    backend: Any,
+    *,
+    game: Any = None,
+    transport: Optional[str] = None,
+) -> Any:
     global _DEFAULT_BACKEND
-    chosen = backend if backend is not None else _DEFAULT_BACKEND
+    if backend is not None:
+        if game is not None and callable(getattr(backend, "resolve_for_game", None)):
+            return backend.resolve_for_game(game)
+        return backend
+
+    chosen = _DEFAULT_BACKEND
     if chosen is None and _DEFAULT_BACKEND_LOADER is not None:
         loaded = _DEFAULT_BACKEND_LOADER()
         if loaded is not None:
             _DEFAULT_BACKEND = loaded
             chosen = loaded
+
+    if _TRANSPORT_ROUTER is not None:
+        routed = _TRANSPORT_ROUTER(chosen, mode=transport, game=game)
+        if routed is not None:
+            return routed
+
     if chosen is None:
         raise RuntimeError("未注册命令 backend：请先导入 calling.cmdwin 或显式传入 backend")
     return chosen
@@ -267,6 +290,41 @@ def _post_with_hooks(
             post_cleanup_hook(game, cmd_ptr, hook_ctx)
 
 
+def _try_fast_dispatch(
+    game: Any,
+    backend: Any,
+    spec: CommandSpec,
+    *,
+    field_writes: Sequence[Tuple[int, str, Any]],
+    string_fields: Sequence[Tuple[int, str]],
+    handle_array_fields: Sequence[Tuple[int, Sequence[Tuple[int, int]], int]],
+    i32_array_fields: Sequence[Tuple[int, Sequence[int], int]],
+    base_init: Optional[bytes],
+    check_can_execute: bool,
+    verify: Optional[Callable[[], Any]],
+    meta: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """当后端支持单帧原子微批（如 `DllBridgeCommandBackend`）时直走零挂起快通道。"""
+    dispatch_spec = getattr(backend, "dispatch_spec", None)
+    if not callable(dispatch_spec):
+        return None
+    res = dispatch_spec(
+        game,
+        spec,
+        field_writes=field_writes,
+        string_fields=string_fields,
+        handle_array_fields=handle_array_fields,
+        i32_array_fields=i32_array_fields,
+        base_init=base_init,
+        check_can_execute=check_can_execute,
+        dry_run=False,
+    )
+    out = {**res, **meta}
+    if out.get("ok") and callable(verify):
+        out["verified"] = verify()
+    return out
+
+
 def dispatch_command(
     game: Any,
     spec: CommandSpec,
@@ -285,10 +343,11 @@ def dispatch_command(
     pre_post_hook: Optional[Callable[[Any, int], Any]] = None,
     post_cleanup_hook: Optional[Callable[[Any, int, Any], None]] = None,
     backend: Any = None,
+    transport: Optional[str] = None,
     verify: Optional[Callable[[], Any]] = None,
     extra_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """标准化合规命令发射入口（支持版本门禁、自动 attach/detach、钩子与离线 backend 注入）。"""
+    """标准化合规命令发射入口（支持版本门禁、DLL 单帧原子微批、自动 attach/detach、钩子与离线 backend 注入）。"""
     meta = dict(extra_meta or {})
     if dry_run:
         return {
@@ -300,9 +359,23 @@ def dispatch_command(
 
     if verify_version:
         ensure_live_version(game, only_if_live=True)
-    backend = _resolve_backend(backend)
+    backend = _resolve_backend(backend, game=game, transport=transport)
+
+    if pre_post_hook is None and post_cleanup_hook is None:
+        fast = _try_fast_dispatch(
+            game, backend, spec,
+            field_writes=field_writes, string_fields=string_fields,
+            handle_array_fields=handle_array_fields, i32_array_fields=i32_array_fields,
+            base_init=base_init, check_can_execute=check_can_execute,
+            verify=verify, meta=meta,
+        )
+        if fast is not None:
+            return fast
+
+    need_attach = bool(getattr(backend, "requires_game_attach", True))
     own_attach = bool(
         manage_attach
+        and need_attach
         and getattr(game, "_inj", None) is None
         and callable(getattr(game, "attach", None))
         and callable(getattr(game, "detach", None))
@@ -353,15 +426,19 @@ class CommandRunner:
         self,
         backend: Any = None,
         *,
+        transport: Optional[str] = None,
         verify_version: bool = True,
         manage_attach: bool = True,
     ) -> None:
         self.backend = backend
+        self.transport = transport
         self.verify_version = bool(verify_version)
         self.manage_attach = bool(manage_attach)
 
     def dispatch(self, game: Any, spec: CommandSpec, **kwargs: Any) -> Dict[str, Any]:
         kwargs.setdefault("backend", self.backend)
+        if self.transport is not None:
+            kwargs.setdefault("transport", self.transport)
         kwargs.setdefault("verify_version", self.verify_version)
         kwargs.setdefault("manage_attach", self.manage_attach)
         return dispatch_command(game, spec, **kwargs)

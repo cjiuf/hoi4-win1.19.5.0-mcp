@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import sys
 import time
 
@@ -101,7 +102,7 @@ def _state_fingerprint(ctx):
 
 
 def _can_write_live(g):
-    """纯只读前置护栏：实机 Windows 写命令前检查窗口是否在前台（离线 FakeGame 自动放行）。"""
+    """纯只读前置检查：仅拦截已最小化窗口（模拟时钟冻结）；默认放行失焦后台窗口。"""
     if sys.platform != "win32":
         return True, None
     proc = getattr(g, "p", None)
@@ -115,8 +116,11 @@ def _can_write_live(g):
         return True, None
     if ws.get("minimized"):
         return False, "game window is minimized (pid %d); paused autopilot safely" % pid
-    if ws.get("focused") is False:
-        return False, "game window is not in foreground (pid %d); paused autopilot safely" % pid
+    require_focus = os.environ.get("HOI4_REQUIRE_FOREGROUND_FOCUS", "0").strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+    if require_focus and ws.get("focused") is False:
+        return False, "game window is not in foreground (pid %d) while HOI4_REQUIRE_FOREGROUND_FOCUS=1" % pid
     return True, None
 
 

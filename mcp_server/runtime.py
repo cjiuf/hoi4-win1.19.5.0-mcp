@@ -25,3 +25,9 @@ def get_turnengine():
     """返回权威 Compact 回合引擎模块（`mcp_server.compact.runner`）。"""
     from mcp_server.compact import runner as _te
     return _te
+
+
+def get_transport_status(mode: str | None = None):
+    """返回当前单人 MCP 命令传输通道状态（`winject` / `dll` / `auto` 及 DLL 连接快照）。"""
+    from engine_abi.transport import describe_transport_status
+    return describe_transport_status(mode)

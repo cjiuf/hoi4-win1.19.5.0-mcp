@@ -204,6 +204,18 @@ def _try_auto_recalc_profile(exe: str, fp: dict):
         return None
 
 
+def _profile_rank(prof: dict, path: str) -> tuple:
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = 0.0
+    return (
+        len(prof.get("anchors") or {}),
+        int(prof.get("schema_version") or 1),
+        mtime,
+    )
+
+
 def load(path=None, force=False, allow_auto_recalc=None):
     """加载并返回当前生效的 PE Profile dict（若无可用 profile 则返回 None）。"""
     if _LOADED and not force and path is None:
@@ -217,7 +229,8 @@ def load(path=None, force=False, allow_auto_recalc=None):
 
     exe = _installed_exe()
     fp = pe_fingerprint(exe) if exe else None
-    first_valid, first_valid_path = None, None
+    best_exact, best_exact_path, best_exact_rank = None, None, None
+    best_valid, best_valid_path, best_valid_rank = None, None, None
     for cp in _candidate_profile_paths():
         try:
             prof = _read_json(cp)
@@ -225,21 +238,38 @@ def load(path=None, force=False, allow_auto_recalc=None):
             continue
         if not isinstance(prof, dict) or "anchors" not in prof or "commands" not in prof:
             continue
-        if first_valid is None:
-            first_valid, first_valid_path = prof, cp
+        rk = _profile_rank(prof, cp)
+        if best_valid is None or rk > best_valid_rank:
+            best_valid, best_valid_path, best_valid_rank = prof, cp, rk
         if fp and _matches_fp(prof, fp):
-            return _set_loaded_profile(prof, source=cp, match="exact", exe_fp=fp, profile_pe=prof.get("pe"), error=None)
+            if best_exact is None or rk > best_exact_rank:
+                best_exact, best_exact_path, best_exact_rank = prof, cp, rk
+
+    if best_exact is not None:
+        # 若最佳本地快照缺少 DLL/H1 锚点且新版 hoi4_recalc 可用，则原地重算升级一次
+        anchors = best_exact.get("anchors") or {}
+        if (
+            "FN_SESSION_UPDATE" not in anchors
+            and fp and exe and allow_auto_recalc and recalc_available()
+        ):
+            recalced = _try_auto_recalc_profile(exe, fp)
+            if recalced is not None:
+                return recalced
+        return _set_loaded_profile(
+            best_exact, source=best_exact_path, match="exact",
+            exe_fp=fp, profile_pe=best_exact.get("pe"), error=None,
+        )
 
     if fp and exe and allow_auto_recalc and recalc_available():
         recalced = _try_auto_recalc_profile(exe, fp)
         if recalced is not None:
             return recalced
 
-    if first_valid is not None:
+    if best_valid is not None:
         return _set_loaded_profile(
-            first_valid, source=first_valid_path,
+            best_valid, source=best_valid_path,
             match="mismatch" if fp else "offline_snapshot",
-            exe_fp=fp, profile_pe=first_valid.get("pe"), error=_ACTIVE_META.get("error"),
+            exe_fp=fp, profile_pe=best_valid.get("pe"), error=_ACTIVE_META.get("error"),
         )
     return _set_loaded_profile(None, source=None, match="none", exe_fp=fp, profile_pe=None, error=_ACTIVE_META.get("error"))
 

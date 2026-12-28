@@ -2,16 +2,29 @@
 """L0 引擎传输抽象层：进程内极简 Rust DLL（Named Pipe 单帧微批）与存量 winject 回退切换。"""
 from __future__ import annotations
 
-import os
-
+from engine_abi.transport.backend import (
+    TRANSPORT_AUTO,
+    TRANSPORT_DLL,
+    TRANSPORT_WINJECT,
+    AdaptiveTransportBackend,
+    DllBridgeCommandBackend,
+    describe_transport_status,
+    get_shared_dll_backend,
+    register_profile_loader,
+    reset_shared_dll_backend,
+    resolve_transport_backend,
+    select_transport_mode,
+)
 from engine_abi.transport.batch import (
     SESSION_SLOT,
     FrameBatchBuilder,
     arg_imm,
     arg_slot,
     arg_slot_offset,
+    build_alloc_batch,
     build_command_batch,
     build_ctor_command_batch,
+    build_post_batch,
     build_raw_call_batch,
 )
 from engine_abi.transport.dll_bridge import (
@@ -28,18 +41,6 @@ from engine_abi.transport.dll_bridge import (
     default_pipe_name,
 )
 
-TRANSPORT_DLL = "dll"
-TRANSPORT_WINJECT = "winject"
-
-
-def select_transport_mode(override: str | None = None) -> str:
-    """读取 `HOI4_TRANSPORT`（`dll` | `winject`），默认保留 `winject` 兼容回退。"""
-    raw = (override if override is not None else os.environ.get("HOI4_TRANSPORT", "")).strip().lower()
-    if raw in (TRANSPORT_DLL, "bridge", "dll_bridge"):
-        return TRANSPORT_DLL
-    return TRANSPORT_WINJECT
-
-
 __all__ = [
     "SESSION_SLOT",
     "MINISTER_MILITARY",
@@ -47,20 +48,30 @@ __all__ = [
     "MINISTER_POLITICAL",
     "MINISTER_FOREIGN",
     "MINISTER_ALL",
+    "TRANSPORT_AUTO",
     "TRANSPORT_DLL",
     "TRANSPORT_WINJECT",
     "FrameBatchBuilder",
     "arg_imm",
     "arg_slot",
     "arg_slot_offset",
+    "build_alloc_batch",
     "build_command_batch",
     "build_ctor_command_batch",
+    "build_post_batch",
     "build_raw_call_batch",
     "BridgeClient",
     "BridgeError",
+    "DllBridgeCommandBackend",
+    "AdaptiveTransportBackend",
     "attach_dll",
     "build_handshake_payload",
     "default_dll_path",
     "default_pipe_name",
+    "describe_transport_status",
+    "get_shared_dll_backend",
+    "register_profile_loader",
+    "reset_shared_dll_backend",
+    "resolve_transport_backend",
     "select_transport_mode",
 ]

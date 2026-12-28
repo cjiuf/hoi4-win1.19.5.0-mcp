@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import engine_abi.command as _CMD
 import engine_abi.pipeline as _PL
+import engine_abi.transport as _TR
 import engine_abi.version_gate as _VG
 
 _ALLOW_OVERRIDE_ENV = _VG._ALLOW_OVERRIDE_ENV
@@ -30,7 +31,15 @@ def _lazy_load_cmdwin():
     return cmdwin
 
 
+def _lazy_load_profile():
+    """惰性加载本地 `calling/profile.py` 的当前版本 PE Profile，供 L0 DLL 传输层握手使用。"""
+    import offsets_win as _ow
+    prof_mod = _ow._load_local_profile()
+    return prof_mod.load() if prof_mod is not None else None
+
+
 _CMD.register_default_backend_loader(_lazy_load_cmdwin)
+_TR.register_profile_loader(_lazy_load_profile)
 
 __all__ = [
     "CommandResult",

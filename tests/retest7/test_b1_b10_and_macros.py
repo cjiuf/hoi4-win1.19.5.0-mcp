@@ -578,10 +578,12 @@ def test_three_macros_and_health_board():
              "capacity": 12.0 if e == "BEL" else (24.0 if e == "FRA" else 36.0),
              "measured_capped_provinces": [],
          }):
-        pfa = MC.plan_front_allocation(mg, "BEL", "GER", execute=True)
-    check("plan_front_allocation 对 111 师撞 401 师判为 suicidal 并拦截 execute=True",
+        pfa = MC.plan_front_allocation(mg, "BEL", "GER", execute=True, allow_understrength=False)
+        pfa_default = MC.plan_front_allocation(mg, "BEL", "GER", execute=False)
+    check("plan_front_allocation 对 111 师撞 401 师判为 suicidal（显式 allow_understrength=False 可选拦阻）",
           (not pfa["ok"]) and pfa["verdict"] == "suicidal"
           and pfa.get("blocked_by") == "suicidal_allocation"
+          and pfa_default["verdict"] == "suicidal"
           and pfa["reserve_divisions"] >= 13
           and pfa["fronts"][0]["allocated_divisions"] <= 12,
           pfa)

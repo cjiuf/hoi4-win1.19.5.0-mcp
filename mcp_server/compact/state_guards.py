@@ -178,7 +178,7 @@ def _process_alive(g):
 
 
 def _window_guard(g):
-    """检查 Windows 游戏窗口状态；绝不强行抢焦点（硬约束 #7）。"""
+    """检查 Windows 游戏窗口状态；仅拦截最小化窗口（时钟冻结），不再强制前台焦点。"""
     if sys.platform != "win32":
         return True, None, {"platform": sys.platform}
     try:
@@ -188,7 +188,8 @@ def _window_guard(g):
         return True, None, {"error": repr(e)}
     if ws.get("minimized"):
         return False, "window_minimized", ws
-    if ws.get("visible") is False:
+    from engine_abi.transport import TRANSPORT_DLL, select_transport_mode
+    if ws.get("visible") is False and select_transport_mode() != TRANSPORT_DLL:
         return False, "window_hidden", ws
     require_focus = os.environ.get("HOI4_REQUIRE_FOREGROUND_FOCUS", "0").strip().lower() in (
         "1", "true", "yes", "on"

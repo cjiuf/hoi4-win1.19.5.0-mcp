@@ -63,15 +63,17 @@ class CommandPipeline:
         only_if_live: bool = False,
         check_pe: Optional[bool] = None,
         backend: Any = None,
+        transport: Optional[str] = None,
     ) -> None:
         self.game = game
         self.require_exact_version = bool(require_exact_version)
         self.only_if_live = bool(only_if_live)
         self.check_pe = check_pe
         self.backend = backend
+        self.transport = transport
 
     def _be(self) -> Any:
-        return _resolve_backend(self.backend)
+        return _resolve_backend(self.backend, game=self.game, transport=self.transport)
 
     def verify(self, *, force: bool = False) -> Dict[str, Any]:
         if not self.require_exact_version:
@@ -83,7 +85,7 @@ class CommandPipeline:
             check_pe=self.check_pe,
         )
 
-    def attach_fake_vtable(self, cmd: int, vt_rva: int, size: int = 0xB0) -> int:
+    def attach_fake_vtable(self, cmd: int, vt_rva: int, size: int = 0xC0) -> int:
         """为命令对象挂接 slot 0 = NOOP_DTOR 的私有虚表，防止丢弃时 CRT 崩溃。"""
         be = self._be()
         fake = be.fake_vtable(self.game, int(vt_rva), size=int(size))
@@ -168,7 +170,7 @@ class CommandPipeline:
         *,
         build_fn: Callable[[Any], int],
         vt_rva: Optional[int] = None,
-        fake_vt_size: int = 0xB0,
+        fake_vt_size: int = 0xC0,
         can_exec_rva: Optional[int] = None,
         can_exec_fn: Optional[Callable[[Any, int], bool]] = None,
         pre_post_hook: Optional[Callable[[Any, int], Any]] = None,
@@ -180,10 +182,20 @@ class CommandPipeline:
         free_on_reject: bool = False,
         readback_fn: Optional[Callable[[Any, int, Any], Dict[str, Any]]] = None,
     ) -> CommandResult:
-        """执行完整的合规命令发送生命周期（支持自定义构造器、dry_run 探针与可选拒绝回收）。"""
+        """执行完整的合规命令发送生命周期（支持自定义构造器、dry_run 探针、DLL 免挂起通道与可选拒绝回收）。"""
         self.verify()
         g = self.game
-        own_attach = getattr(g, "_inj", None) is None and hasattr(g, "attach") and hasattr(g, "detach")
+        need_attach = True
+        try:
+            need_attach = bool(getattr(self._be(), "requires_game_attach", True))
+        except RuntimeError:
+            need_attach = True
+        own_attach = (
+            need_attach
+            and getattr(g, "_inj", None) is None
+            and hasattr(g, "attach")
+            and hasattr(g, "detach")
+        )
         if own_attach:
             g.attach()
         try:
@@ -231,5 +243,7 @@ class CommandPipeline:
         if not kwargs.get("dry_run"):
             self.verify()
         kwargs.setdefault("backend", self.backend)
+        if self.transport is not None:
+            kwargs.setdefault("transport", self.transport)
         kwargs.setdefault("verify_version", False)
         return dispatch_command(self.game, spec, **kwargs)

@@ -227,7 +227,7 @@ class _DummyResearchGame:
 
 def test_research_foreground_guard():
     print("\n== 2. fill_research 前台守卫与环境错误立即中止 ==")
-    # 2a. 窗口不在前台：入口直接拒绝，一个槽都不填、一次 start_research 都不调
+    # 2a. 窗口最小化时入口直接拒绝，但未最小化的失焦后台窗口默认放行
     slots = [
         {"slot": 0, "slot_busy": False, "researching": None},
         {"slot": 1, "slot_busy": False, "researching": None},
@@ -237,16 +237,22 @@ def test_research_foreground_guard():
         ["construction2", "concentrated_industry2", "oil_processing"],
         lambda _self, _t, _s: {"ok": True},
     )
-    fake_ws_bg = {"pid": 36540, "hwnd": "0x1234", "title": "Hearts of Iron IV",
-                  "focused": False, "minimized": False, "visible": True}
-    with mock.patch("windowstate.state", return_value=fake_ws_bg):
-        r_bg = g_bg.fill_all_research_slots()
-    check("background window rejected upfront: ok=False, blocked_by=foreground, 0 attempts",
-          (not r_bg["ok"]) and r_bg.get("blocked_by") == "foreground"
-          and r_bg.get("failure_class") == "environment"
-          and r_bg["filled"] == 0 and r_bg["attempts"] == []
+    fake_ws_min = {"pid": 36540, "hwnd": "0x1234", "title": "Hearts of Iron IV",
+                   "focused": False, "minimized": True, "visible": True}
+    with mock.patch("windowstate.state", return_value=fake_ws_min):
+        r_min = g_bg.fill_all_research_slots()
+    check("minimized window rejected upfront: ok=False, blocked_by=foreground, 0 attempts",
+          (not r_min["ok"]) and r_min.get("blocked_by") == "foreground"
+          and r_min.get("failure_class") == "environment"
+          and r_min["filled"] == 0 and r_min["attempts"] == []
           and len(g_bg.started_calls) == 0,
-          r_bg)
+          r_min)
+
+    fake_ws_unfocused = {"pid": 36540, "hwnd": "0x1234", "title": "Hearts of Iron IV",
+                         "focused": False, "minimized": False, "visible": True}
+    with mock.patch("windowstate.state", return_value=fake_ws_unfocused):
+        check("unfocused non-minimized window passes foreground guard by default",
+              g_bg._check_foreground_guard() is None)
 
     # 2b. 入口在前台，但第 1 个 XOR 拒绝后，第 2 个焦点抖动触发 CallError -> 立即中止，绝不降级到 oil_processing
     class _FakeCallError(RuntimeError):
@@ -312,12 +318,12 @@ def test_research_foreground_guard():
           and r_ok["attempts"][3]["reason_class"] == "ok",
           r_ok)
 
-    # 2d. 满槽时即使后台也直接成功返回（纯只读）
+    # 2d. 满槽时即使最小化也直接成功返回（纯只读）
     busy_slots = [{"slot": 0, "slot_busy": True, "researching": "construction2"}]
     g_full = _DummyResearchGame(busy_slots, ["oil_processing"], lambda *a: {"ok": True})
-    with mock.patch("windowstate.state", return_value=fake_ws_bg):
+    with mock.patch("windowstate.state", return_value=fake_ws_min):
         r_full = g_full.fill_all_research_slots()
-    check("all slots already busy succeeds read-only even when backgrounded",
+    check("all slots already busy succeeds read-only even when minimized",
           r_full["ok"] and r_full["filled"] == 0, r_full)
 
 

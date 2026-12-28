@@ -27,8 +27,15 @@ from .command import (
 from .fieldmap_win import TokenTable, extract_tokens_from_image, resolve_fieldmap
 from .pipeline import CommandPipeline, CommandResult
 from .rtti_probe import LivePtrRule, probe_live_object
+from .transport import (
+    AdaptiveTransportBackend,
+    DllBridgeCommandBackend,
+    describe_transport_status,
+    select_transport_mode,
+)
 
 __all__ = [
+    "AdaptiveTransportBackend",
     "CapabilityReport",
     "CapabilityRegistry",
     "CapabilityUnavailable",
@@ -37,12 +44,15 @@ __all__ = [
     "CommandRunner",
     "CommandSpec",
     "DEFAULT_CAPABILITY_SPECS",
+    "DllBridgeCommandBackend",
     "LivePtrRule",
     "TokenTable",
+    "describe_transport_status",
     "dispatch_command",
     "extract_tokens_from_image",
     "probe_live_object",
     "register_default_backend",
     "register_default_backend_loader",
     "resolve_fieldmap",
+    "select_transport_mode",
 ]

@@ -322,7 +322,7 @@ def plan_front_allocation(
     reserve_ratio: float = 0.12,
     min_reserve: int = 4,
     execute: bool = False,
-    allow_understrength: bool = False,
+    allow_understrength: bool = True,
 ) -> Dict[str, Any]:
     """按目标国+保独联军+真实补给上限+强制预备队一次性规划多线兵力（可选落地部署）。"""
     me = mc_hook("_safe_tag", _safe_tag)(g, tag)

@@ -16,7 +16,13 @@ import time
 from typing import Any, Dict, List, Optional, Protocol
 
 from engine_abi.command import CommandSpec
-from engine_abi.transport.batch import build_command_batch, build_ctor_command_batch, build_raw_call_batch
+from engine_abi.transport.batch import (
+    build_alloc_batch,
+    build_command_batch,
+    build_ctor_command_batch,
+    build_post_batch,
+    build_raw_call_batch,
+)
 
 MINISTER_MILITARY = 0x01
 MINISTER_INTERIOR = 0x02
@@ -330,6 +336,37 @@ class BridgeClient:
             raise BridgeError(f"主线程调用失败: {resp.get('error') or resp.get('aborted_reason')}", resp)
         return int((resp.get("slots") or [0])[0])
 
+    def alloc_main_thread(self, size: int, timeout_ms: int = 3000) -> int:
+        """在引擎主线程通过原生 `OP_NEW` 分配持久化堆内存块。"""
+        resp = self.exec_frame_batch(build_alloc_batch(size), timeout_ms=timeout_ms)
+        if not resp.get("ok"):
+            raise BridgeError(f"主线程分配失败: {resp.get('error') or resp.get('aborted_reason')}", resp)
+        return int((resp.get("slots") or [0])[0])
+
+    def post_main_thread(
+        self,
+        fn_post_rva: int,
+        cmd_ptr: int,
+        *,
+        force_post: int = 1,
+        timeout_ms: int = 3000,
+    ) -> Dict[str, Any]:
+        """在主线程帧边界将已构造命令通过 `FN_POST` 原子入队（暂停态当帧生效）。"""
+        if not self.image_base:
+            raise BridgeError("请先调用 handshake() 获取运行期 image_base")
+        ops = build_post_batch(self.image_base + int(fn_post_rva), int(cmd_ptr), force_post=force_post)
+        resp = self.exec_frame_batch(ops, timeout_ms=timeout_ms)
+        return {
+            "ok": bool(resp.get("ok")),
+            "posted": 1 if resp.get("ok") else 0,
+            "drained": bool(resp.get("ok")),
+            "aborted_reason": resp.get("aborted_reason"),
+            "error": resp.get("error"),
+            "elapsed_us": resp.get("elapsed_us", 0),
+            "frame_seq": resp.get("frame_seq", 0),
+            "transport": "dll",
+        }
+
     def dispatch_command_spec(
         self,
         spec: CommandSpec,
@@ -338,7 +375,9 @@ class BridgeClient:
         field_writes=(),
         string_fields=(),
         handle_array_fields=(),
+        i32_array_fields=(),
         base_init: Optional[bytes] = None,
+        check_can_execute: bool = True,
         ctor_args=None,
         dry_run: bool = False,
         timeout_ms: int = 3000,
@@ -362,13 +401,19 @@ class BridgeClient:
                 field_writes=field_writes,
                 string_fields=string_fields,
                 handle_array_fields=handle_array_fields,
+                i32_array_fields=i32_array_fields,
                 base_init=base_init,
+                check_can_execute=check_can_execute,
             )
         resp = self.exec_frame_batch(plan["ops"], timeout_ms=timeout_ms)
+        slots = resp.get("slots") or []
+        cmd_slot = plan.get("cmd_slot")
+        cmd_ptr = int(slots[cmd_slot]) if (cmd_slot is not None and cmd_slot < len(slots)) else 0
         return {
             "ok": bool(resp.get("ok")),
             "dry_run": False,
             "cmd_class": spec.cls,
+            "cmd_ptr": cmd_ptr,
             "aborted_reason": resp.get("aborted_reason"),
             "error": resp.get("error"),
             "freed_count": resp.get("freed_count", 0),
