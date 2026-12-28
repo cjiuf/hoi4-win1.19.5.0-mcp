@@ -7,6 +7,7 @@
     "AI_FN_DISPATCH_MODULES": "FN_AI_DISPATCH_MODULES",
     "AI_FN_GET_COUNTRY": "FN_COUNTRY_AI_GET_COUNTRY",
     "AI_FN_IS_DISABLED": "FN_COUNTRY_AI_IS_DISABLED",
+    "ALLOC_OFF": "G_DEFAULT_ALLOC",
     "ALLOC_VTABLE": "ALLOC_VTABLE",
     "CMD_FN_DIPLO_VALIDATE": "FN_DIPLO_VALIDATE",
     "CMD_FN_GET_COUNTRY": "FN_GET_COUNTRY",
@@ -15,6 +16,8 @@
     "CMD_FN_RESOLVE_HANDLE": "FN_RESOLVE_HANDLE",
     "CMD_FN_SESSION_UPDATE": "FN_SESSION_UPDATE",
     "CMD_FN_SET_GAME_SPEED": "FN_SET_GAME_SPEED",
+    "CMD_FN_VARIANT_CAN_PRODUCE": "FN_VARIANT_CAN_PRODUCE",
+    "CMD_OP_DELETE": "OP_DELETE",
     "CMD_OP_DELETE_SIZED": "OP_DELETE_SIZED",
     "CMD_OP_NEW": "OP_NEW",
     "CMD_QUEUE_VT_PUSH": "CMD_QUEUE_VT_PUSH",
@@ -29,19 +32,50 @@
     "CO_POLITICAL_STATUS": "CO_POLITICAL_STATUS",
     "CO_PRODUCTION_STATUS": "CO_PRODUCTION_STATUS",
     "CO_TECHNOLOGY_STATUS": "CO_TECHNOLOGY_STATUS",
+    "EQ_STORAGE_ADD": "EQ_STORAGE_ADD",
+    "EQ_STORAGE_CTOR": "EQ_STORAGE_CTOR",
     "EVENT_EVT_VTS": "VT_EVENT",
     "EVENT_SCOPE_VT": "VT_EVENT_SCOPE",
     "EVENT_WND_VTS": "VT_EVENT_WINDOW",
+    "GS_CLOCK": "GS_DATE_TICK",
     "GS_COUNTRIES": "GS_COUNTRIES",
+    "GS_DATE_TICK": "GS_DATE_TICK",
     "GS_GAME_SPEED": "GS_GAME_SPEED",
+    "GS_INTERNATIONAL_MARKET": "GS_INTERNATIONAL_MARKET",
+    "G_CONSOLE_MANAGER": "G_CONSOLE_MANAGER",
     "G_DEFAULT_ALLOC": "G_DEFAULT_ALLOC",
+    "G_EQUIPMENT_DB": "G_EQUIPMENT_DB",
     "G_GAMESTATE": "G_GAMESTATE",
     "G_GAME_SPEED_SECONDS": "G_GAME_SPEED_SECONDS",
     "G_IDLER": "G_IDLER",
+    "G_MODIFIER_DEFS": "G_MODIFIER_DEFS",
     "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
+    "MARKET_FN_CAN_MAKE_CONTRACT": "MARKET_FN_CAN_MAKE_CONTRACT",
+    "MARKET_FN_MAKE_CONTRACT": "MARKET_FN_MAKE_CONTRACT",
     "MIO_VT_TRAIT_REF": "MIO_VT_TRAIT_REF",
     "NAVAL_FLEET_VTS": "VT_FLEET",
     "NAVAL_TASKFORCE_VTS": "VT_TASKFORCE",
+    "ORDER_FN_ARMY_GROUP_CTOR": "ORDER_FN_ARMY_GROUP_CTOR",
+    "ORDER_FN_CREATE_ARMY": "ORDER_FN_CREATE_ARMY",
+    "ORDER_FN_DETACH_ALL": "ORDER_FN_DETACH_ALL",
+    "ORDER_FN_FACTORY": "ORDER_FN_FACTORY",
+    "ORDER_FN_FRONT_CTX": "ORDER_FN_FRONT_CTX",
+    "ORDER_FN_NEW_OG": "ORDER_FN_NEW_OG",
+    "ORDER_FN_PARADROP_SRC_VALID": "ORDER_FN_PARADROP_SRC_VALID",
+    "ORDER_FN_PARADROP_TGT_VALID": "ORDER_FN_PARADROP_TGT_VALID",
+    "ORDER_FN_RESOLVE": {
+      "anchor": "FN_RESOLVE_HANDLE",
+      "add_image_base": true
+    },
+    "ORDER_FN_SETPARENT": "ORDER_FN_SETPARENT",
+    "ORDER_FN_SETPATH": "ORDER_FN_SETPATH",
+    "ORDER_FN_SET_EXECUTING": "ORDER_FN_SET_EXECUTING",
+    "PEACE_BUILD_ALL": "PEACE_BUILD_ALL",
+    "PEACE_BUILD_CHANGE_GOV": "PEACE_BUILD_CHANGE_GOV",
+    "PEACE_BUILD_LIBERATE": "PEACE_BUILD_LIBERATE",
+    "PEACE_BUILD_NAVY": "PEACE_BUILD_NAVY",
+    "PEACE_BUILD_PUPPET": "PEACE_BUILD_PUPPET",
+    "PEACE_BUILD_STATES": "PEACE_BUILD_STATES",
     "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
     "PEACE_CANEXEC_PASS": "PEACE_CANEXEC_PASS",
     "PEACE_DONE_VT": "PEACE_DONE_VT",
@@ -50,14 +84,25 @@
     "PEACE_EXEC_ENDTURN": "PEACE_EXEC_ENDTURN",
     "PEACE_EXEC_PASS": "PEACE_EXEC_PASS",
     "PEACE_FN_INSTALL_TURN": "PEACE_FN_INSTALL_TURN",
+    "PEACE_FN_PUSH_BACK": {
+      "anchor": "PEACE_FN_PUSH_BACK",
+      "add_image_base": true
+    },
     "PEACE_GET_CONF": "PEACE_GET_CONF",
     "PEACE_PASS_VT": "PEACE_PASS_VT",
     "PEACE_VT_CONFERENCE": "VT_PEACE_CONFERENCE",
     "PEACE_VT_TURN": "VT_PEACE_TURN",
+    "PE_VAR_LABEL": "PE_VAR_LABEL",
+    "PE_VAR_REGISTRY": "PE_VAR_REGISTRY",
     "SESSION_EXEC_BUSY_FLAG": "SESSION_EXEC_BUSY_FLAG",
     "SESSION_IDLER_PAUSED": "IDLER_PAUSED",
     "SESSION_MACHINE_ID": "SESSION_MACHINE_ID",
     "SESSION_SP_BYPASS": "SESSION_SP_BYPASS",
+    "TPL_FN_CREATE_COST": "TPL_FN_CREATE_COST",
+    "TPL_FN_GET_ARMY_XP": "TPL_FN_GET_ARMY_XP",
+    "TPL_FN_GET_COUNTRY": "TPL_FN_GET_COUNTRY",
+    "TPL_FN_UPDATE_COST": "TPL_FN_UPDATE_COST",
+    "TPL_NULL_SLOT_VT": "TPL_NULL_SLOT_VT",
     "VT_BUILDING_LINE": "VT_BUILDING_LINE",
     "VT_COUNTRY": "VT_COUNTRY",
     "VT_CURRENT_GAMESTATE": "VT_CURRENT_GAMESTATE",
@@ -98,6 +143,16 @@
     "DESIGN_VT_EQ_DB": "CEquipmentDatabase",
     "DESIGN_VT_MODULE": "CEquipmentModule",
     "DESIGN_VT_UPGRADE": "CEquipmentUpgrade",
+    "DIPLO_DATE_SCOPE_VT0": {
+      "class": "CGameDate",
+      "mode": "index",
+      "index": 0
+    },
+    "DIPLO_DATE_SCOPE_VT1": {
+      "class": "CGameDate",
+      "mode": "index",
+      "index": 1
+    },
     "DOC_VT_SUB_TEMPLATE": "CSubDoctrineTemplate",
     "INTEL_VT_AGENCY": "CIntelligenceAgency",
     "INTEL_VT_MISSION_TARGET": "COperativeMissionData",
@@ -309,6 +364,14 @@
       "class": "CCreateDivisionTemplateCommand",
       "slot": "can_execute"
     },
+    "CMD_CANEXEC_REMOVE_CONVEYOR": {
+      "class": "CRemoveConveyorCommand",
+      "slot": "can_execute"
+    },
+    "CMD_CANEXEC_REMOVE_CONVEYOR_LINE": {
+      "class": "CRemoveConveyorLineCommand",
+      "slot": "can_execute"
+    },
     "CMD_CANEXEC_SET_GAME_SPEED": {
       "class": "CSetGameSpeedCommand",
       "slot": "can_execute"
@@ -477,6 +540,10 @@
       "class": "CUpdateDivisionTemplateCommand",
       "slot": "vt"
     },
+    "CRYPTO_CANEXEC_ACTIVATE": {
+      "class": "CActivateActiveDecryptionBonuses",
+      "slot": "can_execute"
+    },
     "CRYPTO_CANEXEC_HIDE": {
       "class": "CHideDecryptionCommand",
       "slot": "can_execute"
@@ -485,6 +552,10 @@
       "class": "CStartStopDecryptionCommand",
       "slot": "can_execute"
     },
+    "CRYPTO_EXEC_ACTIVATE": {
+      "class": "CActivateActiveDecryptionBonuses",
+      "slot": "execute"
+    },
     "CRYPTO_EXEC_HIDE": {
       "class": "CHideDecryptionCommand",
       "slot": "execute"
@@ -492,6 +563,10 @@
     "CRYPTO_EXEC_START_STOP": {
       "class": "CStartStopDecryptionCommand",
       "slot": "execute"
+    },
+    "CRYPTO_SIZE_ACTIVATE": {
+      "class": "CActivateActiveDecryptionBonuses",
+      "slot": "size"
     },
     "CRYPTO_SIZE_HIDE": {
       "class": "CHideDecryptionCommand",
@@ -515,6 +590,10 @@
     },
     "DESIGN_CANEXEC_RENAME": {
       "class": "CRenameEquipmentVariantCommand",
+      "slot": "can_execute"
+    },
+    "DESIGN_CANEXEC_SET_OBSOLETE": {
+      "class": "CSetObsoleteEquipmentVariantCommand",
       "slot": "can_execute"
     },
     "DESIGN_CANEXEC_UPDATE": {
@@ -548,6 +627,14 @@
     "DESIGN_EXEC_UPDATE": {
       "class": "CUpdateEquipmentVariantCommand",
       "slot": "execute"
+    },
+    "DESIGN_FACTORY_CREATE": {
+      "class": "CCreateEquipmentVariantCommand",
+      "slot": "factory"
+    },
+    "DESIGN_FACTORY_UPDATE": {
+      "class": "CUpdateEquipmentVariantCommand",
+      "slot": "factory"
     },
     "DESIGN_SIZE_CREATE": {
       "class": "CCreateEquipmentVariantCommand",
@@ -616,6 +703,14 @@
     "EVENT_SEL_CANEXEC": {
       "class": "CSelectEventOptionCommand",
       "slot": "can_execute"
+    },
+    "EVENT_SEL_CTOR": {
+      "class": "CSelectEventOptionCommand",
+      "slot": "factory"
+    },
+    "EVENT_SEL_EXECUTE": {
+      "class": "CSelectEventOptionCommand",
+      "slot": "execute"
     },
     "EVENT_SEL_SIZE": {
       "class": "CSelectEventOptionCommand",
@@ -771,6 +866,10 @@
     },
     "INVASION_CANEXEC_ADD_TARGET": {
       "class": "CAddNavalInvasionTargetCommand",
+      "slot": "can_execute"
+    },
+    "INVASION_CANEXEC_DELETE_AIR_NAVAL": {
+      "class": "COrderDeleteAirborneNavalCommand",
       "slot": "can_execute"
     },
     "INVASION_CANEXEC_REMOVE_TARGET": {
@@ -1377,6 +1476,10 @@
       "class": "CCreateAreaDefenseCommand",
       "slot": "can_execute"
     },
+    "ORDER_CANEXEC_DELETE": {
+      "class": "COrderDeleteCommand",
+      "slot": "can_execute"
+    },
     "ORDER_CANEXEC_EDIT_AREA_DEF": {
       "class": "CEditAreaDefenseStateCommand",
       "slot": "can_execute"
@@ -1445,17 +1548,37 @@
       "class": "COrderSetParadropSourceCommand",
       "slot": "ctor"
     },
+    "ORDER_FN_PARADROP_SOURCE_FACTORY": {
+      "class": "COrderSetParadropSourceCommand",
+      "slot": "factory"
+    },
     "ORDER_FN_PARADROP_TARGET_CTOR": {
       "class": "COrderSetParadropTargetCommand",
       "slot": "ctor"
+    },
+    "ORDER_FN_PARADROP_TARGET_FACTORY": {
+      "class": "COrderSetParadropTargetCommand",
+      "slot": "factory"
     },
     "ORDER_FN_PLAN_CANEXE": {
       "class": "COrderAddNewCompletePlanCommand",
       "slot": "can_execute"
     },
+    "ORDER_FN_PLAN_FACTORY": {
+      "class": "COrderAddNewCompletePlanCommand",
+      "slot": "factory"
+    },
     "ORDER_MV_CTOR": {
       "class": "CMoveCommand",
       "slot": "ctor"
+    },
+    "ORDER_NR_CANEXE": {
+      "class": "COrderNewRootCommand",
+      "slot": "can_execute"
+    },
+    "ORDER_NR_EXECUTE": {
+      "class": "COrderNewRootCommand",
+      "slot": "execute"
     },
     "ORDER_NR_SIZE": {
       "class": "COrderNewRootCommand",
@@ -1747,6 +1870,14 @@
     }
   },
   "action_bindings": {
+    "CMD_CTOR_DECLARE_WAR": {
+      "class": "CDeclareWarAction",
+      "slot": "param_ctor"
+    },
+    "CMD_CTOR_GENERATE_WARGOAL_DEFAULT": {
+      "class": "CGenerateWarGoalAction",
+      "slot": "ctor"
+    },
     "DIPLO_ACT_AIR_BASE_ACCESS_CTOR": {
       "class": "CAirBaseAccessAction",
       "slot": "ctor"
@@ -2258,9 +2389,85 @@
     "DIPLO_INCOMING_VT_OFFER_JOIN_FACTION": {
       "class": "COfferJoinFactionAction",
       "slot": "vt"
+    },
+    "PEACE_NAVY_CTOR": {
+      "class": "CTakeNavyPeaceAction",
+      "slot": "ctor"
+    },
+    "PEACE_PUPPET_CTOR": {
+      "class": "CPuppetCountryAction",
+      "slot": "ctor"
     }
   },
   "fieldmap_bindings": {
+    "AIR_WING_BUSY_0x79": {
+      "class": "CAirWing",
+      "key": "transfer_to_warehouse"
+    },
+    "AIR_WING_PLANES": {
+      "class": "CAirWing",
+      "key": "count"
+    },
+    "AIR_WING_TRANSFER_MISSION": {
+      "class": "CAirWing",
+      "key": "mission_to_assign"
+    },
+    "AIR_WING_TRANSFER_REGION": {
+      "class": "CAirWing",
+      "key": "region_to_assign"
+    },
+    "ARMY_OG_TRAINING_ENABLED": {
+      "class": "COrdersGroup",
+      "key": "training"
+    },
+    "ARMY_OG_TRAINING_SHIFT": {
+      "class": "COrdersGroup",
+      "key": "stop_training_at_max_xp"
+    },
+    "COMBAT_A_DIGIN": {
+      "class": "CArmy",
+      "key": "dig_in"
+    },
+    "COMBAT_A_KILLED": {
+      "class": "CArmy",
+      "key": "killed"
+    },
+    "COMBAT_A_MANPOWER": {
+      "class": "CArmy",
+      "key": "army_manpower"
+    },
+    "COMBAT_A_OOS": {
+      "class": "CArmy",
+      "key": "out_of_supply_days"
+    },
+    "COMBAT_A_ORG": {
+      "class": "CArmy",
+      "key": "organisation"
+    },
+    "COMBAT_A_ORG_DAMAGE": {
+      "class": "CArmy",
+      "key": "org_damage"
+    },
+    "COMBAT_A_STR": {
+      "class": "CArmy",
+      "key": "strength"
+    },
+    "COMBAT_A_STR_DAMAGE": {
+      "class": "CArmy",
+      "key": "str_damage"
+    },
+    "COMBAT_A_SUPPLY_RATIO": {
+      "class": "CArmy",
+      "key": "army_current_supply_ratio"
+    },
+    "COMBAT_A_TMPL": {
+      "class": "CArmy",
+      "key": "division_template_id"
+    },
+    "COMBAT_A_XP": {
+      "class": "CArmy",
+      "key": "experience"
+    },
     "CO_BUILDING_STATUS": {
       "class": "CCountry",
       "key": "buildings"
@@ -2369,6 +2576,46 @@
       "class": "CCountry",
       "key": "war_support"
     },
+    "CRYPTO_ST_ACTIVATED_DAYS": {
+      "class": "CCountryDecryptionState",
+      "key": "days"
+    },
+    "CRYPTO_ST_BONUS_ACTIVE": {
+      "class": "CCountryDecryptionState",
+      "key": "active"
+    },
+    "CRYPTO_ST_HIDDEN": {
+      "class": "CCountryDecryptionState",
+      "key": "hide"
+    },
+    "CRYPTO_ST_IS_DECRYPTING": {
+      "class": "CCountryDecryptionState",
+      "key": "decryption"
+    },
+    "CRYPTO_ST_PROGRESS_RAW": {
+      "class": "CCountryDecryptionState",
+      "key": "amount"
+    },
+    "CRYPTO_ST_TARGET_TAG": {
+      "class": "CCountryDecryptionState",
+      "key": "target"
+    },
+    "DOC_TRACK_MASTERY": {
+      "class": "CTrackStatus",
+      "key": "mastery"
+    },
+    "DOC_TRACK_POOLED_MASTERY": {
+      "class": "CTrackStatus",
+      "key": "mastery_bank"
+    },
+    "DOC_TRACK_REWARDS_ARR": {
+      "class": "CTrackStatus",
+      "key": "leaders_daily_mastery"
+    },
+    "DOC_TRACK_THIRD_MASTERY": {
+      "class": "CTrackStatus",
+      "key": "daily_mastery"
+    },
     "INTEL_AG_CREATED": {
       "class": "CIntelligenceAgency",
       "key": "is_created"
@@ -2376,6 +2623,10 @@
     "INTEL_AG_CREATING": {
       "class": "CIntelligenceAgency",
       "key": "in_creation"
+    },
+    "INTEL_AG_CRYPTO": {
+      "class": "CIntelligenceAgency",
+      "key": "cryptology"
     },
     "INTEL_AG_CUR_UPGRADE": {
       "class": "CIntelligenceAgency",
@@ -2400,6 +2651,38 @@
     "INTEL_AG_UPGRADE_PROGRESS": {
       "class": "CIntelligenceAgency",
       "key": "upgrade_progress"
+    },
+    "NAVAL_TF_MISSION_OBJ_OFF": {
+      "class": "CTaskForce",
+      "key": "mission"
+    },
+    "NAVAL_TF_QUEUED_MISSION_OFF": {
+      "class": "CTaskForce",
+      "key": "repair_last_mission"
+    },
+    "OCC_STATUS_DEFAULT_LAW": {
+      "class": "CCountryOccupationStatus",
+      "key": "default_law"
+    },
+    "ORDER_OG_IS_GROUP": {
+      "class": "COrdersGroup",
+      "key": "field_marshal_group"
+    },
+    "ORDER_OG_LEADER": {
+      "class": "COrdersGroup",
+      "key": "leader"
+    },
+    "ORDER_OG_MOTORIZATION": {
+      "class": "COrdersGroup",
+      "key": "motorization_level"
+    },
+    "ORDER_OG_NAME": {
+      "class": "COrdersGroup",
+      "key": "name"
+    },
+    "PS_CONSTRUCTION": {
+      "class": "CProductionStatus",
+      "key": "general_lines"
     },
     "RS_PROGRESS": {
       "class": "CResearchSlot",
@@ -2432,6 +2715,26 @@
       "class": "CResistance",
       "key": "resistance_target",
       "delta": 616
+    },
+    "VARIANT_ICON": {
+      "class": "CEquipmentVariant",
+      "key": "role_icon_index"
+    },
+    "VARIANT_MODULES": {
+      "class": "CEquipmentVariant",
+      "key": "modules"
+    },
+    "VARIANT_NAME": {
+      "class": "CEquipmentVariant",
+      "key": "name"
+    },
+    "VARIANT_PARENT": {
+      "class": "CEquipmentVariant",
+      "key": "parent_id"
+    },
+    "VARIANT_UPGRADES": {
+      "class": "CEquipmentVariant",
+      "key": "upgrades"
     }
   },
   "live_ptr_rules": [

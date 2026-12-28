@@ -27,6 +27,8 @@ pub struct CommandSpec {
     pub vt: u32,
     pub ctor: Option<u32>,
     pub ctor_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub factory: Option<u32>,
     pub dtor: Option<u32>,
     pub can_execute: Option<u32>,
     pub execute: Option<u32>,
@@ -64,7 +66,9 @@ pub struct CommandCatalogue {
 fn is_command_class(name: &str) -> bool {
     if matches!(
         name,
-        "CAssignAdmiralToNavyHeadquarter" | "CRemoveAdmiralFromNavyHeadquarter"
+        "CAssignAdmiralToNavyHeadquarter"
+            | "CRemoveAdmiralFromNavyHeadquarter"
+            | "CActivateActiveDecryptionBonuses"
     ) {
         return true;
     }
@@ -687,7 +691,90 @@ pub fn scan_commands(pe: &PeImage, rtti: &RttiMap) -> CommandCatalogue {
     let wanted_vts: HashSet<u32> = cmd_vts.iter().map(|&(_, vt)| vt).collect();
     let leas = pe.scan_text_leas(&wanted_vts);
 
-    // 4. 并行分析每个 (class, vt) 选出最佳真实构造器
+/// 识别无参命令工厂函数：`mov ecx, SIZE; call OP_NEW; ... lea reg, [rip+vt]; mov [obj], reg`。
+fn is_zero_arg_factory(
+    pe: &PeImage,
+    fn_rva: u32,
+    target_vt: u32,
+    op_new: Option<u32>,
+    expected_size: Option<u32>,
+) -> bool {
+    if reads_incoming_arg_regs(pe, fn_rva) {
+        return false;
+    }
+    let Some((alloc_fn, alloc_sz)) = scan_alloc_call(pe, fn_rva, 1, op_new) else {
+        return false;
+    };
+    if let Some(on) = op_new {
+        if alloc_fn != on {
+            return false;
+        }
+    }
+    if let Some(exp) = expected_size {
+        if alloc_sz != exp {
+            return false;
+        }
+    }
+    let (begin, end) = pe.fn_bounds(fn_rva).unwrap_or((fn_rva, fn_rva + 0x100));
+    let len = (end.saturating_sub(begin) as usize).min(0x180);
+    let Some(bytes) = pe.read(begin, len) else {
+        return false;
+    };
+    let mut dec = Decoder::with_ip(64, bytes, begin as u64, DecoderOptions::NONE);
+    let mut insn = Instruction::default();
+    let mut vt_regs = [false; 16];
+    let mut seen_new = false;
+    for _ in 0..64 {
+        if !dec.can_decode() {
+            break;
+        }
+        dec.decode_out(&mut insn);
+        if insn.is_invalid() {
+            break;
+        }
+        let m = insn.mnemonic();
+        if m == Mnemonic::Call
+            && matches!(insn.op0_kind(), OpKind::NearBranch64 | OpKind::NearBranch32)
+        {
+            let tgt = insn.near_branch64() as u32;
+            if op_new == Some(tgt) {
+                seen_new = true;
+            }
+            for &vol in &[0usize, 1, 2, 8, 9, 10, 11] {
+                vt_regs[vol] = false;
+            }
+            continue;
+        }
+        if !seen_new {
+            continue;
+        }
+        if m == Mnemonic::Lea
+            && insn.op_count() == 2
+            && insn.op0_kind() == OpKind::Register
+            && insn.is_ip_rel_memory_operand()
+        {
+            if let Some(d) = reg_slot(insn.op0_register()) {
+                vt_regs[d] = (insn.ip_rel_memory_address() as u32) == target_vt;
+            }
+        } else if m == Mnemonic::Mov
+            && insn.op_count() == 2
+            && insn.op0_kind() == OpKind::Memory
+            && insn.op1_kind() == OpKind::Register
+            && insn.memory_base() != Register::RSP
+            && insn.memory_index() == Register::None
+            && insn.memory_displacement64() == 0
+        {
+            if let Some(s) = reg_slot(insn.op1_register()) {
+                if vt_regs[s] {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+// 4. 并行分析每个 (class, vt) 选出最佳真实构造器与无参工厂函数
     let prelim: Vec<CommandSpec> = cmd_vts
         .par_iter()
         .filter_map(|(cls, vt)| {
@@ -720,7 +807,12 @@ pub fn scan_commands(pe: &PeImage, rtti: &RttiMap) -> CommandCatalogue {
             }
 
             let mut best_ctor: Option<(u32, String, CtorLayout, (u8, usize, usize, u8, std::cmp::Reverse<u32>))> = None;
-            for &st in cand_fns.iter().take(12) {
+            let mut factory: Option<u32> = None;
+            let exp_sz = size_clone.or(size_dtor);
+            for &st in cand_fns.iter().take(16) {
+                if factory.is_none() && is_zero_arg_factory(pe, st, vt, op_new, exp_sz) {
+                    factory = Some(st);
+                }
                 let Some(lay) = analyze_ctor(pe, st, vt, op_new) else {
                     continue;
                 };
@@ -758,6 +850,7 @@ pub fn scan_commands(pe: &PeImage, rtti: &RttiMap) -> CommandCatalogue {
                 vt,
                 ctor,
                 ctor_kind,
+                factory,
                 dtor,
                 can_execute,
                 execute,
@@ -1049,6 +1142,7 @@ mod tests {
         assert!(is_command_class("CTransportUnitCommand"));
         assert!(is_command_class("CAssignAdmiralToNavyHeadquarter"));
         assert!(is_command_class("CRemoveAdmiralFromNavyHeadquarter"));
+        assert!(is_command_class("CActivateActiveDecryptionBonuses"));
         // 负例：太短 / 不以 C 开头 / 含非法字符
         assert!(!is_command_class("CCommand"));
         assert!(!is_command_class("SetGameSpeedCommand"));

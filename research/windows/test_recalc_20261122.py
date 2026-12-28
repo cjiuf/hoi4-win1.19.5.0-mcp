@@ -229,12 +229,12 @@ def main():
             capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         dt = time.monotonic() - t0
-        check("hoi4_recalc scan --verify-1195 exit=0 & 82/82 EXACT",
-              cp.returncode == 0 and "82/82 EXACT (drifted=0, missing=0)" in cp.stdout,
+        check("hoi4_recalc scan --verify-1195 exit=0 & 118/118 EXACT",
+              cp.returncode == 0 and "118/118 EXACT (drifted=0, missing=0)" in cp.stdout,
               cp.stdout + "\n" + cp.stderr)
         check("total scan elapsed < 5.0s (actual %.2fs)" % dt, dt < 5.0, dt)
         check("markdown report written",
-              os.path.isfile(out_rep) and "82 / 82 EXACT" in open(out_rep, encoding="utf-8").read())
+              os.path.isfile(out_rep) and "118 / 118 EXACT" in open(out_rep, encoding="utf-8").read())
 
         live_prof = json.load(open(out_prof, encoding="utf-8"))
         verify_profile_contents(live_prof)

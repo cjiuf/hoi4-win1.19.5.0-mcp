@@ -131,13 +131,24 @@ class ABIContext:
 
         # Level 1a: Profile anchors
         anchors = prof.get("anchors") or {}
-        for const_name, anchor_key in (spec.get("anchor_bindings") or {}).items():
+        image_base = int((prof.get("pe") or {}).get("image_base") or 0x140000000)
+        for const_name, anchor_rule in (spec.get("anchor_bindings") or {}).items():
+            if isinstance(anchor_rule, dict):
+                anchor_key = str(anchor_rule.get("anchor") or "")
+                add_ib = bool(anchor_rule.get("add_image_base", False))
+            else:
+                anchor_key = str(anchor_rule)
+                add_ib = False
             ent = anchors.get(anchor_key)
             if isinstance(ent, dict):
                 if ent.get("value") is not None:
-                    out[const_name] = int(ent["value"])
+                    val = int(ent["value"])
+                    out[const_name] = (image_base + val) if add_ib else val
                 elif ent.get("values"):
-                    out[const_name] = tuple(int(x) for x in ent["values"])
+                    out[const_name] = tuple(
+                        (image_base + int(x)) if add_ib else int(x)
+                        for x in ent["values"]
+                    )
 
         # Level 1b: 全量 RTTI 虚表绑定
         out.update(_resolve_rtti_bindings(spec.get("rtti_bindings") or {}, prof.get("vtables") or {}))

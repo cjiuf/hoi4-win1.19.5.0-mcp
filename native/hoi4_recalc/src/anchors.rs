@@ -1,7 +1,8 @@
 //! 确定性跨版本静态锚点引擎：
 //! 不硬编码任何特定版本的 RVA/偏移，全部经由 RTTI、字符串 XRef、虚表槽与 `iced-x86` 指令流自动推导。
 
-use crate::commands::{read_vt_slot, CommandCatalogue};
+use crate::anchors_ext::resolve_extended_anchors;
+use crate::commands::{read_vt_slot, ActionSpec, CommandCatalogue};
 use crate::pe::PeImage;
 use crate::rtti::RttiMap;
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
@@ -22,7 +23,7 @@ pub struct AnchorResult {
 }
 
 impl AnchorResult {
-    fn exact(val: u64, method: impl Into<String>, evidence: Option<String>) -> Self {
+    pub(crate) fn exact(val: u64, method: impl Into<String>, evidence: Option<String>) -> Self {
         Self {
             value: Some(val),
             values: None,
@@ -53,7 +54,7 @@ impl AnchorResult {
         }
     }
 
-    fn missing(method: impl Into<String>, reason: impl Into<String>) -> Self {
+    pub(crate) fn missing(method: impl Into<String>, reason: impl Into<String>) -> Self {
         Self {
             value: None,
             values: None,
@@ -95,7 +96,7 @@ fn read_tiny_getter_offset(pe: &PeImage, fn_rva: u32) -> Option<u32> {
 }
 
 /// 解码完整函数（按 `.pdata` 边界或最多 `max_bytes`）。
-fn decode_fn(pe: &PeImage, fn_rva: u32, max_bytes: usize) -> Vec<Instruction> {
+pub(crate) fn decode_fn(pe: &PeImage, fn_rva: u32, max_bytes: usize) -> Vec<Instruction> {
     let (b, e) = pe.fn_bounds(fn_rva).unwrap_or((fn_rva, fn_rva + max_bytes as u32));
     let len = (e.saturating_sub(b) as usize).min(max_bytes);
     let Some(bytes) = pe.read(b, len) else {
@@ -114,7 +115,7 @@ fn decode_fn(pe: &PeImage, fn_rva: u32, max_bytes: usize) -> Vec<Instruction> {
     out
 }
 
-fn ins_near_target(insn: &Instruction) -> Option<u32> {
+pub(crate) fn ins_near_target(insn: &Instruction) -> Option<u32> {
     if matches!(insn.op0_kind(), OpKind::NearBranch64 | OpKind::NearBranch32) {
         Some(insn.near_branch64() as u32)
     } else {
@@ -241,6 +242,7 @@ pub fn resolve_anchors(
     pe: &PeImage,
     rtti: &RttiMap,
     cmds: &CommandCatalogue,
+    actions: &BTreeMap<String, ActionSpec>,
 ) -> BTreeMap<String, AnchorResult> {
     let mut out: BTreeMap<String, AnchorResult> = BTreeMap::new();
 
@@ -963,6 +965,9 @@ pub fn resolve_anchors(
 
     // ===================================================== 7. DLL Bridge 主线程与 AI 分权锚点
     resolve_bridge_and_ai_anchors(pe, rtti, fn_post, &mut out);
+
+    // ===================================================== 8. 扩展跨版本静态锚点（Wave 4 / 全局 / 编制 / 和谈 / 作战计划）
+    resolve_extended_anchors(pe, rtti, cmds, actions, g_gamestate, fn_post, &mut out);
 
     out
 }

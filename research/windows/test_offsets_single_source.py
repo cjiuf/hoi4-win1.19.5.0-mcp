@@ -114,6 +114,8 @@ else:
         "CO_POLITICAL_STATUS": "CO_POLITICAL_STATUS",
         "CO_PRODUCTION_STATUS": "CO_PRODUCTION_STATUS",
         "CO_TECHNOLOGY_STATUS": "CO_TECHNOLOGY_STATUS",
+        "EQ_STORAGE_ADD": "EQ_STORAGE_ADD",
+        "EQ_STORAGE_CTOR": "EQ_STORAGE_CTOR",
         "FN_AI_DISPATCH_MODULES": "AI_FN_DISPATCH_MODULES",
         "FN_COUNTRY_AI_GET_COUNTRY": "AI_FN_GET_COUNTRY",
         "FN_COUNTRY_AI_IS_DISABLED": "AI_FN_IS_DISABLED",
@@ -124,17 +126,43 @@ else:
         "FN_RESOLVE_HANDLE": "CMD_FN_RESOLVE_HANDLE",
         "FN_SESSION_UPDATE": "CMD_FN_SESSION_UPDATE",
         "FN_SET_GAME_SPEED": "CMD_FN_SET_GAME_SPEED",
+        "FN_VARIANT_CAN_PRODUCE": "CMD_FN_VARIANT_CAN_PRODUCE",
         "GS_COUNTRIES": "GS_COUNTRIES",
+        "GS_DATE_TICK": "GS_DATE_TICK",
         "GS_GAME_SPEED": "GS_GAME_SPEED",
+        "GS_INTERNATIONAL_MARKET": "GS_INTERNATIONAL_MARKET",
+        "G_CONSOLE_MANAGER": "G_CONSOLE_MANAGER",
         "G_DEFAULT_ALLOC": "G_DEFAULT_ALLOC",
+        "G_EQUIPMENT_DB": "G_EQUIPMENT_DB",
         "G_GAMESTATE": "G_GAMESTATE",
         "G_GAME_SPEED_SECONDS": "G_GAME_SPEED_SECONDS",
         "G_IDLER": "G_IDLER",
+        "G_MODIFIER_DEFS": "G_MODIFIER_DEFS",
         "IDLER_PAUSED": "SESSION_IDLER_PAUSED",
         "IDLER_PAUSE_WRITE_SITE": "IDLER_PAUSE_WRITE_SITE",
+        "MARKET_FN_CAN_MAKE_CONTRACT": "MARKET_FN_CAN_MAKE_CONTRACT",
+        "MARKET_FN_MAKE_CONTRACT": "MARKET_FN_MAKE_CONTRACT",
         "MIO_VT_TRAIT_REF": "MIO_VT_TRAIT_REF",
+        "OP_DELETE": "CMD_OP_DELETE",
         "OP_DELETE_SIZED": "CMD_OP_DELETE_SIZED",
         "OP_NEW": "CMD_OP_NEW",
+        "ORDER_FN_ARMY_GROUP_CTOR": "ORDER_FN_ARMY_GROUP_CTOR",
+        "ORDER_FN_CREATE_ARMY": "ORDER_FN_CREATE_ARMY",
+        "ORDER_FN_DETACH_ALL": "ORDER_FN_DETACH_ALL",
+        "ORDER_FN_FACTORY": "ORDER_FN_FACTORY",
+        "ORDER_FN_FRONT_CTX": "ORDER_FN_FRONT_CTX",
+        "ORDER_FN_NEW_OG": "ORDER_FN_NEW_OG",
+        "ORDER_FN_PARADROP_SRC_VALID": "ORDER_FN_PARADROP_SRC_VALID",
+        "ORDER_FN_PARADROP_TGT_VALID": "ORDER_FN_PARADROP_TGT_VALID",
+        "ORDER_FN_SETPARENT": "ORDER_FN_SETPARENT",
+        "ORDER_FN_SETPATH": "ORDER_FN_SETPATH",
+        "ORDER_FN_SET_EXECUTING": "ORDER_FN_SET_EXECUTING",
+        "PEACE_BUILD_ALL": "PEACE_BUILD_ALL",
+        "PEACE_BUILD_CHANGE_GOV": "PEACE_BUILD_CHANGE_GOV",
+        "PEACE_BUILD_LIBERATE": "PEACE_BUILD_LIBERATE",
+        "PEACE_BUILD_NAVY": "PEACE_BUILD_NAVY",
+        "PEACE_BUILD_PUPPET": "PEACE_BUILD_PUPPET",
+        "PEACE_BUILD_STATES": "PEACE_BUILD_STATES",
         "PEACE_CANEXEC_DONE": "PEACE_CANEXEC_DONE",
         "PEACE_CANEXEC_PASS": "PEACE_CANEXEC_PASS",
         "PEACE_DONE_VT": "PEACE_DONE_VT",
@@ -143,13 +171,21 @@ else:
         "PEACE_EXEC_ENDTURN": "PEACE_EXEC_ENDTURN",
         "PEACE_EXEC_PASS": "PEACE_EXEC_PASS",
         "PEACE_FN_INSTALL_TURN": "PEACE_FN_INSTALL_TURN",
+        "PEACE_FN_PUSH_BACK": "PEACE_FN_PUSH_BACK",
         "PEACE_GET_CONF": "PEACE_GET_CONF",
         "PEACE_PASS_VT": "PEACE_PASS_VT",
+        "PE_VAR_LABEL": "PE_VAR_LABEL",
+        "PE_VAR_REGISTRY": "PE_VAR_REGISTRY",
         "SESSION_BUSY_FLAG": "CMD_SESSION_BUSY_FLAG",
         "SESSION_CMD_QUEUE": "CMD_SESSION_QUEUE",
         "SESSION_EXEC_BUSY_FLAG": "SESSION_EXEC_BUSY_FLAG",
         "SESSION_MACHINE_ID": "SESSION_MACHINE_ID",
         "SESSION_SP_BYPASS": "SESSION_SP_BYPASS",
+        "TPL_FN_CREATE_COST": "TPL_FN_CREATE_COST",
+        "TPL_FN_GET_ARMY_XP": "TPL_FN_GET_ARMY_XP",
+        "TPL_FN_GET_COUNTRY": "TPL_FN_GET_COUNTRY",
+        "TPL_FN_UPDATE_COST": "TPL_FN_UPDATE_COST",
+        "TPL_NULL_SLOT_VT": "TPL_NULL_SLOT_VT",
         "VT_AIRWING": "AIR_VT_WING",
         "VT_AIRWINGPOOL": "AIR_VT_WINGPOOL",
         "VT_BUILDING_LINE": "VT_BUILDING_LINE",
@@ -177,11 +213,16 @@ else:
 
     # 单值主虚表常量（保留 int 类型兼容 game.py，对应 profile values[0]）
     PRIMARY_VT_ANCHORS = {"VT_MIL_LINE", "VT_NAV_LINE"}
+    # 绝对 VA 常量（PE_IMAGE_BASE + RVA）
+    ABS_VA_ANCHORS = {"PEACE_FN_PUSH_BACK"}
+    img_base = int((prof.get("pe") or {}).get("image_base") or 0x140000000)
 
     mismatches = []
     for ak, ow_name in sorted(ANCHOR_MAP.items()):
         entry = anchors[ak]
         want = tuple(entry["values"]) if "values" in entry else entry["value"]
+        if ak in ABS_VA_ANCHORS and isinstance(want, int):
+            want = img_base + want
         got = getattr(OW, ow_name, None)
         if ak in PRIMARY_VT_ANCHORS and isinstance(want, tuple):
             if got != want[0]:
@@ -286,6 +327,46 @@ for rel_dir in ("calling", "mcp"):
                             )
 
 check("全仓 getattr(offsets, ...) 无拼错符号且无过时 Linux 偏移默认值", not bad_getattrs, bad_getattrs)
+
+# 6. 跨版本自动重算 RVA 100% 覆盖门禁：禁止新增未登记 abi_spec.json 推导规则的 PE RVA
+spec_json = json.loads(
+    open(os.path.join(ROOT, "engine_abi", "spec", "abi_spec.json"), encoding="utf-8").read()
+)
+defs_json = json.loads(
+    open(os.path.join(ROOT, "engine_abi", "spec", "defaults_1.19.5.0.json"), encoding="utf-8").read()
+)
+spec_covered = set()
+for _sec in ("anchor_bindings", "rtti_bindings", "cmd_bindings", "action_bindings", "fieldmap_bindings"):
+    spec_covered.update((spec_json.get(_sec) or {}).keys())
+
+# 非 PE RVA 数值常量（固定点刻度/日期基准/位掩码/超大结构体偏移/PE 镜像头信息）
+NON_RVA_LARGE_INTS = {
+    "AIR_AWDEF_PARADROP_BIT",
+    "CMD_SCOPE_MAGIC",
+    "CO_RESOURCE_ORIGINS",
+    "CO_TRADE_ROUTES",
+    "DATE_OFFSET",
+    "DATE_ORIGIN",
+    "DESIGN_XP_Q15_SCALE",
+    "FIXED",
+    "GS_CLOCK_OFF",
+    "ML_EFFICIENCY_Q15_SCALE",
+    "PE_IMAGE_BASE",
+    "PE_SIZE_OF_IMAGE",
+}
+# 历史 0 引用遗留墓碑（不得新增）
+LEGACY_UNUSED_RVAS = {
+    "DESIGN_CTOR_CREATE",
+    "FN_IDLER_GET_BY_ID",
+    "ORDER_FN_OFFENSIVE_GATE",
+    "ORDER_FN_UI_FRONTCTX_REFRESH",
+}
+uncovered_rvas = []
+for _k, _v in sorted((defs_json.get("scalars") or {}).items()):
+    if isinstance(_v, int) and _v >= 0x10000:
+        if _k not in spec_covered and _k not in NON_RVA_LARGE_INTS and _k not in LEGACY_UNUSED_RVAS:
+            uncovered_rvas.append((_k, hex(_v)))
+check("全仓活跃 PE RVA 符号 100% 覆盖跨版本 abi_spec.json 自动重算", not uncovered_rvas, uncovered_rvas)
 
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

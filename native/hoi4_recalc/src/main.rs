@@ -8,6 +8,7 @@
 //!                      [--dlc-load <dlc_load.json>] [--lang <english|simp_chinese>]
 
 mod anchors;
+mod anchors_ext;
 mod assets;
 mod baseline;
 mod commands;
@@ -114,7 +115,7 @@ fn cmd_scan(args: &[String]) -> Result<i32, String> {
     let ms_cmd = t2.elapsed().as_millis();
 
     let t3 = Instant::now();
-    let anchor_map = anchors::resolve_anchors(&img, &rtti_map, &cmd_cat);
+    let anchor_map = anchors::resolve_anchors(&img, &rtti_map, &cmd_cat, &act_map);
     let ms_anc = t3.elapsed().as_millis();
 
     let t4 = Instant::now();

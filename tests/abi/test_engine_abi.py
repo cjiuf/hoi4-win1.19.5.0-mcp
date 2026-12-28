@@ -54,8 +54,8 @@ class _FakeCmdBackend:
 
 
 class TestEngineABI(unittest.TestCase):
-    def test_profile_v2_resolves_360_plus_symbols_with_zero_mismatch(self):
-        """真实 profile_1.19.5.0.json 与 abi_spec.json 必须零误差解析 350+ 跨版本符号并全绿能力域。"""
+    def test_profile_v2_resolves_750_plus_symbols_with_zero_mismatch(self):
+        """真实 profile_1.19.5.0.json 与 abi_spec.json 必须零误差解析 750+ 跨版本符号并全绿能力域。"""
         import offsets_win as OW
 
         prof_path = os.path.join(ROOT, "research", "windows", "profile_1.19.5.0.json")
@@ -66,7 +66,7 @@ class TestEngineABI(unittest.TestCase):
         toks = TokenTable.load_gz(os.path.join(CALLING, "tokens.json.gz"))
         ctx = ABIContext(profile=prof, tokens=toks)
 
-        self.assertGreaterEqual(len(ctx.resolved), 350)
+        self.assertGreaterEqual(len(ctx.resolved), 750)
         for k, val in ctx.resolved.items():
             if not hasattr(OW, k):
                 continue
@@ -79,6 +79,25 @@ class TestEngineABI(unittest.TestCase):
         self.assertEqual(summary["tier0_ready"], summary["tier0_total"])
         self.assertEqual(summary["tier1_ready"], summary["tier1_total"])
         self.assertEqual(summary["degraded"], [])
+
+    def test_anchor_binding_add_image_base_and_command_factory_slot(self):
+        """anchor_bindings 支持 add_image_base 绝对 VA 推导，cmd_bindings 支持 factory 槽位推导。"""
+        prof = make_minimal_profile(
+            anchors={"FN_RESOLVE_HANDLE": {"value": 0x2284870}},
+            commands={"CSelectEventOptionCommand": {"vt": 0x29B6CE0, "factory": 0xA590D0, "size": 0xF0}},
+        )
+        prof["pe"] = {"image_base": 0x140000000}
+        spec = {
+            "anchor_bindings": {
+                "ORDER_FN_RESOLVE": {"anchor": "FN_RESOLVE_HANDLE", "add_image_base": True},
+            },
+            "cmd_bindings": {
+                "EVENT_SEL_CTOR": {"class": "CSelectEventOptionCommand", "slot": "factory"},
+            },
+        }
+        ctx = ABIContext(profile=prof, spec=spec)
+        self.assertEqual(ctx.get("ORDER_FN_RESOLVE"), 0x142284870)
+        self.assertEqual(ctx.get("EVENT_SEL_CTOR"), 0xA590D0)
 
     def test_capability_gate_fail_closed_on_missing_tier1_symbols(self):
         """仅缺扩展子系统符号时，Tier-0 保持可用，缺失的 Tier-1 域必须 Fail-Closed 熔断。"""
