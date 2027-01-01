@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 import sys
 
+import fastmem as _fm
 import offsets as O
 
 from ._shared import (
@@ -184,9 +185,18 @@ class EconomyFactoriesMixin:
             prod, lines = 0, []
 
         line_stats = _sum_production_lines_factories(self, p, lines)
-        raw_mil = int(getattr(c, "military_factories", 0) or 0)
-        raw_dock = int(getattr(c, "naval_dockyards", 0) or 0)
-        raw_civ = int(getattr(c, "civilian_factories", 0) or 0)
+        c_cls = type(c)
+        wc_fn = getattr(c, "_win_building_counts", None)
+        props_unpatched = all(
+            isinstance(getattr(c_cls, attr, None), property) and type(getattr(c_cls, attr, None)) is property
+            for attr in ("civilian_factories", "military_factories", "naval_dockyards")
+        )
+        if callable(wc_fn) and props_unpatched and sys.platform == "win32":
+            raw_civ, raw_mil, raw_dock = wc_fn()
+        else:
+            raw_mil = int(getattr(c, "military_factories", 0) or 0)
+            raw_dock = int(getattr(c, "naval_dockyards", 0) or 0)
+            raw_civ = int(getattr(c, "civilian_factories", 0) or 0)
 
         if sys.platform == "win32" and prod:
             engine_res = _read_engine_factory_allocation(
@@ -233,9 +243,18 @@ class EconomyFactoriesMixin:
         totals = {}
         if base and n:
             raw = p.try_read(base, 16 * n) or b""
-            for i in range(min(n, len(raw) // 16, limit)):
-                vp, cnt = struct.unpack_from("<qq", raw, i * 16)
-                nm = self._eq_by_id.get(p.i32(vp + EV_TYPE_ID)) if vp else None
+            lim = min(n, len(raw) // 16, limit)
+            pairs = [struct.unpack_from("<qq", raw, i * 16) for i in range(lim)]
+            valid_vps = list({vp for vp, _cnt in pairs if vp})
+            vp_type = {}
+            for vp, blk in zip(valid_vps, _fm.read_batch_or_py(p, [(vp + EV_TYPE_ID, 4) for vp in valid_vps])):
+                if blk and len(blk) >= 4:
+                    vp_type[vp] = struct.unpack("<i", blk[:4])[0]
+            for vp, cnt in pairs:
+                tid = vp_type.get(vp) if vp else None
+                if vp and tid is None:
+                    tid = p.i32(vp + EV_TYPE_ID)
+                nm = self._eq_by_id.get(tid) if tid is not None else None
                 val = round(cnt / O.FIXED, 1)
                 out.append({
                     "equipment": nm,
@@ -245,9 +264,12 @@ class EconomyFactoriesMixin:
                 if nm:
                     totals[nm] = round(totals.get(nm, 0.0) + val, 1)
         out.sort(key=lambda r: (str(r.get("equipment")), -float(r.get("count") or 0)))
+        active_vs = _arr(p, ps, PS_VARIANTS_ACTIVE)[:limit]
+        av_blks = _fm.read_batch_or_py(p, [(v + EV_TYPE_ID, 4) for v in active_vs])
         variants = []
-        for v in _arr(p, ps, PS_VARIANTS_ACTIVE)[:limit]:
-            nm = self._eq_by_id.get(p.i32(v + EV_TYPE_ID))
+        for v, blk in zip(active_vs, av_blks):
+            tid = struct.unpack("<i", blk[:4])[0] if (blk and len(blk) >= 4) else p.i32(v + EV_TYPE_ID)
+            nm = self._eq_by_id.get(tid)
             if nm:
                 variants.append({"equipment": nm, "variant_ptr": hex(v)})
         return {
@@ -275,10 +297,17 @@ class EconomyFactoriesMixin:
         r = p.u64(self._c(tag).ptr + CO_RESOURCES)
         if not r:
             return {}
-        out = {
-            nm: round(p.i64(r + RES_ARRAY + i * RES_STRIDE) / O.FIXED, 2)
-            for i, nm in enumerate(RESOURCE_NAMES)
-        }
+        raw_res = p.try_read(r + RES_ARRAY, len(RESOURCE_NAMES) * RES_STRIDE) if hasattr(p, "try_read") else None
+        if raw_res and len(raw_res) == len(RESOURCE_NAMES) * RES_STRIDE:
+            out = {
+                nm: round(struct.unpack_from("<q", raw_res, i * RES_STRIDE)[0] / O.FIXED, 2)
+                for i, nm in enumerate(RESOURCE_NAMES)
+            }
+        else:
+            out = {
+                nm: round(p.i64(r + RES_ARRAY + i * RES_STRIDE) / O.FIXED, 2)
+                for i, nm in enumerate(RESOURCE_NAMES)
+            }
         out["production"] = dict(out)
         out["imports"] = {}
         out["exports"] = {}

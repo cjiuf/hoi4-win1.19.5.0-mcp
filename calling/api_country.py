@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 import sys
 
+import fastmem as _fm
 import offsets as O
 
 
@@ -67,62 +68,82 @@ class Country:
 
     @property
     def total_factories(self) -> int:
-        return self.civilian_factories + self.military_factories + self.naval_dockyards
+        c, m, d = self._win_building_counts()
+        return c + m + d
 
-    def _state_is_core_win(self, state_ptr):
-        """判断 CState 是否属于本国核心州（纯只读 CState + 0xB0 CPdxArray<int32>）。"""
-        p = self.game.p
-        try:
-            cores_d = p.u64(state_ptr + self.ST_CORES_ARR)
-            cores_n = p.i32(state_ptr + self.ST_CORES_ARR + 0x0C)
-            if not cores_d or cores_n <= 0:
-                return False
-            if cores_n > 128:
-                return None
-            return int(self.tag_id) in struct.unpack("<%di" % cores_n, p.read(cores_d, 4 * cores_n))
-        except Exception:
-            return None
-
-    def _sum_state_buildings(self, p, state_ptr):
-        dd, nn = p.u64(state_ptr + 0x158), p.i32(state_ptr + 0x164)
-        if not dd or not (0 < nn < 400):
-            return 0, 0, 0
-        civ = mil = dock = 0
-        for b in struct.unpack("<%dQ" % nn, p.read(dd, 8 * nn)):
-            try:
-                tid = p.i32(b + 0x08)
-                lvl = struct.unpack("<h", p.read(b + 0x40, 2))[0]
-            except OSError:
+    def _batch_state_cores_and_blds(self, p, states, need_cores):
+        """单趟批量收集所有州的核心标志与建筑指针，压缩跨进程 ReadProcessMemory 次数。"""
+        hdr_reqs = [(s + 0x158, 16) for s in states]
+        if need_cores:
+            hdr_reqs.extend((s + self.ST_CORES_ARR, 16) for s in states)
+        hdr_blks = _fm.read_batch_or_py(p, hdr_reqs)
+        n_st = len(states)
+        arr_reqs, bld_idx, core_idx = [], {}, {}
+        core_flags, core_reads, core_errors = [False] * n_st, 0, 0
+        for i in range(n_st):
+            b_blk = hdr_blks[i]
+            if b_blk and len(b_blk) >= 16:
+                dd, nn = struct.unpack_from("<Q4xi", b_blk, 0)
+                if dd and 0 < nn < 400:
+                    bld_idx[i] = (len(arr_reqs), nn)
+                    arr_reqs.append((dd, 8 * nn))
+            if not need_cores:
                 continue
-            if tid == self.BLD_CIV:
-                civ += lvl
-            elif tid == self.BLD_MIL:
-                mil += lvl
-            elif tid == self.BLD_DOCK:
-                dock += lvl
-        return civ, mil, dock
+            c_blk = hdr_blks[n_st + i]
+            if not c_blk or len(c_blk) < 16:
+                core_errors += 1
+                continue
+            cd, cn = struct.unpack_from("<Q4xi", c_blk, 0)
+            if not cd or cn <= 0:
+                core_reads += 1
+            elif cn > 128:
+                core_errors += 1
+            else:
+                core_idx[i] = (len(arr_reqs), cn)
+                arr_reqs.append((cd, 4 * cn))
+        arr_blks = _fm.read_batch_or_py(p, arr_reqs)
+        for i, (ridx, cn) in core_idx.items():
+            raw = arr_blks[ridx]
+            if raw and len(raw) == 4 * cn:
+                core_reads += 1
+                core_flags[i] = int(self.tag_id) in struct.unpack("<%di" % cn, raw)
+            else:
+                core_errors += 1
+        return bld_idx, arr_blks, core_flags, core_reads, core_errors
 
-    def _win_building_counts(self, core_only=False):
+    def _win_building_counts_both(self, include_core=True):
+        """单趟批量计算全州建筑与核心州建筑计数，避免全图扫描两遍。"""
         p = self.game.p
         d, n = p.u64(self.ptr + 0x460), p.i32(self.ptr + 0x46C)
-        civ = mil = dock = core_reads = core_errors = 0
-        if d and 0 < n < 2000:
-            for s in struct.unpack("<%dQ" % n, p.read(d, 8 * n)):
-                if core_only:
-                    is_core = self._state_is_core_win(s)
-                    if is_core is None:
-                        core_errors += 1
-                        continue
-                    core_reads += 1
-                    if not is_core:
-                        continue
-                sc, sm, sd = self._sum_state_buildings(p, s)
-                civ += sc
-                mil += sm
-                dock += sd
-        if core_only and n > 0 and core_reads == 0 and core_errors > 0:
-            return None, None, None
-        return civ, mil, dock
+        if not d or not (0 < n < 2000):
+            return (0, 0, 0), (0, 0, 0)
+        states = _fm.read_u64_array(p, d, n)
+        bld_idx, arr_blks, core_flags, c_reads, c_errs = self._batch_state_cores_and_blds(p, states, include_core)
+        bld_reqs, bld_is_core = [], []
+        for i, (ridx, nn) in bld_idx.items():
+            raw = arr_blks[ridx]
+            if raw and len(raw) >= 8 * nn:
+                ic = core_flags[i]
+                for b in struct.unpack("<%dQ" % nn, raw):
+                    bld_reqs.append((b + 0x08, 0x3A))
+                    bld_is_core.append(ic)
+        civ = mil = dock = cc = cm = cd = 0
+        for blk, ic in zip(_fm.read_batch_or_py(p, bld_reqs), bld_is_core):
+            if not blk or len(blk) < 0x3A:
+                continue
+            tid, lvl = struct.unpack_from("<i", blk, 0)[0], struct.unpack_from("<h", blk, 0x38)[0]
+            if tid == self.BLD_CIV:
+                civ, cc = civ + lvl, cc + (lvl if ic else 0)
+            elif tid == self.BLD_MIL:
+                mil, cm = mil + lvl, cm + (lvl if ic else 0)
+            elif tid == self.BLD_DOCK:
+                dock, cd = dock + lvl, cd + (lvl if ic else 0)
+        core_res = (None, None, None) if (include_core and n > 0 and c_reads == 0 and c_errs > 0) else (cc, cm, cd)
+        return (civ, mil, dock), core_res
+
+    def _win_building_counts(self, core_only=False):
+        raw_res, core_res = self._win_building_counts_both(include_core=core_only)
+        return core_res if core_only else raw_res
 
     # ---- 人力 ----
     def _win_manpower_parts(self):
@@ -130,13 +151,12 @@ class Country:
         d, n = p.u64(self.ptr + 0x460), p.i32(self.ptr + 0x46C)
         population = recruitable = available = 0
         if d and 0 < n < 2000:
-            for s in struct.unpack("<%dQ" % n, p.read(d, 8 * n)):
-                try:
-                    tot = p.i32(s + self.SM_OBJ + self.SM_TOTAL)
-                    locked = p.i32(s + self.SM_OBJ + self.SM_LOCKED)
-                    avail = p.i32(s + self.SM_OBJ + self.SM_AVAILABLE)
-                except OSError:
+            states = _fm.read_u64_array(p, d, n)
+            off = self.SM_OBJ + self.SM_AVAILABLE
+            for blk in _fm.read_batch_or_py(p, [(s + off, 12) for s in states]):
+                if not blk or len(blk) < 12:
                     continue
+                avail, locked, tot = struct.unpack("<iii", blk)
                 population += tot
                 recruitable += tot - locked
                 available += avail
@@ -190,8 +210,8 @@ class Country:
             if (self.game.modifier_id("stability_popularity_factor") is None
                     and self.game.modifier_id("party_popularity_stability_factor") is None):
                 return self._win_modifier_totals().get(0x90, 0) / O.FIXED
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError):
+            return 0.0
         return 0.0
 
     def _read_extra_stability_terms(self):
@@ -205,14 +225,14 @@ class Country:
             v_prop = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_PROPAGANDA", 0x14C0))) / 32768.0
             if -1.0 <= v_prop <= 1.0:
                 propaganda = v_prop
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError):
+            propaganda = 0.0
         try:
             v_cp = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_COASTAL_PROT", 0x1600))) / O.FIXED
             if -1.0 <= v_cp <= 1.0:
                 coastal_prot = v_cp
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError):
+            coastal_prot = 0.0
         return propaganda, coastal_prot
 
     @property
@@ -365,25 +385,25 @@ class Country:
     def _collect_idea_modifiers(self, p, key, ptr, out):
         try:
             data, n = p.u64(ptr + self.IDEA_MOD_OFF), p.i32(ptr + self.IDEA_MOD_OFF + 12)
-        except Exception:
+        except (OSError, TypeError, ValueError):
             return
         if not data or not (0 <= n <= 64):
             return
-        for i in range(n):
+        for c in _fm.read_u64_array(p, data, n):
+            if not c:
+                continue
             try:
-                c = p.u64(data + i * 8)
-                arr = p.u64(c + self.CMOD_LIST) if c else 0
-                cnt = p.i32(c + self.CMOD_COUNT) if c else 0
-            except Exception:
+                arr = p.u64(c + self.CMOD_LIST)
+                cnt = p.i32(c + self.CMOD_COUNT)
+            except (OSError, TypeError, ValueError):
                 continue
-            if not arr or not (0 <= cnt <= 512):
+            if not arr or not (0 < cnt <= 512):
                 continue
-            for j in range(cnt):
-                try:
-                    mid = p.i32(arr + j * self.CMOD_STRIDE)
-                    val = p.i64(arr + j * self.CMOD_STRIDE + 8)
-                except Exception:
-                    break
+            raw = p.try_read(arr, cnt * self.CMOD_STRIDE) if hasattr(p, "try_read") else None
+            if not raw or len(raw) < self.CMOD_STRIDE:
+                continue
+            for j in range(min(cnt, len(raw) // self.CMOD_STRIDE)):
+                mid, val = struct.unpack_from("<i4xq", raw, j * self.CMOD_STRIDE)
                 nm = self.game.modifier_name(mid)
                 if nm and 0 < mid < 100000 and abs(val) <= 10 ** 8:
                     out.setdefault(nm, []).append({"source": key, "value": round(val / O.FIXED, 6)})
@@ -412,50 +432,50 @@ class Country:
             if o:
                 for k, off in self.XP_OFF.items():
                     out[k] = round(p.u32(o + off) / self.XP_Q15, 2)
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError):
+            return out
         return out
 
     def _read_effective_factories(self, raw_civ, raw_mil, raw_dock):
-        civ_from_trade, civ_with_trade, source = 0, None, "raw_buildings"
-        civ, mil, dock = raw_civ, raw_mil, raw_dock
+        p = getattr(self.game, "p", None)
         try:
-            p = getattr(self.game, "p", None)
             prod = p.u64(self.ptr + O.CO_PRODUCTION_STATUS) if (p is not None and hasattr(p, "u64")) else 0
             if prod and prod > 0x10000:
-                e_civ_all = int(p.i64(prod + getattr(O, "PS_CIV_TOTAL_FIXED", 0x390)) // O.FIXED)
+                e_civ = int(p.i64(prod + getattr(O, "PS_CIV_TOTAL_FIXED", 0x390)) // O.FIXED)
                 e_mil = int(p.i64(prod + getattr(O, "PS_MIL_TOTAL_FIXED", 0x2D0)) // O.FIXED)
                 e_dock = int(p.i64(prod + getattr(O, "PS_DOCK_TOTAL_FIXED", 0x330)) // O.FIXED)
                 try:
                     _tr = int(p.i32(prod + getattr(O, "PS_CIV_TRADE_EXPORT", 0x3E0)))
-                    civ_from_trade = _tr if 0 <= _tr <= e_civ_all else 0
-                except Exception:
-                    civ_from_trade = 0
-                if (0 <= e_civ_all <= 5000 and 0 <= e_mil <= 5000 and 0 <= e_dock <= 5000
-                        and (e_civ_all + e_mil + e_dock > 0 or (raw_civ + raw_mil + raw_dock) == 0)):
-                    return max(0, e_civ_all - civ_from_trade), e_mil, e_dock, civ_from_trade, e_civ_all, "engine_production_status"
-        except Exception:
-            pass
-        return civ, mil, dock, civ_from_trade, civ_with_trade, source
+                    tr = _tr if 0 <= _tr <= e_civ else 0
+                except (OSError, TypeError, ValueError):
+                    tr = 0
+                if (0 <= e_civ <= 5000 and 0 <= e_mil <= 5000 and 0 <= e_dock <= 5000
+                        and (e_civ + e_mil + e_dock > 0 or (raw_civ + raw_mil + raw_dock) == 0)):
+                    return max(0, e_civ - tr), e_mil, e_dock, tr, e_civ, "engine_production_status"
+        except (OSError, AttributeError, TypeError, ValueError):
+            return raw_civ, raw_mil, raw_dock, 0, None, "raw_buildings"
+        return raw_civ, raw_mil, raw_dock, 0, None, "raw_buildings"
 
     def summary(self) -> dict:
         rnd = lambda v, n=4: round(v, n) if isinstance(v, (int, float)) else None
         if sys.platform == "win32":
-            raw_civ, raw_mil, raw_dock = self._win_building_counts()
+            unpatched = "_win_building_counts" not in self.__dict__ and type(self)._win_building_counts is Country._win_building_counts
+            if unpatched:
+                (raw_civ, raw_mil, raw_dock), (core_civ, core_mil, core_dock) = self._win_building_counts_both(include_core=True)
+            else:
+                raw_civ, raw_mil, raw_dock = self._win_building_counts()
+                core_civ, core_mil, core_dock = self._win_building_counts(core_only=True)
             civ, mil, dock, civ_from_trade, civ_with_trade, factory_source = self._read_effective_factories(raw_civ, raw_mil, raw_dock)
-            core_civ, core_mil, core_dock = self._win_building_counts(core_only=True)
         else:
             civ = raw_civ = self.civilian_factories
             mil = raw_mil = self.military_factories
             dock = raw_dock = self.naval_dockyards
             civ_from_trade, civ_with_trade, factory_source = 0, civ, "raw_buildings"
             core_civ = core_mil = core_dock = None
-        wt_val = None
-        if hasattr(self.game, "world_tension"):
-            try:
-                wt_val = self.game.world_tension()
-            except Exception:
-                wt_val = None
+        try:
+            wt_val = self.game.world_tension() if hasattr(self.game, "world_tension") else None
+        except (OSError, AttributeError, TypeError, ValueError):
+            wt_val = None
         return {
             "tag": self.tag, "name": self.name, "is_player": self.is_player, "experience": self.experience,
             "civilian_factories": civ, "military_factories": mil, "naval_dockyards": dock,

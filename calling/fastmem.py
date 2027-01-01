@@ -15,10 +15,16 @@ _LOAD_ERROR = None
 
 if sys.platform == "win32":
     try:
-        import hoi4_fastmem as _MOD  # type: ignore
+        if __package__:
+            from . import hoi4_fastmem as _MOD  # type: ignore
+        else:
+            import hoi4_fastmem as _MOD  # type: ignore
     except Exception as _e:
-        _MOD = None
-        _LOAD_ERROR = repr(_e)
+        try:
+            import hoi4_fastmem as _MOD  # type: ignore
+        except Exception as _e2:
+            _MOD = None
+            _LOAD_ERROR = repr(_e2 if _e2 is not None else _e)
 
 AVAILABLE = _MOD is not None
 VERSION = getattr(_MOD, "VERSION", None) if _MOD is not None else None
@@ -95,6 +101,46 @@ def read_batch(proc, requests):
     if not h:
         return None
     return _MOD.read_batch(h, [(int(a), int(s)) for a, s in requests])
+
+
+def read_batch_or_py(proc, requests):
+    """批量分散读取（Rust 20 核优先，不可用或测试替身时自动回落纯 Python 逐块读）。"""
+    reqs = [(int(a), int(s)) for a, s in requests]
+    if not reqs:
+        return []
+    res = read_batch(proc, reqs)
+    if res is not None and len(res) == len(reqs):
+        return res
+    try_read = getattr(proc, "try_read", None)
+    if callable(try_read):
+        return [try_read(a, s) if a and s > 0 else None for a, s in reqs]
+    out = []
+    for a, s in reqs:
+        if not a or s <= 0:
+            out.append(None)
+            continue
+        try:
+            out.append(proc.read(a, s))
+        except (OSError, KeyError, ValueError):
+            out.append(None)
+    return out
+
+
+def read_u64_array(proc, data_ptr: int, count: int) -> list[int]:
+    """一次读取连续 `uint64[count]` 指针数组（测试替身不支持整块读时自动回落逐元素）。"""
+    n = int(count or 0)
+    base = int(data_ptr or 0)
+    if not base or n <= 0:
+        return []
+    read_fn = getattr(proc, "read", None)
+    if callable(read_fn):
+        try:
+            raw = read_fn(base, 8 * n)
+            if raw and len(raw) == 8 * n:
+                return list(struct.unpack("<%dQ" % n, raw))
+        except (OSError, KeyError, ValueError):
+            pass
+    return [int(proc.u64(base + 8 * i)) for i in range(n)]
 
 
 def enum_regions(proc, writable=True, heap_only=True, min_size=0, merge_adjacent=False):
@@ -353,10 +399,10 @@ def read_state_provinces_batch_py(
                             pr = proc.u64(pa + 8 * k)
                             if pr:
                                 pids.append(int(proc.i32(pr + off_prov_id)))
-                        except Exception:
+                        except (OSError, KeyError, ValueError):
                             continue
-            except Exception:
-                pass
+            except (OSError, KeyError, ValueError):
+                pids = []
         out.append((int(st), int(sid), int(owner), int(ctrl), pids))
     return out
 

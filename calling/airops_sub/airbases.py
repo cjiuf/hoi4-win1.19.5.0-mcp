@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 
+import fastmem as _fm
 import offsets_win as _OW
 
 from . import airbase_decode as AD
@@ -39,7 +40,7 @@ def _resolve_strat_air_mgr(p):
 
 
 def _read_land_airbase_provinces(p, sam):
-    """读取引擎陆地空军基地省表 `sam + 0x48`（stride 0x18 per state_id）。"""
+    """读取引擎陆地空军基地省表 `sam + 0x48`（stride 0x18 per state_id，一次批量读）。"""
     state_provinces = {}
     try:
         lp_data = p.u64(sam + C.SAM_LAND_AIRBASE_PROVS)
@@ -47,21 +48,21 @@ def _read_land_airbase_provinces(p, sam):
         if not C._heap_ptr(lp_data) or not (0 < lp_sz <= 4096):
             return state_provinces
         blk = p.read(lp_data, lp_sz * 0x18)
-    except Exception:
+    except (OSError, TypeError, ValueError):
         return {}
+    req_meta, reqs = [], []
     for sid in range(lp_sz):
         base_off = sid * 0x18
         pdata = struct.unpack_from("<Q", blk, base_off)[0]
         psz = struct.unpack_from("<i", blk, base_off + 0x0C)[0]
-        if not C._heap_ptr(pdata) or not (0 < psz <= 64):
-            continue
-        try:
-            pblk = p.read(pdata, psz * 4)
+        if C._heap_ptr(pdata) and 0 < psz <= 64:
+            req_meta.append((sid, psz))
+            reqs.append((pdata, psz * 4))
+    for (sid, psz), pblk in zip(req_meta, _fm.read_batch_or_py(p, reqs)):
+        if pblk and len(pblk) == psz * 4:
             provs = [pv for pv in struct.unpack("<%di" % psz, pblk) if pv > 0]
             if provs:
                 state_provinces[sid] = provs
-        except Exception:
-            continue
     return state_provinces
 
 
@@ -76,16 +77,11 @@ def _find_country_strat_air(p, sam, tid):
             cand = p.u64(sa_data + 8 * tid)
             if C._heap_ptr(cand) and p.u32(cand + C.SA_OWNER) == tid:
                 return cand
-        for i in range(sa_sz):
-            cand = p.u64(sa_data + 8 * i)
-            if not C._heap_ptr(cand):
-                continue
-            try:
-                if p.u32(cand + C.SA_OWNER) == tid:
-                    return cand
-            except Exception:
-                continue
-    except Exception:
+        cands = [x for x in _fm.read_u64_array(p, sa_data, sa_sz) if C._heap_ptr(x)]
+        for cand, blk in zip(cands, _fm.read_batch_or_py(p, [(x + C.SA_OWNER, 4) for x in cands])):
+            if blk and len(blk) >= 4 and struct.unpack("<I", blk[:4])[0] == tid:
+                return cand
+    except (OSError, TypeError, ValueError):
         return 0
     return 0
 
@@ -102,60 +98,75 @@ def _read_airbase_ptrs(p, sa):
     return struct.unpack("<%dQ" % ab_sz, p.read(ab_data, ab_sz * 8))
 
 
-def _collect_single_airbase_wings(p, ab, tid):
-    """收集单个 `CAirBase*` 下本国全部 `(wtype, can_para, wing_ptr)` 列表。"""
-    try:
-        c_data = p.u64(ab + C.AB_COUNTRIES)
-        c_sz = p.i32(ab + C.AB_COUNTRIES + 0x0C)
-        if not C._heap_ptr(c_data) or not (0 <= tid < c_sz <= 1024):
-            return []
-        abc = p.u64(c_data + 8 * tid)
-        if not C._heap_ptr(abc):
-            return []
-        p_data = p.u64(abc + C.ABC_POOLS)
-        p_sz = p.i32(abc + C.ABC_POOLS + 0x0C)
-        if not C._heap_ptr(p_data) or not (0 < p_sz <= 128):
-            return []
-        pools = struct.unpack("<%dQ" % p_sz, p.read(p_data, p_sz * 8))
-    except Exception:
-        return []
-
-    wt_fn = air_hook("wing_type", C.wing_type)
-    pool_wings = []
-    for pool in pools:
-        if not C._heap_ptr(pool):
+def _batch_airbase_country_pools(p, valid_abs, tid):
+    """三步批量过滤全图州机场中本国存在停驻池的 `CAirBase*` -> `pools` 列表。"""
+    c_blks = _fm.read_batch_or_py(p, [(ab + C.AB_COUNTRIES, 16) for _sid, ab in valid_abs])
+    abc_meta, abc_reqs = [], []
+    for (sid, _ab), blk in zip(valid_abs, c_blks):
+        if not blk or len(blk) < 16:
             continue
-        try:
-            wtype = wt_fn(p, pool)
-            dptr = p.u64(pool + C.AWP_DEF)
-            mflags = p.u64(dptr + C.AWDEF_MISSION_FLAGS) if C._heap_ptr(dptr) else 0
-            can_para = bool(mflags & C.AWDEF_PARADROP_BIT)
-            w_data = p.u64(pool + C.AWP_WINGS)
-            w_sz = p.i32(pool + C.AWP_WINGS + 0x0C)
-            if not C._heap_ptr(w_data) or not (0 < w_sz <= 256):
-                continue
-            w_ptrs = struct.unpack("<%dQ" % w_sz, p.read(w_data, w_sz * 8))
-        except Exception:
+        c_data, c_sz = struct.unpack_from("<Q4xi", blk, 0)
+        if C._heap_ptr(c_data) and 0 <= tid < c_sz <= 1024:
+            abc_meta.append(sid)
+            abc_reqs.append((c_data + 8 * tid, 8))
+    if not abc_reqs:
+        return {}
+    abc_ptrs = []
+    for sid, blk in zip(abc_meta, _fm.read_batch_or_py(p, abc_reqs)):
+        if blk and len(blk) >= 8:
+            abc = struct.unpack("<Q", blk[:8])[0]
+            if C._heap_ptr(abc):
+                abc_ptrs.append((sid, abc))
+    if not abc_ptrs:
+        return {}
+    pool_hdrs = _fm.read_batch_or_py(p, [(abc + C.ABC_POOLS, 16) for _sid, abc in abc_ptrs])
+    pool_meta, pool_reqs = [], []
+    for (sid, _abc), blk in zip(abc_ptrs, pool_hdrs):
+        if not blk or len(blk) < 16:
             continue
-        for w in w_ptrs:
-            if C._heap_ptr(w):
-                pool_wings.append((wtype, can_para, w))
-    return pool_wings
+        p_data, p_sz = struct.unpack_from("<Q4xi", blk, 0)
+        if C._heap_ptr(p_data) and 0 < p_sz <= 128:
+            pool_meta.append((sid, p_sz))
+            pool_reqs.append((p_data, p_sz * 8))
+    pools_by_sid = {}
+    for (sid, p_sz), blk in zip(pool_meta, _fm.read_batch_or_py(p, pool_reqs)):
+        if blk and len(blk) == p_sz * 8:
+            pools_by_sid[sid] = struct.unpack("<%dQ" % p_sz, blk)
+    return pools_by_sid
 
 
 def _collect_airbase_pool_wings(p, ab_ptrs, tid, state_provinces):
-    """遍历各州 `CAirBase*` 收集机场分组与去重前的全部联队指针。"""
-    collected_abs = []
-    all_wing_ptrs = []
-    for sid, ab in enumerate(ab_ptrs):
-        if not C._heap_ptr(ab):
-            continue
-        pool_wings = _collect_single_airbase_wings(p, ab, tid)
+    """遍历各州 `CAirBase*` 收集机场分组与去重前的全部联队指针（三步批量过滤跳过空机场）。"""
+    valid_abs = [(sid, ab) for sid, ab in enumerate(ab_ptrs) if C._heap_ptr(ab)]
+    if not valid_abs:
+        return [], []
+    pools_by_sid = _batch_airbase_country_pools(p, valid_abs, tid)
+    wt_fn = air_hook("wing_type", C.wing_type)
+    collected_abs, all_wing_ptrs = [], []
+    for sid, pools in pools_by_sid.items():
+        pool_wings = []
+        for pool in pools:
+            if not C._heap_ptr(pool):
+                continue
+            try:
+                wtype = wt_fn(p, pool)
+                dptr = p.u64(pool + C.AWP_DEF)
+                mflags = p.u64(dptr + C.AWDEF_MISSION_FLAGS) if C._heap_ptr(dptr) else 0
+                can_para = bool(mflags & C.AWDEF_PARADROP_BIT)
+                w_data = p.u64(pool + C.AWP_WINGS)
+                w_sz = p.i32(pool + C.AWP_WINGS + 0x0C)
+                if not C._heap_ptr(w_data) or not (0 < w_sz <= 256):
+                    continue
+                w_ptrs = struct.unpack("<%dQ" % w_sz, p.read(w_data, w_sz * 8))
+            except (OSError, TypeError, ValueError):
+                continue
+            for w in w_ptrs:
+                if C._heap_ptr(w):
+                    pool_wings.append((wtype, can_para, w))
         if not pool_wings:
             continue
         provs = list(state_provinces.get(sid) or ())
-        main_prov = provs[0] if provs else None
-        collected_abs.append((sid, provs, main_prov, pool_wings))
+        collected_abs.append((sid, provs, provs[0] if provs else None, pool_wings))
         for _wt, _cp, w in pool_wings:
             all_wing_ptrs.append(w)
     return collected_abs, all_wing_ptrs
@@ -222,8 +233,8 @@ def _resolve_tag_index(g, tag_id):
             return int(t2i.get(tag_id, tag_id))
         if isinstance(t2i, (list, tuple)) and 0 <= tag_id < len(t2i):
             return int(t2i[tag_id])
-    except Exception:
-        pass
+    except (OSError, AttributeError, TypeError, ValueError):
+        return tidx
     return tidx
 
 
@@ -267,15 +278,16 @@ def _enrich_airbase_state_detail(g, sid, tag, rec):
             rec["level"] = lv
             rec["capacity"] = lv * 200
             rec["free_capacity"] = max(0, lv * 200 - rec["current_planes"])
-    except Exception:
-        pass
+    except (OSError, KeyError, AttributeError, TypeError, ValueError):
+        return None
 
 
-def _decode_airbase_record(g, p, sid, abp, state_provs, wings_cnt, planes_cnt, tag, only_controlled):
+def _decode_airbase_record(g, p, sid, abp, state_provs, wings_cnt, planes_cnt, tag, only_controlled, raw_handle=None):
     """解码单个 `CAirBase*` 的句柄、驻机统计及可选州详情。"""
     try:
-        ht, hi = struct.unpack("<ii", p.read(abp + 0x08, 8))
-    except Exception:
+        blob = raw_handle if (raw_handle and len(raw_handle) >= 8) else p.read(abp + 0x08, 8)
+        ht, hi = struct.unpack("<ii", blob[:8])
+    except (OSError, struct.error, TypeError, ValueError):
         return None
     if ht <= 0 or hi < 0:
         return None
@@ -331,15 +343,18 @@ def all_airbases(g, tag=None, only_controlled=True):
             allowed_states = None
 
     raw_ptrs = p.read(ab_data, 8 * ab_sz)
-    out = []
+    cand_abs = []
     for sid in range(ab_sz):
         if allowed_states is not None and sid not in allowed_states:
             continue
         abp = struct.unpack_from("<Q", raw_ptrs, 8 * sid)[0]
-        if not C._heap_ptr(abp):
-            continue
+        if C._heap_ptr(abp):
+            cand_abs.append((sid, abp))
+    h_blks = _fm.read_batch_or_py(p, [(abp + 0x08, 8) for _sid, abp in cand_abs])
+    out = []
+    for (sid, abp), hblk in zip(cand_abs, h_blks):
         rec = _decode_airbase_record(
-            g, p, sid, abp, state_provs, wings_cnt_by_state, planes_by_state, c.tag, only_controlled,
+            g, p, sid, abp, state_provs, wings_cnt_by_state, planes_by_state, c.tag, only_controlled, hblk,
         )
         if rec is not None:
             out.append(rec)
@@ -370,6 +385,6 @@ def find_airbase(g, state_id=None, province_id=None, tag=None):
             sid = (p2s or {}).get(want_prov)
             if sid:
                 return air_hook("find_airbase", find_airbase)(g, state_id=int(sid), province_id=None, tag=tag)
-        except Exception:
-            pass
+        except (OSError, ImportError, KeyError, AttributeError, TypeError, ValueError):
+            return None
     return None

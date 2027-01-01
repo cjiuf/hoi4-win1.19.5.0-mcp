@@ -40,12 +40,11 @@ def run_unittest_suite(verbosity: int = 2, cross_platform: bool = False) -> unit
     return runner.run(suite)
 
 
-def run_legacy_scripts(env: dict) -> tuple[int, list[tuple[str, int, str]]]:
-    scripts = sorted(glob.glob(os.path.join(ROOT, "research", "windows", "test_*.py")))
-    sub_env = dict(env)
+def _run_one_legacy_script(script: str, base_env: dict) -> tuple[str, int, str]:
+    sub_env = dict(base_env)
     sub_env.setdefault("PYTHONIOENCODING", "utf-8")
-    failures = []
-    for script in scripts:
+    with tempfile.TemporaryDirectory(prefix="hoi4_leg_") as ltd:
+        sub_env["HOI4_STATE_DIR"] = ltd
         cp = subprocess.run(
             [sys.executable, script],
             cwd=ROOT,
@@ -55,9 +54,19 @@ def run_legacy_scripts(env: dict) -> tuple[int, list[tuple[str, int, str]]]:
             encoding="utf-8",
             errors="replace",
         )
-        if cp.returncode != 0:
-            rel = os.path.relpath(script, ROOT)
-            failures.append((rel, cp.returncode, (cp.stdout + "\n" + cp.stderr)[-600:]))
+    rel = os.path.relpath(script, ROOT)
+    tail = (cp.stdout + "\n" + cp.stderr)[-600:] if cp.returncode != 0 else ""
+    return rel, cp.returncode, tail
+
+
+def run_legacy_scripts(env: dict) -> tuple[int, list[tuple[str, int, str]]]:
+    from concurrent.futures import ThreadPoolExecutor
+
+    scripts = sorted(glob.glob(os.path.join(ROOT, "research", "windows", "test_*.py")))
+    workers = max(1, min(8, os.cpu_count() or 4, len(scripts)))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(lambda s: _run_one_legacy_script(s, env), scripts))
+    failures = [(rel, rc, tail) for rel, rc, tail in results if rc != 0]
     return len(scripts), failures
 
 

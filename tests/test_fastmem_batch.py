@@ -640,6 +640,32 @@ class TestFastmemWiringIntegration(unittest.TestCase):
         self.assertEqual(ctrl_fb, {6521: "GER"})
         self.assertTrue(len(keep_refs) > 0)
 
+    def test_package_import_and_batch_helpers_parity(self):
+        """验证现代包导入 `calling.fastmem` 正常唤醒 Rust 扩展且通用批量原语与回落等价。"""
+        import importlib
+        pkg_fm = importlib.import_module("calling.fastmem")
+        if sys.platform == "win32" and os.path.isfile(os.path.join(CALLING, "hoi4_fastmem.pyd")):
+            self.assertTrue(pkg_fm.AVAILABLE, f"calling.fastmem 应成功加载 Rust 扩展: {pkg_fm._LOAD_ERROR}")
+            self.assertGreaterEqual(pkg_fm.THREADS, 1)
+
+        vals = [0x1000 + i * 8 for i in range(16)]
+        raw = struct.pack("<16Q", *vals)
+        mem_proc = _MemProc({0x20000: raw})
+        self.assertEqual(pkg_fm.read_u64_array(mem_proc, 0x20000, 16), vals)
+        reqs = [(0x20000 + i * 8, 8) for i in range(16)] + [(0x999999, 8)]
+        py_res = pkg_fm.read_batch_or_py(mem_proc, reqs)
+        self.assertEqual(len(py_res), 17)
+        self.assertEqual(struct.unpack("<Q", py_res[5])[0], vals[5])
+        self.assertIsNone(py_res[-1])
+
+        if sys.platform == "win32" and pkg_fm.AVAILABLE:
+            buf = (ctypes.c_ubyte * len(raw))(*raw)
+            addr = ctypes.addressof(buf)
+            win_proc = _SelfWinProc()
+            self.assertEqual(pkg_fm.read_u64_array(win_proc, addr, 16), vals)
+            rust_res = pkg_fm.read_batch_or_py(win_proc, [(addr + i * 8, 8) for i in range(16)])
+            self.assertEqual([struct.unpack("<Q", b)[0] for b in rust_res], vals)
+
 
 if __name__ == "__main__":
     unittest.main()

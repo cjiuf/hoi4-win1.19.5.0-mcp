@@ -83,23 +83,16 @@ def drop_national_focus(game, tag_id=None):
 
 
 def make_research(game, tech_ptr, slot, tag_id, flags=(0, 0, 0)):
-    """手工按 ctor 布局构造 CSetResearchCommand。"""
-    p = game.p
-    cmd = cw_hook("alloc", alloc)(game, 0x40)
-    blob = bytearray(0x40)
-    struct.pack_into("<Q", blob, 0x00, p.base + C.VT_SET_RESEARCH)
-    blob[0x08] = 0
-    struct.pack_into("<i", blob, 0x0C, -1)
-    struct.pack_into("<Q", blob, 0x10, 0)
-    struct.pack_into("<I", blob, 0x18, 0xFFFF)
-    struct.pack_into("<Q", blob, 0x1C, 0)
-    struct.pack_into("<i", blob, 0x28, int(tag_id))
-    struct.pack_into("<Q", blob, 0x30, int(tech_ptr))
-    struct.pack_into("<i", blob, 0x38, int(slot))
-    blob[0x3C], blob[0x3D], blob[0x3E] = flags[0] & 0xFF, flags[1] & 0xFF, flags[2] & 0xFF
-    p.write(cmd, bytes(blob))
-    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, cmd, C.VT_SET_RESEARCH)
-    return cmd
+    """按 ctor 布局构造 CSetResearchCommand（统一复用 build_by_vt）。"""
+    return cw_hook("build_by_vt", build_by_vt)(
+        game, C.VT_SET_RESEARCH, 0x40,
+        [
+            (0x28, "<i", int(tag_id)),
+            (0x30, "<Q", int(tech_ptr)),
+            (0x38, "<i", int(slot)),
+            (0x3C, "3s", bytes((flags[0] & 0xFF, flags[1] & 0xFF, flags[2] & 0xFF))),
+        ],
+    )
 
 
 def set_research(game, tech_ptr, slot, tag_id=None, check=True):
@@ -123,7 +116,7 @@ def set_research(game, tech_ptr, slot, tag_id=None, check=True):
 
 
 def make_add_construction(game, state_id, building_type_id, level=1, priority=2, type_field=None):
-    """构造 0x50 字节 CAddConstructionCommand（cmd+0x28 为目标国家 tag_id）。"""
+    """构造 0x50 字节 CAddConstructionCommand（cmd+0x28 为目标国家 tag_id，复用 build_by_vt）。"""
     p = game.p
     if type_field is None:
         tid = int(cw_hook("player_tag_id", player_tag_id)(game) or 0)
@@ -133,21 +126,18 @@ def make_add_construction(game, state_id, building_type_id, level=1, priority=2,
         tid = int(type_field)
         if tid <= 0:
             raise ValueError("invalid country tag_id for CAddConstructionCommand: %r" % (type_field,))
-    cmd = cw_hook("alloc", alloc)(game, 0x50)
-    c = bytearray(0x50)
-    struct.pack_into("<Q", c, 0x00, p.base + C.VT_ADD_CONSTRUCTION)
-    struct.pack_into("<i", c, 0x0C, -1)
-    struct.pack_into("<I", c, 0x18, 0xFFFF)
-    struct.pack_into("<i", c, 0x28, tid)
-    struct.pack_into("<Q", c, 0x30, p.base + C.VT_BUILDING_REF)
-    struct.pack_into("<i", c, 0x38, int(state_id))
-    struct.pack_into("<i", c, 0x3C, int(building_type_id))
-    struct.pack_into("<i", c, 0x40, 0)
-    struct.pack_into("<i", c, 0x48, int(level))
-    c[0x4C] = int(priority) & 0xFF
-    p.write(cmd, bytes(c))
-    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, cmd, C.VT_ADD_CONSTRUCTION)
-    return cmd
+    return cw_hook("build_by_vt", build_by_vt)(
+        game, C.VT_ADD_CONSTRUCTION, 0x50,
+        [
+            (0x28, "<i", tid),
+            (0x30, "<Q", p.base + C.VT_BUILDING_REF),
+            (0x38, "<i", int(state_id)),
+            (0x3C, "<i", int(building_type_id)),
+            (0x40, "<i", 0),
+            (0x48, "<i", int(level)),
+            (0x4C, "<B", int(priority) & 0xFF),
+        ],
+    )
 
 
 def add_construction(game, state_id, building_type_id, level=1, priority=2, drain=False, tag_id=None):
@@ -196,8 +186,8 @@ def can_unlock_doctrine(game, doctrine_ptr, tag_id=None):
         tag_id = cw_hook("player_tag_id", player_tag_id)(game)
     cmd = cw_hook("make_unlock_doctrine", make_unlock_doctrine)(game, doctrine_ptr, tag_id)
     try:
-        return bool(game.call(game.p.base + C.CANEXEC_UNLOCK_DOCTRINE, (cmd, 0), absolute=True, force=True) & 0xFF)
-    except Exception:
+        return cw_hook("can_exec", can_exec)(game, cmd, C.CANEXEC_UNLOCK_DOCTRINE)
+    except (OSError, RuntimeError, TypeError, ValueError):
         return None
 
 
@@ -205,8 +195,8 @@ def can_add_advisor(game, packed_handle, slot):
     """调用引擎 CanExecute 判断顾问当前是否可雇佣。"""
     cmd = cw_hook("make_add_advisor", make_add_advisor)(game, packed_handle, slot)
     try:
-        return bool(game.call(game.p.base + C.CANEXEC_ADD_ADVISOR, (cmd, 0), absolute=True, force=True) & 0xFF)
-    except Exception:
+        return cw_hook("can_exec", can_exec)(game, cmd, C.CANEXEC_ADD_ADVISOR)
+    except (OSError, RuntimeError, TypeError, ValueError):
         return None
 
 
@@ -222,8 +212,8 @@ def game_speed_seconds(game):
                 vals = struct.unpack("<%df" % arr_sz, p.read(arr_ptr, 4 * arr_sz))
                 if all(0.0 <= v <= 60.0 for v in vals):
                     return tuple(round(float(v), 4) for v in vals)
-        except Exception:
-            pass
+        except (OSError, struct.error, TypeError, ValueError):
+            return C._DEFAULT_SPEED_SECONDS
     return C._DEFAULT_SPEED_SECONDS
 
 

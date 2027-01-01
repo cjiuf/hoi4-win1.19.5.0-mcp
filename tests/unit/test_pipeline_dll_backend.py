@@ -341,6 +341,27 @@ class TestPipelineDllBackend(unittest.TestCase):
             else:
                 os.environ["HOI4_TRANSPORT"] = old_env
 
+    def test_cmdwin_primitives_auto_route_to_dll_backend(self) -> None:
+        """传统 calling.cmdwin 原语在 DLL 通道激活时自动免挂起直走主线程 Named Pipe。"""
+        import calling.cmdwin as CW
+
+        cli = _FakeBridgeClient(pid=7500)
+        custom_dll = DllBridgeCommandBackend(profile=_make_full_profile(), client_factory=lambda *_: cli)
+        g = _TrackAttachGame(pid=7500)
+        g.p.write(g.p.base + CW.VT_SET_RESEARCH, b"\x11" * 0xC0)
+        g._cmdwin_dll_backend = custom_dll
+
+        def _forbid_winject(*_a: Any, **_kw: Any) -> int:
+            raise AssertionError("DLL 模式下不应退回 winject game.call")
+
+        g.call = _forbid_winject  # type: ignore[method-assign]
+        res = CW.set_research(g, 0x33000000, slot=1, tag_id=2, check=True)
+        self.assertTrue(res["ok"])
+        self.assertEqual(g.attach_count, 0)
+        self.assertGreaterEqual(len(cli.allocs), 2)
+        self.assertEqual(len(cli.calls), 1)  # CanExecute
+        self.assertEqual(len(cli.posts), 1)  # post_drained -> post_main_thread
+
 
 if __name__ == "__main__":
     unittest.main()

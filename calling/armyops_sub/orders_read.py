@@ -6,6 +6,7 @@ import struct
 import time
 
 import cmdwin
+import fastmem as _fm
 
 from . import constants as C
 from ._facade import aw_hook
@@ -30,12 +31,11 @@ def _read_orders_batch(p, optrs, *, include_fallback=False):
 
 def _try_batch_read_order_blocks(p, optrs):
     try:
-        import fastmem as _fm
         blks = _fm.read_batch(p, [(int(o), 0x2A0) for o in optrs])
         if blks is not None and len(blks) == len(optrs):
             return {int(o): b for o, b in zip(optrs, blks) if b is not None and len(b) == 0x2A0}
-    except Exception:
-        pass
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return {}
     return {}
 
 
@@ -76,19 +76,14 @@ def orders_of(g, orders_group):
 
 
 def _child_array(p, root, off, count_off, limit=512):
-    """按固定偏移读取前线根订单的一组子订单指针数组。"""
+    """按固定偏移读取前线根订单的一组子订单指针数组（单次整块读取）。"""
     n = p.i32(root + count_off)
     if not (0 <= n <= limit):
         return []
     data = p.u64(root + off)
     if not _heap(data):
         return []
-    out = []
-    for i in range(n):
-        c = p.u64(data + 8 * i)
-        if _heap(c) and not (c & 7):
-            out.append(c)
-    return out
+    return [c for c in _fm.read_u64_array(p, data, n) if _heap(c) and not (c & 7)]
 
 
 def _collect_root_children(p, root_ptr, root_id, og_int):

@@ -6,6 +6,7 @@ import struct
 import sys
 
 import cmdwin
+import fastmem as _fm
 import offsets_win as _OW
 
 from . import constants as C
@@ -36,22 +37,23 @@ def _heap(x):
 
 
 def _ptrs(p, obj, off, limit=4096):
-    """读取 CPdxArray<T*> 指针列表（头部非法返回空表）。"""
+    """读取 CPdxArray<T*> 指针列表（头部非法返回空表，整块单次读取）。"""
     data = p.u64(obj + off)
     cap = p.i32(obj + off + 8)
     size = p.i32(obj + off + 12)
     if not data or not (0 <= size <= cap < limit):
         return []
-    return [p.u64(data + 8 * i) for i in range(size)]
+    return _fm.read_u64_array(p, data, size)
 
 
 def _prov_ids(p, obj, off):
+    ptrs = _ptrs(p, obj, off)
+    if not ptrs:
+        return []
     out = []
-    for pv in _ptrs(p, obj, off):
-        try:
-            out.append(p.i32(pv + 0xA4))
-        except Exception:
-            pass
+    for blk in _fm.read_batch_or_py(p, [(pv + 0xA4, 4) for pv in ptrs]):
+        if blk and len(blk) >= 4:
+            out.append(struct.unpack("<i", blk[:4])[0])
     return out
 
 
@@ -149,6 +151,18 @@ def create_army(g, divisions, parent=None):
             g.detach()
 
 
+def _batch_u64_field(p, ptrs, off):
+    """对指针列表批量读取同一偏移的 uint64 字段（自动兼容无 read 的测试替身）。"""
+    blks = _fm.read_batch_or_py(p, [(int(x) + off, 8) for x in ptrs])
+    out = []
+    for x, blk in zip(ptrs, blks):
+        if blk and len(blk) >= 8:
+            out.append(struct.unpack("<Q", blk[:8])[0])
+        else:
+            out.append(int(p.u64(int(x) + off)))
+    return out
+
+
 def armies(g, country=None):
     """从国家师列表遍历返回全部可达 COrdersGroup*（含集团军与上级集团军群）。"""
     from domains._shared import _arr
@@ -156,9 +170,9 @@ def armies(g, country=None):
     co = country if country is not None else g.player()
     if not isinstance(co, int):
         co = co.ptr
+    divs = _arr(p, co, 0x290)
     seen, out = set(), []
-    for d in _arr(p, co, 0x290):
-        og = p.u64(d + C.CARMY_OG)
+    for og in _batch_u64_field(p, divs, C.CARMY_OG):
         if og and og not in seen:
             seen.add(og)
             out.append(og)
@@ -173,7 +187,11 @@ def armies(g, country=None):
 def _children_of(g, og):
     """返回 OG_PARENT == og 的下属集团军列表。"""
     p = g.p
-    return [x for x in aw_hook("armies", armies)(g) if x != og and p.u64(x + C.OG_PARENT) == og]
+    cands = [x for x in aw_hook("armies", armies)(g) if x != og]
+    if not cands:
+        return []
+    parents = _batch_u64_field(p, cands, C.OG_PARENT)
+    return [x for x, par in zip(cands, parents) if par == og]
 
 
 def army_info(g, og):
@@ -264,48 +282,42 @@ def country_divisions(g, country=None):
     co = country if country is not None else g.player()
     co = int(getattr(co, "ptr", co))
     data = p.u64(co + C.COUNTRY_ARMIES)
-    size = p.i32(co + C.COUNTRY_ARMIES + 0xC)
-    out = []
-    for i in range(max(0, min(int(size), 4000))):
-        d = p.u64(data + 8 * i)
-        if _heap(d):
-            out.append(d)
-    return out
+    size = max(0, min(int(p.i32(co + C.COUNTRY_ARMIES + 0xC)), 4000))
+    return [d for d in _fm.read_u64_array(p, data, size) if _heap(d)]
 
 
 def divisions_of(g, og):
     """返回指定集团军管辖的全部 CArmy* 主指针（自动扣减 +0xB8 次基类偏移）。"""
     p = g.p
-    out = []
-    for raw in _ptrs(p, og, C.OG_DIVISIONS):
-        d = raw - C.CARMY_SECONDARY
-        if _heap(d) and p.u64(d + C.CARMY_GROUP) == og:
-            out.append(d)
-    if out:
-        return out
-    return [d for d in country_divisions(g) if p.u64(d + C.CARMY_GROUP) == og]
+    cands = [raw - C.CARMY_SECONDARY for raw in _ptrs(p, og, C.OG_DIVISIONS)]
+    cands = [d for d in cands if _heap(d)]
+    if cands:
+        ogs = _batch_u64_field(p, cands, C.CARMY_GROUP)
+        out = [d for d, d_og in zip(cands, ogs) if d_og == og]
+        if out:
+            return out
+    all_divs = country_divisions(g)
+    if not all_divs:
+        return []
+    ogs = _batch_u64_field(p, all_divs, C.CARMY_GROUP)
+    return [d for d, d_og in zip(all_divs, ogs) if d_og == og]
 
 
 def owned_provinces(g, tag):
-    """返回国家所有州 ID -> [省 ID 列表] 映射（直读 GS_STATES）。"""
+    """返回国家所有州 ID -> [省 ID 列表] 映射（直读 GS_STATES，优先走 Rust 20 核批量展开）。"""
     p = g.p
     idx = g.country(tag).tag_id
     arr = p.u64(g.gamestate + _OW.GS_STATES)
-    n = p.i32(g.gamestate + _OW.GS_STATES + _OW.PDXARRAY_SIZE)
-    out = {}
-    for i in range(max(0, min(n, 4096))):
-        st = p.u64(arr + 8 * i)
-        if not _heap(st) or p.i32(st + _OW.CS_OWNER) != idx:
-            continue
-        sid = p.i32(st + _OW.ST_ID)
-        parr = p.u64(st + _OW.ST_PROVINCES)
-        pn = p.i32(st + _OW.ST_PROVINCES + 0xC)
-        out[sid] = [
-            p.i32(pr + C.ST_PROV_ID)
-            for k in range(max(0, min(pn, 512)))
-            for pr in (p.u64(parr + 8 * k),) if _heap(pr)
-        ]
-    return out
+    n = max(0, min(int(p.i32(g.gamestate + _OW.GS_STATES + _OW.PDXARRAY_SIZE)), 4096))
+    if not arr or n <= 0:
+        return {}
+    rows = _fm.read_state_provinces_batch(
+        p, arr, n,
+        off_state_id=_OW.ST_ID, off_owner=_OW.CS_OWNER, off_controller=-1,
+        off_prov_arr=_OW.ST_PROVINCES, off_prov_count=_OW.ST_PROVINCES + 0xC,
+        off_prov_id=C.ST_PROV_ID, max_states=4096, max_provs_per_state=512,
+    )
+    return {sid: list(pids) for st, sid, owner, _ctrl, pids in rows if _heap(st) and owner == idx}
 
 
 def paratrooper_divisions(g, orders_group=None, tag=None):
@@ -346,9 +358,9 @@ def orders_groups(g, country=None):
     from domains._shared import _arr
     p = g.p
     co = country.ptr if country is not None else g.player().ptr
+    divs = _arr(p, co, 0x290)
     seen, out = set(), []
-    for d in _arr(p, co, 0x290):
-        og = p.u64(d + C.CARMY_OG)
+    for og in _batch_u64_field(p, divs, C.CARMY_OG):
         if og and og not in seen:
             seen.add(og)
             out.append(og)
@@ -363,8 +375,8 @@ def og_info(g, og):
     name = ""
     try:
         name = p.stdstring(og + C.OG_NAME)
-    except Exception:
-        pass
+    except (OSError, AttributeError, TypeError, ValueError):
+        name = ""
     ldr_name = None
     if ldr:
         try:
@@ -406,8 +418,10 @@ def group_divisions(g, orders_group, tag=None):
     if p.u8(orders_group + C.OG_IS_GROUP):
         members |= set(_arr(p, orders_group, C.OG_MEMBERS))
     co = (g.country(tag) if tag else g.player()).ptr
-    return [
-        d for d in _arr(p, co, 0x290)
-        for og in (p.u64(d + C.CARMY_OG),)
-        if og in members or (og and p.u64(og + C.OG_PARENT) in members)
-    ]
+    divs = _arr(p, co, 0x290)
+    if not divs:
+        return []
+    div_ogs = _batch_u64_field(p, divs, C.CARMY_OG)
+    uniq_other = list({og for og in div_ogs if og and og not in members})
+    parent_map = dict(zip(uniq_other, _batch_u64_field(p, uniq_other, C.OG_PARENT))) if uniq_other else {}
+    return [d for d, og in zip(divs, div_ogs) if og in members or parent_map.get(og) in members]

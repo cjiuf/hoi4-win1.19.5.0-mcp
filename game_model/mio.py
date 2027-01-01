@@ -59,9 +59,14 @@ def _read_policy_catalog(
         return []
     script_keys = select_script_policy_keys(find_game_dir(game), count, country_tag=eff_tag)
     mapped = script_keys is not None and len(script_keys) == count
+    raw_ptrs = p.try_read(arr_ptr, count * 8) if hasattr(p, "try_read") else None
+    pol_ptrs = (
+        struct.unpack("<%dQ" % count, raw_ptrs)
+        if raw_ptrs and len(raw_ptrs) == count * 8
+        else [p.u64(arr_ptr + idx * 8) for idx in range(count)]
+    )
     out: List[Dict[str, Any]] = []
-    for idx in range(count):
-        pol_ptr = p.u64(arr_ptr + idx * 8)
+    for idx, pol_ptr in enumerate(pol_ptrs):
         if not _is_valid_ptr(pol_ptr):
             continue
         tok = p.i32(pol_ptr + sc["MIO_POLICY_TOKEN"])
@@ -154,6 +159,9 @@ def _read_queue_tokens(p: Any, org_ptr: int, sc: Dict[str, int]) -> List[int]:
     if not _is_valid_ptr(arr_ptr) or not (0 < count <= 64):
         return []
     stride = sc["MIO_ORG_QUEUE_STRIDE"]
+    raw = p.try_read(arr_ptr, count * stride) if hasattr(p, "try_read") else None
+    if raw and len(raw) == count * stride:
+        return [int(struct.unpack_from("<i", raw, idx * stride + 8)[0]) for idx in range(count)]
     return [int(p.i32(arr_ptr + idx * stride + 8)) for idx in range(count)]
 
 
@@ -163,6 +171,9 @@ def _read_allowed_policy_tokens(p: Any, org_ptr: int, sc: Dict[str, int]) -> Lis
     count = p.i32(org_ptr + ap_off + 0x0C)
     if not _is_valid_ptr(arr_ptr) or not (0 < count <= 64):
         return []
+    raw = p.try_read(arr_ptr, count * 4) if hasattr(p, "try_read") else None
+    if raw and len(raw) == count * 4:
+        return list(struct.unpack("<%di" % count, raw))
     return [int(p.i32(arr_ptr + idx * 4)) for idx in range(count)]
 
 

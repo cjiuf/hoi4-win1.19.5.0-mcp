@@ -7,10 +7,45 @@ import time as _t
 
 import offsets as O
 from engine_abi.command import BASE_INIT
+from engine_abi.transport import (
+    TRANSPORT_WINJECT,
+    resolve_transport_backend as _resolve_transport_backend,
+    select_transport_mode as _select_transport_mode,
+)
 from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 
 from . import constants as C
 from ._facade import cw_hook
+
+
+def _dll_backend(game):
+    """在 `HOI4_TRANSPORT=dll|auto` 下为活体进程返回就绪的 `DllBridgeCommandBackend`，否则返回 None。"""
+    explicit = getattr(game, "_cmdwin_dll_backend", None)
+    if explicit is not None:
+        return explicit
+    mode = _select_transport_mode()
+    if mode == TRANSPORT_WINJECT:
+        return None
+    proc = getattr(game, "p", None)
+    if proc is None or not getattr(type(proc), "_is_live_proc_type", False):
+        return None
+    if int(getattr(proc, "pid", 0) or 0) <= 0:
+        return None
+    be = _resolve_transport_backend(None, mode=mode, game=game)
+    return be if getattr(be, "transport_name", None) == "dll" else None
+
+
+def uses_dll_transport(game) -> bool:
+    """返回当前游戏会话的 `cmdwin` 原语是否正通过 `hoi4_bridge.dll` 免挂起快通道投递。"""
+    return _dll_backend(game) is not None
+
+
+def call_engine(game, fn_va, args=()):
+    """调用引擎绝对地址函数（DLL 模式下走主线程安全点，否则回落 game.call）。"""
+    dll = _dll_backend(game)
+    if dll is not None:
+        return int(dll.call(game, int(fn_va), tuple(int(a) for a in args)))
+    return game.call(int(fn_va), tuple(args), absolute=True, force=True)
 
 
 def _alloc_obj(p):
@@ -18,7 +53,10 @@ def _alloc_obj(p):
 
 
 def alloc(game, size):
-    """从游戏原生 CPdxNewDeleteAllocator 堆分配内存。"""
+    """从游戏原生 CPdxNewDeleteAllocator 堆分配内存（DLL 模式下免挂起主线程分配）。"""
+    dll = _dll_backend(game)
+    if dll is not None:
+        return int(dll.alloc(game, int(size)))
     p = game.p
     obj = _alloc_obj(p)
     allocate = p.u64(p.u64(obj) + 0x08)
@@ -26,7 +64,10 @@ def alloc(game, size):
 
 
 def free(game, ptr):
-    """通过游戏原生分配器释放内存。"""
+    """通过游戏原生分配器释放内存（DLL 模式下免挂起主线程释放）。"""
+    dll = _dll_backend(game)
+    if dll is not None:
+        return int(dll.free(game, int(ptr)))
     p = game.p
     obj = _alloc_obj(p)
     deallocate = p.u64(p.u64(obj) + 0x10)
@@ -123,7 +164,10 @@ def player_tag_id(game):
 
 
 def post(game, cmd, force=0):
-    """直接调用引擎 CSession::Post。"""
+    """直接调用引擎 CSession::Post（DLL 模式下直走主线程安全点）。"""
+    dll = _dll_backend(game)
+    if dll is not None:
+        return int(dll.post(game, int(cmd), force=int(force)))
     s = cw_hook("session", session)(game)
     return game.call(game.p.base + C.FN_POST, (s, cmd, force), absolute=True, force=True)
 
@@ -138,8 +182,11 @@ def command_queue(game):
 
 
 def enqueue(game, cmd, tick=None, seq=None):
-    """写入会话 tick/seq 后直接压入 CCommandQueue。"""
+    """写入会话 tick/seq 后直接压入 CCommandQueue（DLL 模式下主线程单帧投递）。"""
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
+    dll = _dll_backend(game)
+    if dll is not None:
+        return int(dll.enqueue(game, int(cmd), tick=tick, seq=seq))
     p = game.p
     s = cw_hook("session", session)(game)
     if tick is None:
@@ -154,7 +201,10 @@ def enqueue(game, cmd, tick=None, seq=None):
 
 
 def can_exec(game, cmd, fn_rva):
-    """调用命令原生 CanExecute(cmd, NULL) 进行无副作用前置校验。"""
+    """调用命令原生 CanExecute(cmd, NULL) 进行无副作用前置校验（DLL 模式下免挂起）。"""
+    dll = _dll_backend(game)
+    if dll is not None:
+        return bool(dll.can_exec(game, int(cmd), int(fn_rva)))
     return bool(game.call(game.p.base + fn_rva, (cmd, 0), absolute=True, force=True) & 0xFF)
 
 
@@ -202,8 +252,11 @@ def _call_done_fn(done_fn):
 
 
 def post_drained(game, cmd, seconds=2.0, done_fn=None):
-    """暂停态先安全入队再短暂解暂停消费命令，随后严格恢复原暂停状态。"""
+    """暂停态先安全入队再消费命令；DLL 模式下直接当帧原子落令（0 挂起、0 偷跑时间）。"""
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
+    dll = _dll_backend(game)
+    if dll is not None:
+        return dll.post_drained(game, int(cmd), seconds=seconds, done_fn=done_fn)
     p = game.p
     idl = p.u64(p.base + O.G_IDLER)
     if not idl:

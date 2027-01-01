@@ -4,35 +4,46 @@ from __future__ import annotations
 
 import struct
 
-from engine_abi.command import BASE_INIT
-
 from . import constants as C
 from ._facade import cw_hook
 from .core import (
     _i32buf,
     alloc,
     attach_fake_vtable,
+    build_by_vt,
+    call_engine,
     can_exec,
     enqueue,
     fake_vtable,
     player_tag_id,
     post_drained,
+    uses_dll_transport,
 )
 
 
 def _wrap_diplo_cmd(game, from_id, act_ptr):
     """用 0x30 字节 CDiplomaticActionCommand 包装一个已构造的 CDiplomaticAction*。"""
+    return cw_hook("build_by_vt", build_by_vt)(
+        game, C.VT_DIPLO_CMD, 0x30,
+        [(0x24, "<i", int(from_id)), (0x28, "<Q", int(act_ptr))],
+    )
+
+
+def _init_default_diplo_action(game, size, ctor_rva, vt_rva, from_id, to_id, force=True, extra_writes=()):
+    """按统一模板构造默认无参 ctor 的多态 CDiplomaticAction* 并挂载 0x280 假虚表。"""
     p = game.p
-    cmd = cw_hook("alloc", alloc)(game, 0x30)
-    blob = bytearray(0x30)
-    struct.pack_into("<Q", blob, 0x00, p.base + C.VT_DIPLO_CMD)
-    for off, fmt, val in BASE_INIT:
-        struct.pack_into(fmt, blob, off, val)
-    struct.pack_into("<i", blob, 0x24, int(from_id))
-    struct.pack_into("<Q", blob, 0x28, int(act_ptr))
-    p.write(cmd, bytes(blob))
-    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, cmd, C.VT_DIPLO_CMD)
-    return cmd
+    act = cw_hook("alloc", alloc)(game, size)
+    p.write(act, b"\0" * size)
+    call_engine(game, p.base + int(ctor_rva), (act,))
+    p.write(act + 0x14, struct.pack("<iiii", int(from_id), int(from_id), int(to_id), int(to_id)))
+    for off, blob in extra_writes:
+        p.write(act + off, blob)
+    if force:
+        p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
+    # 部分多态外交动作（如 4 项情报交接为 71 槽 0x238、CLendLease 为 72 槽 0x240）超过 0x230，统一按 0x280 构造
+    cw_hook("fake_vtable", fake_vtable)(game, int(vt_rva), size=0x280)
+    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, int(vt_rva))
+    return act
 
 
 def make_declare_war(game, to_id, from_id=None, wargoal=0, force=True):
@@ -60,8 +71,8 @@ def make_declare_war(game, to_id, from_id=None, wargoal=0, force=True):
 
 
 def validate_declare_war(game, cmd):
-    """调用引擎外交校验器（msgOut 必须为 NULL）。"""
-    return game.call(game.p.base + C.FN_DIPLO_VALIDATE, (cmd, 0), absolute=True, force=True) & 0xFF
+    """调用引擎外交校验器（msgOut 必须为 NULL，DLL 模式下免挂起）。"""
+    return 1 if cw_hook("can_exec", can_exec)(game, cmd, C.FN_DIPLO_VALIDATE) else 0
 
 
 def declare_war(game, to_id, from_id=None, wargoal=0, force=True, validate=False):
@@ -76,21 +87,15 @@ def declare_war(game, to_id, from_id=None, wargoal=0, force=True, validate=False
 
 def make_justify_wargoal(game, to_id, wargoal_type_ptr=0, from_id=None, force=True):
     """构造 CGenerateWarGoalAction + CDiplomaticActionCommand（不投递）。"""
-    p = game.p
     if from_id is None:
         from_id = cw_hook("player_tag_id", player_tag_id)(game)
     if not from_id:
         raise RuntimeError("not in a game yet (player tag is 0)")
-    act = cw_hook("alloc", alloc)(game, C.GENERATE_WARGOAL_SIZE)
-    p.write(act, b"\0" * C.GENERATE_WARGOAL_SIZE)
-    game.call(p.base + C.CTOR_GENERATE_WARGOAL_DEFAULT, (act,), absolute=True, force=True)
-    p.write(act + 0x14, struct.pack("<iiii", int(from_id), int(from_id), int(to_id), int(to_id)))
-    if wargoal_type_ptr:
-        p.write(act + 0x90, struct.pack("<Q", int(wargoal_type_ptr)))
-    if force:
-        p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
-    cw_hook("fake_vtable", fake_vtable)(game, C.VT_GENERATE_WARGOAL, size=0x280)
-    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, C.VT_GENERATE_WARGOAL)
+    extra = ((0x90, struct.pack("<Q", int(wargoal_type_ptr))),) if wargoal_type_ptr else ()
+    act = _init_default_diplo_action(
+        game, C.GENERATE_WARGOAL_SIZE, C.CTOR_GENERATE_WARGOAL_DEFAULT, C.VT_GENERATE_WARGOAL,
+        from_id, to_id, force=force, extra_writes=extra,
+    )
     return {"act": act, "cmd": _wrap_diplo_cmd(game, from_id, act), "from": from_id, "to": to_id}
 
 
@@ -121,21 +126,13 @@ def make_diplomatic_action(game, action_key, to_id, from_id=None, force=True):
     spec = C.DIPLO_ACTION_SPECS.get(key)
     if spec is None:
         raise ValueError("unknown diplomatic action %r (supported: %s)" % (action_key, ", ".join(sorted(C.DIPLO_ACTION_SPECS))))
-    p = game.p
     if from_id is None:
         from_id = cw_hook("player_tag_id", player_tag_id)(game)
     if not from_id:
         raise RuntimeError("not in a game yet (player tag is 0)")
-    size = int(spec["size"])
-    act = cw_hook("alloc", alloc)(game, size)
-    p.write(act, b"\0" * size)
-    game.call(p.base + int(spec["ctor"]), (act,), absolute=True, force=True)
-    p.write(act + 0x14, struct.pack("<iiii", int(from_id), int(from_id), int(to_id), int(to_id)))
-    if force:
-        p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")
-    # 部分多态外交动作（如 4 项情报交接为 71 槽 0x238、CLendLease 为 72 槽 0x240）超过 0x230，统一按 0x280 构造
-    cw_hook("fake_vtable", fake_vtable)(game, int(spec["vt"]), size=0x280)
-    cw_hook("attach_fake_vtable", attach_fake_vtable)(game, act, int(spec["vt"]))
+    act = _init_default_diplo_action(
+        game, int(spec["size"]), int(spec["ctor"]), int(spec["vt"]), from_id, to_id, force=force,
+    )
     return {
         "action": key, "class": spec["class"], "act": act,
         "cmd": _wrap_diplo_cmd(game, from_id, act), "from": int(from_id), "to": int(to_id),
@@ -171,8 +168,8 @@ def send_diplomatic_action(
 
 
 def _execute_diplomatic_action(game, key, spec, from_id, to_id, dry_run, force, seconds):
-    """附着进程、调用 CanExecute 并在非 dry_run 时排空投递多态外交动作。"""
-    own = game._inj is None
+    """附着进程（DLL 模式下免挂起）、调用 CanExecute 并在非 dry_run 时排空投递多态外交动作。"""
+    own = (game._inj is None) and not uses_dll_transport(game)
     if own:
         game.attach()
     try:
