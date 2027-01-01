@@ -185,10 +185,12 @@ class EconomyFactoriesMixin:
             prod, lines = 0, []
 
         line_stats = _sum_production_lines_factories(self, p, lines)
+        from api_country import Country as _BaseCountry
         c_cls = type(c)
         wc_fn = getattr(c, "_win_building_counts", None)
-        props_unpatched = all(
-            isinstance(getattr(c_cls, attr, None), property) and type(getattr(c_cls, attr, None)) is property
+        props_unpatched = issubclass(c_cls, _BaseCountry) and all(
+            getattr(c_cls, attr, None) is getattr(_BaseCountry, attr, None)
+            and type(getattr(c_cls, attr, None)) is property
             for attr in ("civilian_factories", "military_factories", "naval_dockyards")
         )
         if callable(wc_fn) and props_unpatched and sys.platform == "win32":
@@ -244,7 +246,7 @@ class EconomyFactoriesMixin:
         if base and n:
             raw = p.try_read(base, 16 * n) or b""
             lim = min(n, len(raw) // 16, limit)
-            pairs = [struct.unpack_from("<qq", raw, i * 16) for i in range(lim)]
+            pairs = [struct.unpack_from("<Qq", raw, i * 16) for i in range(lim)]
             valid_vps = list({vp for vp, _cnt in pairs if vp})
             vp_type = {}
             for vp, blk in zip(valid_vps, _fm.read_batch_or_py(p, [(vp + EV_TYPE_ID, 4) for vp in valid_vps])):

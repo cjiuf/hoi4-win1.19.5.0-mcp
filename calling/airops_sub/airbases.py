@@ -47,7 +47,9 @@ def _read_land_airbase_provinces(p, sam):
         if not C._heap_ptr(lp_data) or not (0 < lp_sz <= 4096):
             return state_provinces
         blk = p.read(lp_data, lp_sz * 0x18)
-    except (OSError, TypeError, ValueError):
+        if not blk or len(blk) < lp_sz * 0x18:
+            return {}
+    except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
         return {}
     req_meta, reqs = [], []
     for sid in range(lp_sz):
@@ -80,7 +82,7 @@ def _find_country_strat_air(p, sam, tid):
         for cand, blk in zip(cands, _fm.read_batch_or_py(p, [(x + C.SA_OWNER, 4) for x in cands])):
             if blk and len(blk) >= 4 and struct.unpack("<I", blk[:4])[0] == tid:
                 return cand
-    except (OSError, TypeError, ValueError):
+    except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
         return 0
     return 0
 
@@ -157,7 +159,7 @@ def _collect_airbase_pool_wings(p, ab_ptrs, tid, state_provinces):
                 if not C._heap_ptr(w_data) or not (0 < w_sz <= 256):
                     continue
                 w_ptrs = struct.unpack("<%dQ" % w_sz, p.read(w_data, w_sz * 8))
-            except (OSError, TypeError, ValueError):
+            except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
                 continue
             for w in w_ptrs:
                 if C._heap_ptr(w):

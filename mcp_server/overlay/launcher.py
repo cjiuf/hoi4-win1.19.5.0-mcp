@@ -69,7 +69,13 @@ def spawn_overlay_process(
     if standalone:
         cmd.append("--standalone")
 
-    kwargs: dict = {"cwd": root}
+    kwargs: dict = {
+        "cwd": root,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+    }
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     return subprocess.Popen(cmd, **kwargs)

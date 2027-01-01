@@ -305,20 +305,34 @@ def divisions_of(g, og):
 
 
 def owned_provinces(g, tag):
-    """返回国家所有州 ID -> [省 ID 列表] 映射（直读 GS_STATES，优先走 Rust 20 核批量展开）。"""
+    """返回国家所有州 ID -> [省 ID 列表] 映射（直读 GS_STATES，仅展开目标国州避免回落读放大）。"""
     p = g.p
     idx = g.country(tag).tag_id
     arr = p.u64(g.gamestate + _OW.GS_STATES)
     n = max(0, min(int(p.i32(g.gamestate + _OW.GS_STATES + _OW.PDXARRAY_SIZE)), 4096))
     if not arr or n <= 0:
         return {}
-    rows = _fm.read_state_provinces_batch(
-        p, arr, n,
-        off_state_id=_OW.ST_ID, off_owner=_OW.CS_OWNER, off_controller=-1,
-        off_prov_arr=_OW.ST_PROVINCES, off_prov_count=_OW.ST_PROVINCES + 0xC,
-        off_prov_id=C.ST_PROV_ID, max_states=4096, max_provs_per_state=512,
-    )
-    return {sid: list(pids) for st, sid, owner, _ctrl, pids in rows if _heap(st) and owner == idx}
+    states = [st for st in _fm.read_u64_array(p, arr, n) if _heap(st)]
+    if not states:
+        return {}
+    owner_blks = _fm.read_batch_or_py(p, [(st + _OW.CS_OWNER, 4) for st in states])
+    owned_st = []
+    for st, blk in zip(states, owner_blks):
+        owner = struct.unpack("<i", blk[:4])[0] if (blk and len(blk) >= 4) else p.i32(st + _OW.CS_OWNER)
+        if owner == idx:
+            owned_st.append(st)
+    out = {}
+    for st in owned_st:
+        sid = p.i32(st + _OW.ST_ID)
+        parr = p.u64(st + _OW.ST_PROVINCES)
+        pn = max(0, min(int(p.i32(st + _OW.ST_PROVINCES + 0xC)), 512))
+        provs = [pr for pr in _fm.read_u64_array(p, parr, pn) if _heap(pr)] if (parr and pn > 0) else []
+        id_blks = _fm.read_batch_or_py(p, [(pr + C.ST_PROV_ID, 4) for pr in provs])
+        out[sid] = [
+            struct.unpack("<i", blk[:4])[0] if (blk and len(blk) >= 4) else p.i32(pr + C.ST_PROV_ID)
+            for pr, blk in zip(provs, id_blks)
+        ]
+    return out
 
 
 def paratrooper_divisions(g, orders_group=None, tag=None):

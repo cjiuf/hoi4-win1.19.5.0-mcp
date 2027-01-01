@@ -355,12 +355,29 @@ class TestPipelineDllBackend(unittest.TestCase):
             raise AssertionError("DLL 模式下不应退回 winject game.call")
 
         g.call = _forbid_winject  # type: ignore[method-assign]
+        invalidated = {"n": 0}
+        g.invalidate_read_scope = lambda: invalidated.__setitem__("n", invalidated["n"] + 1)  # type: ignore[attr-defined]
         res = CW.set_research(g, 0x33000000, slot=1, tag_id=2, check=True)
         self.assertTrue(res["ok"])
         self.assertEqual(g.attach_count, 0)
         self.assertGreaterEqual(len(cli.allocs), 2)
         self.assertEqual(len(cli.calls), 1)  # CanExecute
         self.assertEqual(len(cli.posts), 1)  # post_drained -> post_main_thread
+        self.assertGreaterEqual(invalidated["n"], 1)
+
+        # 验证 player_tag_ptr / call_engine 也全走 DLL 不回落 winject
+        g.p.write(g.p.base + CW.O.G_IDLER, struct.pack("<Q", 0x20010000))
+        g.p.write(0x20010000, struct.pack("<Q", 0x20020000))
+        g.p.write(0x20020000 + CW.IDLER_VT_TAG, struct.pack("<Q", 0x140999000))
+        CW.player_tag_ptr(g)
+        self.assertEqual(cli.calls[-1][0], 0x140999000)
+
+        # 只读模式下 DLL 快通道同样严格拦截写调用
+        g.read_only = True
+        with self.assertRaises(Exception):
+            CW.alloc(g, 0x40)
+        with self.assertRaises(Exception):
+            CW.post_drained(g, 0x20000000)
 
 
 if __name__ == "__main__":

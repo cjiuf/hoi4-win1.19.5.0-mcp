@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -13,14 +14,24 @@ DEFAULT_MCP_URL = "http://127.0.0.1:18421"
 HttpGetFn = Callable[[str, float], Dict[str, Any]]
 HttpPostFn = Callable[[str, Dict[str, Any], float], Dict[str, Any]]
 
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _assert_http_url(url: str) -> None:
+    scheme = (urllib.parse.urlparse(url).scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"非法 URL 协议: {scheme!r}")
+
 
 def _default_get_json(url: str, timeout_s: float) -> Dict[str, Any]:
+    _assert_http_url(url)
     req = urllib.request.Request(url, method="GET")
-    with urllib.request.urlopen(req, timeout=max(0.2, float(timeout_s))) as resp:
+    with _NO_PROXY_OPENER.open(req, timeout=max(0.2, float(timeout_s))) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
 def _default_post_json(url: str, payload: Dict[str, Any], timeout_s: float) -> Dict[str, Any]:
+    _assert_http_url(url)
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -29,7 +40,7 @@ def _default_post_json(url: str, payload: Dict[str, Any], timeout_s: float) -> D
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=max(0.3, float(timeout_s))) as resp:
+        with _NO_PROXY_OPENER.open(req, timeout=max(0.3, float(timeout_s))) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
@@ -38,7 +49,7 @@ def _default_post_json(url: str, payload: Dict[str, Any], timeout_s: float) -> D
             if isinstance(parsed, dict):
                 return parsed
         except ValueError:
-            pass
+            return {"ok": False, "error": f"HTTP {exc.code}: {raw[:120]}"}
         return {"ok": False, "error": f"HTTP {exc.code}: {raw[:120]}"}
 
 
@@ -189,10 +200,12 @@ class OverlayDataClient:
         self._post = post_json or _default_post_json
         self.active_source: str = "offline"
         self.preferred_source: Optional[str] = None if self.mode == "auto" else self.mode
+        self._miss_skip: Dict[str, int] = {"arena": 0, "mcp": 0}
 
     def set_preferred_source(self, source: Optional[str]) -> None:
         if source in ("arena", "mcp"):
             self.preferred_source = source
+            self._miss_skip[source] = 0
         else:
             self.preferred_source = None
 
@@ -205,6 +218,14 @@ class OverlayDataClient:
         except (OSError, ValueError, urllib.error.URLError, RuntimeError):
             return None
 
+    def _fetch_with_backoff(self, src: str, base_url: str, *, allow_skip: bool) -> Optional[Dict[str, Any]]:
+        if allow_skip and self._miss_skip.get(src, 0) > 0:
+            self._miss_skip[src] -= 1
+            return None
+        data = self._try_fetch(base_url)
+        self._miss_skip[src] = 0 if data is not None else (3 if allow_skip else 0)
+        return data
+
     def poll(self) -> Dict[str, Any]:
         arena_data: Optional[Dict[str, Any]] = None
         mcp_data: Optional[Dict[str, Any]] = None
@@ -216,11 +237,13 @@ class OverlayDataClient:
         else:
             order = ("arena", "mcp")
 
+        any_online = self.active_source in ("arena", "mcp")
         for src in order:
+            skip_ok = any_online and src != self.active_source
             if src == "arena":
-                arena_data = self._try_fetch(self.arena_url)
+                arena_data = self._fetch_with_backoff("arena", self.arena_url, allow_skip=skip_ok)
             elif src == "mcp":
-                mcp_data = self._try_fetch(self.mcp_url)
+                mcp_data = self._fetch_with_backoff("mcp", self.mcp_url, allow_skip=skip_ok)
 
         chosen_src = "offline"
         chosen_raw: Optional[Dict[str, Any]] = None

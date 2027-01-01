@@ -451,23 +451,27 @@ def main():
     def _is_call_busy():
         th = _CALL.get("thread")
         return bool(th is not None and th.is_alive())
+    def _call_info():
+        name, started = _CALL.get("name"), float(_CALL.get("started") or 0.0)
+        return (name, max(0.0, __import__("time").time() - started) if (name and started > 0.0) else 0.0)
     try:
-        from mcp_server.runtime import get_reddots, start_mcp_telemetry
+        from mcp_server.runtime import get_reddots
         _rd = get_reddots()
         if _rd.CONFIG.get("guard_enabled", True):
             _rd.start_guard(lambda: _g, busy_check=_is_call_busy)
             _stderr("[reddots] guard started (poll=%.1fs)" % _rd.CONFIG.get("guard_poll_seconds", 1.5))
+    except Exception as _e:
+        _stderr("[reddots] start failed: %r" % (_e,))
+    try:
+        from mcp_server.runtime import start_mcp_telemetry
         _turl = start_mcp_telemetry(
-            lambda: _g,
-            busy_check=_is_call_busy,
-            call_info_getter=lambda: (_CALL.get("name"), max(0.0, __import__("time").time() - (_CALL.get("started") or 0.0))),
-            profile=_MCP_PROFILE,
-            launch_overlay=launch_overlay,
+            lambda: _g, busy_check=_is_call_busy, call_info_getter=_call_info,
+            profile=_MCP_PROFILE, launch_overlay=launch_overlay,
         )
         if _turl:
             _stderr("[overlay-telemetry] %s" % _turl)
     except Exception as _e:
-        _stderr("[reddots/telemetry] start failed: %r" % (_e,))
+        _stderr("[overlay-telemetry] start failed: %r" % (_e,))
     for line in sys.stdin:
         line = line.strip()
         if not line:

@@ -18,7 +18,6 @@ second vtable emitted for a different construction); all of them are returned,
 which is what makes the memory scan complete.
 """
 import os
-import pickle
 import re
 
 import config

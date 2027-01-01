@@ -42,6 +42,7 @@ _ATEXIT_REGISTERED = False
 def stop_mcp_telemetry() -> None:
     """停止单人 MCP 本地遥测台并终止由本进程拉起的悬浮窗子进程。"""
     global _MCP_TELEMETRY_SRV, _MCP_OVERLAY_PROC
+    import subprocess
     import sys
 
     proc = _MCP_OVERLAY_PROC
@@ -50,14 +51,20 @@ def stop_mcp_telemetry() -> None:
         try:
             proc.terminate()
             proc.wait(timeout=2.0)
-        except (OSError, ValueError) as exc:
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+                proc.wait(timeout=1.0)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f"[mcp-overlay] 强制终止悬浮窗异常: {exc}", file=sys.stderr)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"[mcp-overlay] 退出清理子进程异常: {exc}", file=sys.stderr)
     srv = _MCP_TELEMETRY_SRV
     _MCP_TELEMETRY_SRV = None
     if srv is not None:
         try:
             srv.stop()
-        except OSError as exc:
+        except (OSError, RuntimeError) as exc:
             print(f"[mcp-telemetry] 停止遥测服务异常: {exc}", file=sys.stderr)
 
 

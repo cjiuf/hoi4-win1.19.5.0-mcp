@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -232,13 +233,31 @@ def _start_spectator_and_overlay(
 ) -> tuple[Optional[SpectatorWebServer], Any]:
     if int(args.web_port) < 0:
         return None, None
+    req_port = int(args.web_port)
     web = SpectatorWebServer(
         runner.telemetry,
         host="127.0.0.1",
-        port=int(args.web_port),
+        port=req_port,
         action_handler=runner.handle_control_action,
     )
-    url = web.start()
+    try:
+        url = web.start()
+    except OSError as exc:
+        if req_port == 0:
+            print(f"[ARENA] 观战台启动失败，已降级跳过: {exc}", file=sys.stderr, flush=True)
+            return None, None
+        print(f"[ARENA] 端口 {req_port} 已被占用 ({exc})，自动回退至随机空闲端口", file=sys.stderr, flush=True)
+        web = SpectatorWebServer(
+            runner.telemetry,
+            host="127.0.0.1",
+            port=0,
+            action_handler=runner.handle_control_action,
+        )
+        try:
+            url = web.start()
+        except OSError as exc2:
+            print(f"[ARENA] 观战台回退启动失败，已跳过: {exc2}", file=sys.stderr, flush=True)
+            return None, None
     print(f"[ARENA] 观战台已启动: {url} (OBS 叠加层: {web.obs_url})", flush=True)
     overlay_proc = None
     if getattr(args, "overlay", False):
@@ -246,6 +265,39 @@ def _start_spectator_and_overlay(
         overlay_proc = spawn_overlay_process(mode="arena", arena_url=url)
         print(f"[ARENA] 游戏内悬浮窗已拉起 (pid={overlay_proc.pid})", flush=True)
     return web, overlay_proc
+
+
+def _cleanup_arena_resources(overlay_proc: Any, web: Optional[SpectatorWebServer], runner: Optional[ArenaMatchRunner], bridge: Any, own_bridge: bool) -> None:
+    """独立异常隔离清场：确保悬浮窗/Web 失败绝不阻断 H3 解除静音与 DLL 热卸载。"""
+    import subprocess
+    if overlay_proc is not None and overlay_proc.poll() is None:
+        try:
+            overlay_proc.terminate()
+            overlay_proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            try:
+                overlay_proc.kill()
+                overlay_proc.wait(timeout=1.0)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f"[ARENA] 强制终止悬浮窗失败: {exc}", file=sys.stderr, flush=True)
+        except (OSError, ValueError) as exc:
+            print(f"[ARENA] 终止悬浮窗异常: {exc}", file=sys.stderr, flush=True)
+    if web is not None:
+        try:
+            web.stop()
+        except (OSError, RuntimeError) as exc:
+            print(f"[ARENA] 停止观战台异常: {exc}", file=sys.stderr, flush=True)
+    if runner is not None and bridge is not None:
+        try:
+            runner.cleanup()
+        except (OSError, RuntimeError) as exc:
+            print(f"[ARENA] 对局清场异常: {exc}", file=sys.stderr, flush=True)
+    if own_bridge and bridge is not None:
+        try:
+            sd = bridge.shutdown()
+            print(f"[ARENA] 安全热卸载完成: {sd}", flush=True)
+        except (OSError, RuntimeError) as exc:
+            print(f"[ARENA] DLL 热卸载异常: {exc}", file=sys.stderr, flush=True)
 
 
 def _run_arena_loop(runner: ArenaMatchRunner, args: argparse.Namespace) -> None:
@@ -341,15 +393,7 @@ def run_arena_cli(
             web, overlay_proc = _start_spectator_and_overlay(runner, args)
             _run_arena_loop(runner, args)
         finally:
-            if overlay_proc is not None and overlay_proc.poll() is None:
-                overlay_proc.terminate()
-            if web is not None:
-                web.stop()
-            if runner is not None and bridge is not None:
-                runner.cleanup()
-            if own_bridge and bridge is not None:
-                sd = bridge.shutdown()
-                print(f"[ARENA] 安全热卸载完成: {sd}", flush=True)
+            _cleanup_arena_resources(overlay_proc, web, runner, bridge, own_bridge)
     return 0
 
 

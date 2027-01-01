@@ -663,8 +663,21 @@ class TestFastmemWiringIntegration(unittest.TestCase):
             addr = ctypes.addressof(buf)
             win_proc = _SelfWinProc()
             self.assertEqual(pkg_fm.read_u64_array(win_proc, addr, 16), vals)
-            rust_res = pkg_fm.read_batch_or_py(win_proc, [(addr + i * 8, 8) for i in range(16)])
-            self.assertEqual([struct.unpack("<Q", b)[0] for b in rust_res], vals)
+            # 混入负地址、0 与超 u64 溢出地址，绝不触发 PyO3 OverflowError 炸毁整批
+            mixed_reqs = [(-1, 8), (0, 8), (addr, 8), (0x10000000000000007, 8), (addr + 8, 8)]
+            rust_res = pkg_fm.read_batch_or_py(win_proc, mixed_reqs)
+            self.assertIsNone(rust_res[0])
+            self.assertIsNone(rust_res[1])
+            self.assertEqual(struct.unpack("<Q", rust_res[2])[0], vals[0])
+            self.assertIsNone(rust_res[3])
+            self.assertEqual(struct.unpack("<Q", rust_res[4])[0], vals[1])
+
+        # 无 read/try_read 的极简测试替身也应安全返回全 None，绝不抛 AttributeError
+        class _NoReadProc:
+            def u64(self, _a):
+                return 0x1234
+
+        self.assertEqual(pkg_fm.read_batch_or_py(_NoReadProc(), [(0x20000, 8), (0x20008, 8)]), [None, None])
 
 
 if __name__ == "__main__":

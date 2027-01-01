@@ -86,6 +86,8 @@ class OverlayHudApp:
         self._tab_buttons: Dict[str, Any] = {}
         self._cable_targets: List[str] = ["ALL"]
         self._toast_text = "就绪"
+        self._pending_toast: Optional[str] = None
+        self._last_geom = ""
 
         self._build_ui()
         self.root.update_idletasks()
@@ -111,22 +113,12 @@ class OverlayHudApp:
         self._tab_bar.pack(fill="x", padx=6, pady=(4, 2))
 
         self._text = tk.Text(
-            self._body_frame,
-            bg=_PANEL_BG,
-            fg=_TEXT,
-            insertbackground=_TEXT,
-            relief="flat",
-            wrap="word",
-            font=("Consolas", 9),
-            padx=8,
-            pady=6,
-            height=11,
-            highlightthickness=1,
-            highlightbackground=_BORDER,
+            self._body_frame, bg=_PANEL_BG, fg=_TEXT, insertbackground=_TEXT,
+            relief="flat", wrap="word", font=("Consolas", 9), padx=8, pady=6,
+            height=11, highlightthickness=1, highlightbackground=_BORDER,
         )
         self._text.pack(fill="both", expand=True, padx=6, pady=(2, 4))
         self._text.configure(state="disabled")
-
         self._build_controls()
         self._build_cable_bar()
         self._build_footer()
@@ -136,27 +128,18 @@ class OverlayHudApp:
         hdr = tk.Frame(self._outer, bg=_HEADER_BG, height=34)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
-
         self._dot_lbl = tk.Label(hdr, text="●", bg=_HEADER_BG, fg=_WARN, font=("Segoe UI", 10, "bold"))
         self._dot_lbl.pack(side="left", padx=(8, 4))
-
         self._mode_lbl = tk.Label(hdr, text="待机等待", bg=_HEADER_BG, fg=_ACCENT, font=("Microsoft YaHei UI", 9, "bold"))
         self._mode_lbl.pack(side="left")
-
         self._date_lbl = tk.Label(hdr, text=" -- ", bg=_HEADER_BG, fg=_TEXT, font=("Consolas", 9, "bold"))
         self._date_lbl.pack(side="left", padx=(8, 4))
-
         self._pause_badge = tk.Label(hdr, text="", bg=_HEADER_BG, fg=_WARN, font=("Microsoft YaHei UI", 8, "bold"))
         self._pause_badge.pack(side="left")
-
         for w in (hdr, self._dot_lbl, self._mode_lbl, self._date_lbl, self._pause_badge):
             w.bind("<ButtonPress-1>", self._on_drag_start)
             w.bind("<B1-Motion>", self._on_drag_move)
-
-        btn_kw = dict(
-            bg=_PANEL_BG, fg=_TEXT, activebackground=_BORDER, activeforeground=_TEXT,
-            relief="flat", bd=0, padx=6, pady=1, font=("Segoe UI", 9), cursor="hand2",
-        )
+        btn_kw = dict(bg=_PANEL_BG, fg=_TEXT, activebackground=_BORDER, activeforeground=_TEXT, relief="flat", bd=0, padx=6, pady=1, font=("Segoe UI", 9), cursor="hand2")
         tk.Button(hdr, text="×", command=self.close, **btn_kw).pack(side="right", padx=(2, 6))
         self._fold_btn = tk.Button(hdr, text="−", command=self.toggle_collapse, **btn_kw)
         self._fold_btn.pack(side="right", padx=2)
@@ -169,19 +152,11 @@ class OverlayHudApp:
         tk = self.tk
         bar = tk.Frame(self._body_frame, bg=_BG)
         bar.pack(fill="x", padx=6, pady=(0, 3))
-        btn_kw = dict(
-            bg=_HEADER_BG, fg=_TEXT, activebackground=_BORDER, activeforeground=_ACCENT,
-            relief="flat", bd=0, padx=6, pady=2, font=("Microsoft YaHei UI", 8), cursor="hand2",
-        )
+        btn_kw = dict(bg=_HEADER_BG, fg=_TEXT, activebackground=_BORDER, activeforeground=_ACCENT, relief="flat", bd=0, padx=6, pady=2, font=("Microsoft YaHei UI", 8), cursor="hand2")
         tk.Button(bar, text="暂停/继续", command=lambda: self._dispatch_action({"action": "toggle_pause"}), **btn_kw).pack(side="left", padx=(0, 4))
         tk.Label(bar, text="速:", bg=_BG, fg=_MUTED, font=("Microsoft YaHei UI", 8)).pack(side="left")
         for spd in (1, 2, 3, 4, 5):
-            tk.Button(
-                bar, text=str(spd), width=2,
-                command=lambda s=spd: self._dispatch_action({"action": "set_speed", "speed": s}),
-                **btn_kw,
-            ).pack(side="left", padx=1)
-
+            tk.Button(bar, text=str(spd), width=2, command=lambda s=spd: self._dispatch_action({"action": "set_speed", "speed": s}), **btn_kw).pack(side="left", padx=1)
         self._switch_btn = tk.Button(bar, text="切源", command=self._toggle_source, **btn_kw)
         self._switch_btn.pack(side="right", padx=(4, 0))
         tk.Button(bar, text="刷新", command=lambda: self._dispatch_action({"action": "refresh"}), **btn_kw).pack(side="right")
@@ -230,7 +205,7 @@ class OverlayHudApp:
     def _hwnd(self) -> int:
         try:
             return int(self.root.winfo_id())
-        except (ValueError, RuntimeError):
+        except (ValueError, RuntimeError, self.tk.TclError):
             return 0
 
     def _apply_win32_style(self) -> None:
@@ -318,7 +293,9 @@ class OverlayHudApp:
             self._apply_win32_style()
 
     def _toggle_source(self) -> None:
-        nxt = "mcp" if self.client.active_source == "arena" else "arena"
+        cur = self.client.preferred_source or self.client.active_source
+        nxt = "mcp" if cur == "arena" else "arena"
+        self.client.mode = "auto"
         self.client.set_preferred_source(nxt)
         self._set_toast(f"切换数据源 -> {nxt.upper()}")
 
@@ -329,11 +306,9 @@ class OverlayHudApp:
     def _dispatch_action(self, payload: Dict[str, Any]) -> None:
         def _worker() -> None:
             res = self.client.send_action(payload)
-            if res.get("ok"):
-                msg = f"{payload.get('action')} 成功"
-            else:
-                msg = f"失败: {res.get('error', 'unknown')}"
-            self.root.after(0, lambda m=msg: self._set_toast(m))
+            msg = f"{payload.get('action')} 成功" if res.get("ok") else f"失败: {res.get('error', 'unknown')}"
+            with self._lock:
+                self._pending_toast = msg
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -444,6 +419,15 @@ class OverlayHudApp:
             if not self.cfg.standalone:
                 self._auto_hidden = True
                 self.root.withdraw()
+                return
+            self._auto_hidden = False
+            if not self._user_hidden and self.root.state() == "withdrawn":
+                self.root.deiconify()
+                self._apply_win32_style()
+            geom = f"{self.cfg.width}x{h}+{self.root.winfo_x()}+{self.root.winfo_y()}"
+            if geom != self._last_geom:
+                self._last_geom = geom
+                self.root.geometry(geom)
             return
         if target.minimized or not target.visible:
             self._auto_hidden = True
@@ -456,20 +440,37 @@ class OverlayHudApp:
         x, y = compute_overlay_geometry(
             target, self.cfg.width, h, anchor=self.cfg.anchor, offset=self._offset
         )
-        self.root.geometry(f"{self.cfg.width}x{h}+{x}+{y}")
+        geom = f"{self.cfg.width}x{h}+{x}+{y}"
+        if geom != self._last_geom:
+            self._last_geom = geom
+            self.root.geometry(geom)
 
     def _tick_ui(self) -> None:
         if self._stop_ev.is_set():
             return
-        for vk in self.hotkeys.poll_pressed((VK_F9, VK_F10)):
-            if vk == VK_F9:
-                self.toggle_visibility()
-            elif vk == VK_F10:
-                self.toggle_click_through()
-        self._sync_window_geometry()
-        if not self._user_hidden and not self._auto_hidden:
-            self._render_view()
-        self.root.after(self.cfg.track_interval_ms, self._tick_ui)
+        try:
+            for vk in self.hotkeys.poll_pressed((VK_F9, VK_F10)):
+                if vk == VK_F9:
+                    self.toggle_visibility()
+                elif vk == VK_F10:
+                    self.toggle_click_through()
+            with self._lock:
+                toast = self._pending_toast
+                self._pending_toast = None
+            if toast is not None:
+                self._set_toast(toast)
+            if not self._user_hidden:
+                self._sync_window_geometry()
+                if not self._auto_hidden:
+                    self._render_view()
+        except (self.tk.TclError, RuntimeError, TypeError, ValueError, OSError) as exc:
+            self._toast_text = f"UI警告: {type(exc).__name__}"
+        finally:
+            if not self._stop_ev.is_set():
+                try:
+                    self.root.after(self.cfg.track_interval_ms, self._tick_ui)
+                except (self.tk.TclError, RuntimeError):
+                    self._stop_ev.set()
 
     def run(self) -> int:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
@@ -483,7 +484,7 @@ class OverlayHudApp:
         self._stop_ev.set()
         try:
             self.root.destroy()
-        except RuntimeError:
+        except (RuntimeError, self.tk.TclError):
             return
 
 

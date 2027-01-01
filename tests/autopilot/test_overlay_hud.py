@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import types
 import unittest
+import urllib.error
 import urllib.request
 from typing import Any, Dict
 
@@ -46,7 +47,9 @@ class _FakePlayer:
     political_power = 185.0
     stability_base = 0.78
     war_support_base = 0.65
-    manpower = 1_250_000
+
+    def manpower(self) -> int:
+        return 1_250_000
 
     def summary(self) -> Dict[str, Any]:
         return {
@@ -57,7 +60,7 @@ class _FakePlayer:
             "political_power": self.political_power,
             "stability": self.stability_base,
             "war_support": self.war_support_base,
-            "manpower": self.manpower,
+            "manpower": self.manpower(),
         }
 
 
@@ -68,7 +71,8 @@ class _FakeGame:
         self.last_speed: Any = None
 
     def date(self) -> Dict[str, Any]:
-        return {"date": "1939.09.01.01", "raw": 1939090101}
+        # 严格对齐真源 calling/api_clock.py::date() 的返回键名 `text`（非 `date`）
+        return {"text": "1939.09.01.01", "raw": 1939090101}
 
     def player(self) -> _FakePlayer:
         return _FakePlayer()
@@ -206,11 +210,36 @@ class OverlayHudUnitTests(unittest.TestCase):
             self.assertTrue(s_res["ok"])
             self.assertEqual(game.last_speed, (3, 0))
 
-            # 工具忙时礼貌拒绝对内存敏感的调速请求
+            # 工具忙时同时礼貌拒绝调速与暂停切换，防并发写脏游戏内存
             busy["flag"] = True
             s_busy = client.send_action({"action": "set_speed", "speed": 2})
             self.assertFalse(s_busy["ok"])
             self.assertTrue(s_busy.get("busy"))
+            p_busy = client.send_action({"action": "toggle_pause"})
+            self.assertFalse(p_busy["ok"])
+            self.assertTrue(p_busy.get("busy"))
+
+            # 非法 bool speed 与跨站 Origin / 非 JSON Content-Type 必须拦截
+            busy["flag"] = False
+            self.assertFalse(client.send_action({"action": "set_speed", "speed": True})["ok"])
+            bad_origin_req = urllib.request.Request(
+                f"{url}api/action",
+                data=b'{"action":"toggle_pause"}',
+                headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_o:
+                urllib.request.urlopen(bad_origin_req, timeout=2.0)
+            self.assertEqual(ctx_o.exception.code, 403)
+            bad_ct_req = urllib.request.Request(
+                f"{url}api/action",
+                data=b'{"action":"toggle_pause"}',
+                headers={"Content-Type": "text/plain"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx_c:
+                urllib.request.urlopen(bad_ct_req, timeout=2.0)
+            self.assertEqual(ctx_c.exception.code, 415)
 
             # /api/health 可用
             with urllib.request.urlopen(f"{url}api/health", timeout=2.0) as resp:
@@ -250,29 +279,28 @@ class OverlayHudUnitTests(unittest.TestCase):
                 "running_call": None,
             },
             "country": {"tag": "GER", "civ": 32, "mic": 28, "dockyards": 10, "pp": 120, "stability": 0.8, "war_support": 0.6, "manpower": 800000},
-            "reddots": [{"code": "EMPTY_RESEARCH", "severity": "blocking", "message": "科研槽空闲"}],
-            "calls": [{"tool": "hoi4_turn_brief", "ok": True, "elapsed_ms": 31.0, "summary": "ok"}],
+            "reddots": [{"code": "EMPTY_RESEARCH", "severity": "strict", "message": "科研槽空闲"}],
+            "calls": [{"tool": "hoi4_turn_brief", "ok": True, "elapsed_ms": None, "summary": "ok"}],
         }
         mview = normalize_overlay_view(mcp_raw, source="mcp")
-        self.assertIn("DLL已连", format_tab_body(mview, "overview"))
-        self.assertIn("EMPTY_RESEARCH", format_tab_body(mview, "overview"))
+        ov_txt = format_tab_body(mview, "overview")
+        self.assertIn("DLL已连", ov_txt)
+        self.assertIn("! [EMPTY_RESEARCH]", ov_txt)
         self.assertIn("hoi4_turn_brief", format_tab_body(mview, "calls"))
 
     def test_runtime_telemetry_port_conflict_and_overlay_cleanup(self) -> None:
-        import socket
         from mcp_server import runtime as rt
 
         rt.stop_mcp_telemetry()
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.bind(("127.0.0.1", 0))
-        sock.listen(1)
-        busy_port = sock.getsockname()[1]
+        # 用真实 McpTelemetryServer 占位，验证 Windows 下禁用 SO_REUSEADDR 后双实例精确触发 OSError 降级
+        holder = McpTelemetryServer(McpTelemetry(), host="127.0.0.1", port=0, poll_interval_s=60.0)
+        holder.start()
+        busy_port = holder.address[1]
         try:
-            # 端口已被占用时应优雅降级返回 None，不阻断 MCP 主服务
             url = rt.start_mcp_telemetry(lambda: None, port=busy_port, launch_overlay=False)
             self.assertIsNone(url)
         finally:
-            sock.close()
+            holder.stop()
 
         # 验证 stop_mcp_telemetry() 能清理挂起的悬浮窗子进程
         class _FakeProc:

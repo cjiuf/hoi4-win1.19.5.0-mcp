@@ -2,6 +2,7 @@
 """实时时钟读取、单调防倒退护栏与日期结构化报告 Mixin（拆解自 calling/api.py）。"""
 from __future__ import annotations
 
+import struct
 import time
 from typing import Optional
 
@@ -54,10 +55,10 @@ class ClockMixin(ClockScanMixin):
                     self._gs_clock_reject = {"year": y, "doy": doy, "month0": m1, "decoded": [days // 365, days % 365]}
                     return None
                 self._gs_clock_reject = None
-            except (OSError, AttributeError, TypeError, ValueError):
+            except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
                 self._gs_clock_reject = None
             return val
-        except (OSError, AttributeError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             return None
 
     def _handle_implausible_date(self, v, logd):
@@ -161,7 +162,7 @@ class ClockMixin(ClockScanMixin):
             v2 = self.p.i32(a2) if a2 else 0
             if lo <= v2 <= hi and cond(v2):
                 return v2
-        except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             return None
         return None
 
@@ -291,7 +292,7 @@ class ClockMixin(ClockScanMixin):
                 a0 = self._scan_date(force=True)
                 if a0:
                     return self.p.i32(a0)
-            except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
+            except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
                 return v
         return v
 

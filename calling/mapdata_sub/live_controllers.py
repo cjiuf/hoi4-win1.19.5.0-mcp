@@ -208,8 +208,8 @@ def _read_state_controllers_fallback(g, p, tag_of, cfg):
             import diag as _diag
 
             _diag.warn("mapdata.win_controller_map.batch_fallback", _e)
-        except Exception as _diag_e:
-            import diag as _diag; _diag.warn('mapdata_sub.live_controllers._read_state_controllers_fallback', _diag_e)
+        except (ImportError, OSError, ValueError, AttributeError, RuntimeError):
+            rows = None
         rows = None
     if rows is None:
         return _read_state_controllers_scalar(p, arr, count, tag_of, cfg)

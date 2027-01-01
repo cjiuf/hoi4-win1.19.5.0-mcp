@@ -17,6 +17,21 @@ from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 from . import constants as C
 from session_state import make_facade_hook as _mk_facade_hook
 cw_hook = _mk_facade_hook(("cmdwin", "calling.cmdwin"))
+_AUTO_DLL_FAIL_PIDS: dict[int, float] = {}
+_AUTO_DLL_COOLDOWN_S = 30.0
+
+
+def _guard_dll_call(game, *, invalidate_scope: bool = False):
+    """DLL 快通道写/调前置门禁：保留 read_only 拦截与 read_scope 缓存失效语义。"""
+    if getattr(game, "read_only", False):
+        from call import CallError
+        raise CallError("read_only mode forbids engine calls via DLL transport")
+    if invalidate_scope:
+        inv = getattr(game, "invalidate_read_scope", None)
+        if callable(inv):
+            inv()
+
+
 def _dll_backend(game):
     """在 `HOI4_TRANSPORT=dll|auto` 下为活体进程返回就绪的 `DllBridgeCommandBackend`，否则返回 None。"""
     explicit = getattr(game, "_cmdwin_dll_backend", None)
@@ -28,10 +43,20 @@ def _dll_backend(game):
     proc = getattr(game, "p", None)
     if proc is None or not getattr(type(proc), "_is_live_proc_type", False):
         return None
-    if int(getattr(proc, "pid", 0) or 0) <= 0:
+    pid = int(getattr(proc, "pid", 0) or 0)
+    if pid <= 0:
         return None
+    if mode == "auto":
+        fail_ts = _AUTO_DLL_FAIL_PIDS.get(pid)
+        if fail_ts is not None and (_t.monotonic() - fail_ts) < _AUTO_DLL_COOLDOWN_S:
+            return None
     be = _resolve_transport_backend(None, mode=mode, game=game)
-    return be if getattr(be, "transport_name", None) == "dll" else None
+    if getattr(be, "transport_name", None) == "dll":
+        _AUTO_DLL_FAIL_PIDS.pop(pid, None)
+        return be
+    if mode == "auto":
+        _AUTO_DLL_FAIL_PIDS[pid] = _t.monotonic()
+    return None
 
 
 def uses_dll_transport(game) -> bool:
@@ -43,6 +68,7 @@ def call_engine(game, fn_va, args=()):
     """调用引擎绝对地址函数（DLL 模式下走主线程安全点，否则回落 game.call）。"""
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=True)
         return int(dll.call(game, int(fn_va), tuple(int(a) for a in args)))
     return game.call(int(fn_va), tuple(args), absolute=True, force=True)
 
@@ -55,6 +81,7 @@ def alloc(game, size):
     """从游戏原生 CPdxNewDeleteAllocator 堆分配内存（DLL 模式下免挂起主线程分配）。"""
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=False)
         return int(dll.alloc(game, int(size)))
     p = game.p
     obj = _alloc_obj(p)
@@ -66,6 +93,7 @@ def free(game, ptr):
     """通过游戏原生分配器释放内存（DLL 模式下免挂起主线程释放）。"""
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=False)
         return int(dll.free(game, int(ptr)))
     p = game.p
     obj = _alloc_obj(p)
@@ -132,7 +160,7 @@ def session(game):
     """获取当前 CSession*。"""
     p = game.p
     i = cw_hook("idler", idler)(game)
-    return game.call(p.u64(p.u64(i) + C.IDLER_VT_SESSION), (i,), absolute=True, force=True)
+    return cw_hook("call_engine", call_engine)(game, p.u64(p.u64(i) + C.IDLER_VT_SESSION), (i,))
 
 
 def session_flags(game):
@@ -154,7 +182,7 @@ def player_tag_ptr(game):
     """读取玩家国家 CCountryTag*。"""
     p = game.p
     i = cw_hook("idler", idler)(game)
-    return game.call(p.u64(p.u64(i) + C.IDLER_VT_TAG), (i,), absolute=True, force=True)
+    return cw_hook("call_engine", call_engine)(game, p.u64(p.u64(i) + C.IDLER_VT_TAG), (i,))
 
 
 def player_tag_id(game):
@@ -166,6 +194,7 @@ def post(game, cmd, force=0):
     """直接调用引擎 CSession::Post（DLL 模式下直走主线程安全点）。"""
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=True)
         return int(dll.post(game, int(cmd), force=int(force)))
     s = cw_hook("session", session)(game)
     return game.call(game.p.base + C.FN_POST, (s, cmd, force), absolute=True, force=True)
@@ -185,6 +214,7 @@ def enqueue(game, cmd, tick=None, seq=None):
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=True)
         return int(dll.enqueue(game, int(cmd), tick=tick, seq=seq))
     p = game.p
     s = cw_hook("session", session)(game)
@@ -203,6 +233,7 @@ def can_exec(game, cmd, fn_rva):
     """调用命令原生 CanExecute(cmd, NULL) 进行无副作用前置校验（DLL 模式下免挂起）。"""
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=False)
         return bool(dll.can_exec(game, int(cmd), int(fn_rva)))
     return bool(game.call(game.p.base + fn_rva, (cmd, 0), absolute=True, force=True) & 0xFF)
 
@@ -255,6 +286,7 @@ def post_drained(game, cmd, seconds=2.0, done_fn=None):
     cw_hook("_ensure_live_version", _ensure_live_version)(game, only_if_live=True)
     dll = _dll_backend(game)
     if dll is not None:
+        _guard_dll_call(game, invalidate_scope=True)
         return dll.post_drained(game, int(cmd), seconds=seconds, done_fn=done_fn)
     p = game.p
     idl = p.u64(p.base + O.G_IDLER)
@@ -387,7 +419,7 @@ def build_command(game, cls, fields):
     if amap:
         args = _marshal_ctor_args(game, name, amap, C.ARG_KIND.get(name, {}), spec, fields)
         cmd = cw_hook("alloc", alloc)(game, spec["size"])
-        game.call(p.base + spec["ctor"], tuple([cmd] + args), absolute=True, force=True)
+        cw_hook("call_engine", call_engine)(game, p.base + spec["ctor"], tuple([cmd] + args))
         got = p.u64(cmd)
         if got != p.base + spec["vt"]:
             raise RuntimeError("%s ctor produced vptr %#x, expected %#x" % (name, got, p.base + spec["vt"]))

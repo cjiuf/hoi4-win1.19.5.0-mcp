@@ -304,19 +304,19 @@ class OrchestrateHousekeepMixin:
             pp = self.politics(tag)["political_power"]
             if pp >= 160:
                 out.append("PP_HIGH: 政治点数 %d，可切换法案/任命顾问或点决议" % pp)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             _diag.warn("housekeep.alerts.politics", _e)
         try:
             q = len(self.construction_queue(tag))
             if q < 6:
                 out.append("CONSTRUCTION_LOW: 建造队列仅 %d 项，民工即将闲置" % q)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             _diag.warn("housekeep.alerts.construction", _e)
         try:
             n = len(self.unassigned_divisions(tag))
             if n:
                 out.append("UNASSIGNED_DIVS: %d 个师未编入集团军" % n)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             _diag.warn("housekeep.alerts.divisions", _e)
 
     def _alert_idle_mil_factories(self, tag, out):
@@ -338,7 +338,7 @@ class OrchestrateHousekeepMixin:
                 idle_mil = max(0, total - used)
             if idle_mil >= 2:
                 out.append("MIL_FACTORY_IDLE: %d 座军工厂闲置未分配" % idle_mil)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             import diag as _diag
             _diag.warn("housekeep.alerts.mil_factories", _e)
 
@@ -354,7 +354,7 @@ class OrchestrateHousekeepMixin:
                         "FOCUS_IDLE: 国策槽空置，推荐 %s (%s)"
                         % (sel["recommended"], sel.get("recommended_reason") or "")
                     )
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             _diag.warn("housekeep.alerts.focus", _e)
         try:
             slots = self.research_slots(tag)
@@ -365,7 +365,7 @@ class OrchestrateHousekeepMixin:
                     "RESEARCH_IDLE: %d 个科研槽空置 (slot %s)，推荐 %s"
                     % (len(empty), ", ".join(map(str, empty)), ", ".join(cands))
                 )
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError, IndexError, ZeroDivisionError, ImportError) as _e:
             _diag.warn("housekeep.alerts.research", _e)
         self._alert_pp_const_divs(tag, out)
         self._alert_idle_mil_factories(tag, out)

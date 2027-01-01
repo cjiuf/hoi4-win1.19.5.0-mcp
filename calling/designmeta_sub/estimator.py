@@ -67,7 +67,7 @@ _MISSION_STAT_KEYS = ("weight", "air_ground_attack", "naval_strike_attack", "air
 
 
 def _get_db(db: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """返回传入规则库，缺省时通过门面钩子加载离线规则库。"""
+    """返回传入规则库，缺省时加载离线设计规则库。"""
     return db or PC.load_design_db()
 
 

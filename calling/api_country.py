@@ -124,7 +124,7 @@ class Country:
             raw = arr_blks[ridx]
             if raw and len(raw) >= 8 * nn:
                 ic = core_flags[i]
-                for b in struct.unpack("<%dQ" % nn, raw):
+                for b in struct.unpack("<%dQ" % nn, raw[:8 * nn]):
                     bld_reqs.append((b + 0x08, 0x3A))
                     bld_is_core.append(ic)
         civ = mil = dock = cc = cm = cd = 0
@@ -156,7 +156,7 @@ class Country:
             for blk in _fm.read_batch_or_py(p, [(s + off, 12) for s in states]):
                 if not blk or len(blk) < 12:
                     continue
-                avail, locked, tot = struct.unpack("<iii", blk)
+                avail, locked, tot = struct.unpack("<iii", blk[:12])
                 population += tot
                 recruitable += tot - locked
                 available += avail
@@ -225,13 +225,13 @@ class Country:
             v_prop = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_PROPAGANDA", 0x14C0))) / 32768.0
             if -1.0 <= v_prop <= 1.0:
                 propaganda = v_prop
-        except (OSError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
             propaganda = 0.0
         try:
             v_cp = int(p.i64(self.ptr + getattr(O, "CO_STABILITY_COASTAL_PROT", 0x1600))) / O.FIXED
             if -1.0 <= v_cp <= 1.0:
                 coastal_prot = v_cp
-        except (OSError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
             coastal_prot = 0.0
         return propaganda, coastal_prot
 
@@ -385,25 +385,29 @@ class Country:
     def _collect_idea_modifiers(self, p, key, ptr, out):
         try:
             data, n = p.u64(ptr + self.IDEA_MOD_OFF), p.i32(ptr + self.IDEA_MOD_OFF + 12)
-        except (OSError, TypeError, ValueError):
+            ptrs = _fm.read_u64_array(p, data, n) if (data and 0 <= n <= 64) else []
+        except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
             return
-        if not data or not (0 <= n <= 64):
-            return
-        for c in _fm.read_u64_array(p, data, n):
+        for c in ptrs:
             if not c:
                 continue
             try:
-                arr = p.u64(c + self.CMOD_LIST)
-                cnt = p.i32(c + self.CMOD_COUNT)
-            except (OSError, TypeError, ValueError):
+                arr, cnt = p.u64(c + self.CMOD_LIST), p.i32(c + self.CMOD_COUNT)
+            except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
                 continue
             if not arr or not (0 < cnt <= 512):
                 continue
             raw = p.try_read(arr, cnt * self.CMOD_STRIDE) if hasattr(p, "try_read") else None
-            if not raw or len(raw) < self.CMOD_STRIDE:
-                continue
-            for j in range(min(cnt, len(raw) // self.CMOD_STRIDE)):
-                mid, val = struct.unpack_from("<i4xq", raw, j * self.CMOD_STRIDE)
+            if raw and len(raw) >= self.CMOD_STRIDE:
+                pairs = [struct.unpack_from("<i4xq", raw, j * self.CMOD_STRIDE) for j in range(min(cnt, len(raw) // self.CMOD_STRIDE))]
+            else:
+                pairs = []
+                for j in range(cnt):
+                    try:
+                        pairs.append((p.i32(arr + j * self.CMOD_STRIDE), p.i64(arr + j * self.CMOD_STRIDE + 8)))
+                    except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
+                        break
+            for mid, val in pairs:
                 nm = self.game.modifier_name(mid)
                 if nm and 0 < mid < 100000 and abs(val) <= 10 ** 8:
                     out.setdefault(nm, []).append({"source": key, "value": round(val / O.FIXED, 6)})
@@ -415,24 +419,22 @@ class Country:
         out = {}
         try:
             rows = self.game.politics(self.tag).get("active_idea_ptrs") or []
-        except Exception:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             return {}
         for row in rows:
             if row.get("key") and row.get("ptr"):
                 self._collect_idea_modifiers(self.game.p, row["key"], row["ptr"], out)
         return out
 
-    # ---- 三军经验与综合摘要 ----
     @property
     def experience(self) -> dict:
-        p = self.game.p
-        out = {"army": None, "navy": None, "air": None}
+        p, out = self.game.p, {"army": None, "navy": None, "air": None}
         try:
             o = p.u64(self.ptr + self.XPS_OBJ)
             if o:
                 for k, off in self.XP_OFF.items():
                     out[k] = round(p.u32(o + off) / self.XP_Q15, 2)
-        except (OSError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
             return out
         return out
 
@@ -447,12 +449,12 @@ class Country:
                 try:
                     _tr = int(p.i32(prod + getattr(O, "PS_CIV_TRADE_EXPORT", 0x3E0)))
                     tr = _tr if 0 <= _tr <= e_civ else 0
-                except (OSError, TypeError, ValueError):
+                except (OSError, struct.error, KeyError, TypeError, ValueError, RuntimeError):
                     tr = 0
                 if (0 <= e_civ <= 5000 and 0 <= e_mil <= 5000 and 0 <= e_dock <= 5000
                         and (e_civ + e_mil + e_dock > 0 or (raw_civ + raw_mil + raw_dock) == 0)):
                     return max(0, e_civ - tr), e_mil, e_dock, tr, e_civ, "engine_production_status"
-        except (OSError, AttributeError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             return raw_civ, raw_mil, raw_dock, 0, None, "raw_buildings"
         return raw_civ, raw_mil, raw_dock, 0, None, "raw_buildings"
 
@@ -474,7 +476,7 @@ class Country:
             core_civ = core_mil = core_dock = None
         try:
             wt_val = self.game.world_tension() if hasattr(self.game, "world_tension") else None
-        except (OSError, AttributeError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             wt_val = None
         return {
             "tag": self.tag, "name": self.name, "is_player": self.is_player, "experience": self.experience,
@@ -484,11 +486,7 @@ class Country:
             "factory_source": factory_source,
             "raw_buildings": {"civilian": raw_civ, "military": raw_mil, "dockyards": raw_dock},
             "core_factories": {"civilian": core_civ, "military": core_mil, "dockyards": core_dock},
-            "factories_note": (
-                "civilian_factories/military_factories/naval_dockyards align with "
-                "CProductionStatus effective totals (core + occupied x compliance + "
-                "trade/offmap + subject tribute); raw built levels in raw_buildings"
-            ),
+            "factories_note": "civilian_factories/military_factories/naval_dockyards align with CProductionStatus effective totals (core + occupied x compliance + trade/offmap + subject tribute); raw built levels in raw_buildings",
             "political_power": self.political_power, "stability": rnd(self.stability()),
             "war_support": rnd(self.war_support()), "world_tension": rnd(wt_val),
             "manpower": self.manpower(), "fuel": rnd(self.fuel, 2), "nukes": self.nukes,

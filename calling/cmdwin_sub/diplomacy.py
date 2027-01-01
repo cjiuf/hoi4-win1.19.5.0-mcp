@@ -35,7 +35,7 @@ def _init_default_diplo_action(game, size, ctor_rva, vt_rva, from_id, to_id, for
     p = game.p
     act = cw_hook("alloc", alloc)(game, size)
     p.write(act, b"\0" * size)
-    call_engine(game, p.base + int(ctor_rva), (act,))
+    cw_hook("call_engine", call_engine)(game, p.base + int(ctor_rva), (act,))
     p.write(act + 0x14, struct.pack("<iiii", int(from_id), int(from_id), int(to_id), int(to_id)))
     for off, blob in extra_writes:
         p.write(act + off, blob)
@@ -59,10 +59,10 @@ def make_declare_war(game, to_id, from_id=None, wargoal=0, force=True):
     p.write(scope, struct.pack("<QQQ", 0, C.SCOPE_MAGIC, 0))
     act = _alloc(game, 0x88)
     p.write(act, b"\0" * 0x88)
-    game.call(
+    cw_hook("call_engine", call_engine)(
+        game,
         p.base + C.CTOR_DECLARE_WAR,
         (act, _i32buf(game, from_id), _i32buf(game, to_id), wargoal, 1, scope),
-        absolute=True, force=True,
     )
     if force:
         p.write(act + C.DECLARE_WAR_FLAG_OFF, b"\x01")

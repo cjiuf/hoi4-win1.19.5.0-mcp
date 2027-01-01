@@ -103,6 +103,7 @@ from cmdwin_sub.core import (
     attach_fake_vtable,
     build_by_vt,
     build_command,
+    call_engine,
     can_exec,
     command_queue,
     delete_cmd,
@@ -119,6 +120,7 @@ from cmdwin_sub.core import (
     session,
     session_flags,
     spec_of,
+    uses_dll_transport,
     win_safe,
 )
 from cmdwin_sub.diplomacy import (
@@ -152,9 +154,9 @@ __all__ = [
     "game_speed_seconds", "get_game_speed", "make_add_advisor", "make_add_construction",
     "make_drop_national_focus", "make_national_focus", "make_research", "make_set_game_speed",
     "make_unlock_doctrine", "set_game_speed", "set_national_focus", "set_research", "alloc",
-    "attach_fake_vtable", "build_by_vt", "build_command", "can_exec", "command_queue", "delete_cmd",
+    "attach_fake_vtable", "build_by_vt", "build_command", "call_engine", "can_exec", "command_queue", "delete_cmd",
     "dispatch", "enqueue", "fake_vtable", "free", "idler", "new_cmd", "player_tag_id",
-    "player_tag_ptr", "post", "post_drained", "session", "session_flags", "spec_of", "win_safe",
+    "player_tag_ptr", "post", "post_drained", "session", "session_flags", "spec_of", "uses_dll_transport", "win_safe",
     "declare_war", "diplomatic_actions_catalog", "justify_wargoal", "make_declare_war",
     "make_diplomatic_action", "make_justify_wargoal", "send_diplomatic_action",
     "validate_declare_war",

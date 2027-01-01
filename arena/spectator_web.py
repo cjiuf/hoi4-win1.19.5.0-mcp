@@ -13,6 +13,20 @@ from arena.telemetry import ArenaTelemetry
 
 ActionHandler = Callable[[Dict[str, Any]], Dict[str, Any]]
 _MAX_POST_BYTES = 16384
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """禁用 Windows SO_REUSEADDR 双绑，避免多进程静默抢占同一回环端口。"""
+
+    allow_reuse_address = False
+
+
+def _origin_is_loopback(origin: str) -> bool:
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
 
 
 def _make_handler(
@@ -20,6 +34,8 @@ def _make_handler(
     action_handler: Optional[ActionHandler] = None,
 ):
     class _SpectatorHandler(BaseHTTPRequestHandler):
+        timeout = 5.0
+
         def log_message(self, format: str, *args: Any) -> None:
             return None
 
@@ -69,6 +85,14 @@ def _make_handler(
             if action_handler is None:
                 self._send_json(501, {"ok": False, "error": "actions_not_enabled"})
                 return
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not _origin_is_loopback(origin):
+                self._send_json(403, {"ok": False, "error": "forbidden_origin"})
+                return
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" not in ctype:
+                self._send_json(415, {"ok": False, "error": "content_type_must_be_json"})
+                return
             try:
                 clen = int(self.headers.get("Content-Length", "0") or 0)
             except ValueError:
@@ -91,7 +115,7 @@ def _make_handler(
             except ValueError as exc:
                 self._send_json(400, {"ok": False, "error": str(exc)})
                 return
-            except RuntimeError as exc:
+            except (OSError, RuntimeError) as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
                 return
             code = 200 if res.get("ok", True) else 400
@@ -138,7 +162,7 @@ class SpectatorWebServer:
         if self._httpd is not None:
             return self.url
         handler = _make_handler(self.telemetry, action_handler=self._action_handler)
-        self._httpd = ThreadingHTTPServer((self.host, self.requested_port), handler)
+        self._httpd = _ExclusiveThreadingHTTPServer((self.host, self.requested_port), handler)
         self._httpd.daemon_threads = True
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,

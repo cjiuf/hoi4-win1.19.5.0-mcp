@@ -43,18 +43,22 @@ def run_unittest_suite(verbosity: int = 2, cross_platform: bool = False) -> unit
 def _run_one_legacy_script(script: str, base_env: dict) -> tuple[str, int, str]:
     sub_env = dict(base_env)
     sub_env.setdefault("PYTHONIOENCODING", "utf-8")
-    with tempfile.TemporaryDirectory(prefix="hoi4_leg_") as ltd:
-        sub_env["HOI4_STATE_DIR"] = ltd
-        cp = subprocess.run(
-            [sys.executable, script],
-            cwd=ROOT,
-            env=sub_env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
     rel = os.path.relpath(script, ROOT)
+    with tempfile.TemporaryDirectory(prefix="hoi4_leg_", ignore_cleanup_errors=True) as ltd:
+        sub_env["HOI4_STATE_DIR"] = ltd
+        try:
+            cp = subprocess.run(
+                [sys.executable, script],
+                cwd=ROOT,
+                env=sub_env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return rel, 124, f"timeout after {exc.timeout}s"
     tail = (cp.stdout + "\n" + cp.stderr)[-600:] if cp.returncode != 0 else ""
     return rel, cp.returncode, tail
 
@@ -63,9 +67,15 @@ def run_legacy_scripts(env: dict) -> tuple[int, list[tuple[str, int, str]]]:
     from concurrent.futures import ThreadPoolExecutor
 
     scripts = sorted(glob.glob(os.path.join(ROOT, "research", "windows", "test_*.py")))
-    workers = max(1, min(8, os.cpu_count() or 4, len(scripts)))
+    # 重型 20 核 hoi4_recalc 脚本独享 CPU/磁盘串行运行，避免并发争抢导致耗时断言抖动与冷缓存替换冲突
+    heavy_keys = ("test_recalc_", "test_assets_recalc_")
+    heavy = [s for s in scripts if any(k in os.path.basename(s) for k in heavy_keys)]
+    light = [s for s in scripts if s not in heavy]
+    workers = max(1, min(6, os.cpu_count() or 4, len(light) or 1))
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        results = list(ex.map(lambda s: _run_one_legacy_script(s, env), scripts))
+        results = list(ex.map(lambda s: _run_one_legacy_script(s, env), light))
+    for s in heavy:
+        results.append(_run_one_legacy_script(s, env))
     failures = [(rel, rc, tail) for rel, rc, tail in results if rc != 0]
     return len(scripts), failures
 

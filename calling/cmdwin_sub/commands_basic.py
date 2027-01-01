@@ -16,6 +16,7 @@ from .core import (
     alloc,
     attach_fake_vtable,
     build_by_vt,
+    call_engine,
     can_exec,
     enqueue,
     player_tag_id,
@@ -28,7 +29,7 @@ def make_national_focus(game, focus_ptr, tag_id):
     p = game.p
     cmd = cw_hook("alloc", alloc)(game, 0x40)
     tagp = _tag_block(game, tag_id)
-    game.call(p.base + C.CTOR_SET_NATIONAL_FOCUS, (cmd, tagp, focus_ptr), absolute=True, force=True)
+    cw_hook("call_engine", call_engine)(game, p.base + C.CTOR_SET_NATIONAL_FOCUS, (cmd, tagp, focus_ptr))
     if p.u64(cmd) != p.base + C.VT_SET_NATIONAL_FOCUS or p.i32(cmd + 0x28) != tag_id:
         raise RuntimeError(
             "CSetNationalFocusCommand ctor did not produce the expected object (vptr=%#x tag=%d)"
@@ -58,7 +59,7 @@ def make_drop_national_focus(game, tag_id):
     p = game.p
     cmd = cw_hook("alloc", alloc)(game, C.SIZE_DROP_NATIONAL_FOCUS)
     tagp = _tag_block(game, tag_id)
-    game.call(p.base + C.CTOR_DROP_NATIONAL_FOCUS, (cmd, tagp), absolute=True, force=True)
+    cw_hook("call_engine", call_engine)(game, p.base + C.CTOR_DROP_NATIONAL_FOCUS, (cmd, tagp))
     got_vt, got_tag = p.u64(cmd), p.i32(cmd + 0x28)
     if got_vt != p.base + C.VT_DROP_NATIONAL_FOCUS or got_tag != tag_id:
         raise RuntimeError(

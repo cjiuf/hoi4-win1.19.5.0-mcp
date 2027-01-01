@@ -17,10 +17,25 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from engine_abi.transport import describe_transport_status
+from engine_abi.version_gate import ensure_live_version
 from game_model._abi_offsets import load_scalars
 
 DEFAULT_MCP_TELEMETRY_PORT = 18421
 _MAX_POST_BYTES = 16384
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    """禁用 Windows SO_REUSEADDR 双绑，保证端口冲突时准确抛 OSError 触发降级。"""
+
+    allow_reuse_address = False
+
+
+def _origin_is_loopback(origin: str) -> bool:
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    return parsed.scheme in ("http", "https") and (parsed.hostname or "").lower() in _LOOPBACK_HOSTS
 
 
 def _summarize_tool_result(result: Any) -> str:
@@ -149,6 +164,7 @@ def _read_pause_flag(game: Any) -> Optional[bool]:
 
 
 def _write_pause_flag(game: Any, paused: bool) -> bool:
+    ensure_live_version(game, only_if_live=True)
     sc = load_scalars(game)
     p = game.p
     idler = int(p.u64(p.base + int(sc["G_IDLER"])))
@@ -159,9 +175,9 @@ def _write_pause_flag(game: Any, paused: bool) -> bool:
 
 
 def _sample_game_once(game: Any) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]]]:
-    """安全只读采集一次玩家国摘要与活跃红点（单次调用 ≤ 30 行逻辑）。"""
+    """安全只读采集一次玩家国摘要与活跃红点（严格对齐真源字段名）。"""
     d_info = game.date() if callable(getattr(game, "date", None)) else {}
-    date_str = str(d_info.get("date") or "") if isinstance(d_info, dict) else ""
+    date_str = str(d_info.get("text") or d_info.get("date") or "") if isinstance(d_info, dict) else ""
     date_raw = int(d_info.get("raw") or 0) if isinstance(d_info, dict) else 0
     paused = _read_pause_flag(game)
     meta = {"date": date_str, "date_raw": date_raw, "paused": paused}
@@ -177,6 +193,10 @@ def _sample_game_once(game: Any) -> Tuple[Dict[str, Any], Dict[str, Any], List[D
             civ = int(s.get("civilian_factories", getattr(c, "civilian_factories", 0)) or 0)
             mic = int(s.get("military_factories", getattr(c, "military_factories", 0)) or 0)
             dock = int(s.get("naval_dockyards", getattr(c, "naval_dockyards", 0)) or 0)
+            mp_val = s.get("manpower")
+            if mp_val is None:
+                raw_mp = getattr(c, "manpower", None)
+                mp_val = raw_mp() if callable(raw_mp) else raw_mp
             country = {
                 "tag": str(getattr(c, "tag", s.get("tag", "")) or "").upper(),
                 "civ": civ,
@@ -186,7 +206,7 @@ def _sample_game_once(game: Any) -> Tuple[Dict[str, Any], Dict[str, Any], List[D
                 "pp": s.get("political_power", getattr(c, "political_power", None)),
                 "stability": s.get("stability", getattr(c, "stability_base", None)),
                 "war_support": s.get("war_support", getattr(c, "war_support_base", None)),
-                "manpower": s.get("manpower", getattr(c, "manpower", None)),
+                "manpower": mp_val,
             }
 
     reddots: List[Dict[str, Any]] = []
@@ -195,10 +215,11 @@ def _sample_game_once(game: Any) -> Tuple[Dict[str, Any], Dict[str, Any], List[D
         ev = rd_engine.evaluate(game, fast=True)
         for item in (ev.get("blocking") or []) + (ev.get("advisory") or []):
             if isinstance(item, dict):
+                msg = item.get("title") or item.get("message") or item.get("summary") or ""
                 reddots.append({
                     "code": str(item.get("code") or ""),
                     "severity": str(item.get("severity") or "advisory"),
-                    "message": str(item.get("message") or item.get("summary") or "")[:120],
+                    "message": str(msg)[:120],
                 })
     except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
         reddots = []
@@ -211,6 +232,8 @@ def _make_mcp_handler(
     call_info_getter: Optional[Callable[[], Tuple[Optional[str], float]]],
 ):
     class _McpTelemetryHandler(BaseHTTPRequestHandler):
+        timeout = 5.0
+
         def log_message(self, format: str, *args: Any) -> None:
             return None
 
@@ -253,6 +276,14 @@ def _make_mcp_handler(
                 return
             if action_handler is None:
                 self._send_json(501, {"ok": False, "error": "actions_not_enabled"})
+                return
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and not _origin_is_loopback(origin):
+                self._send_json(403, {"ok": False, "error": "forbidden_origin"})
+                return
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" not in ctype:
+                self._send_json(415, {"ok": False, "error": "content_type_must_be_json"})
                 return
             try:
                 clen = int(self.headers.get("Content-Length", "0") or 0)
@@ -326,24 +357,71 @@ class McpTelemetryServer:
         self.telemetry.update_transport(describe_transport_status())
         if callable(self._busy_check) and self._busy_check():
             return {"ok": True, "skipped": "busy"}
-        game = self._game_getter() if callable(self._game_getter) else None
-        if game is None:
-            self.telemetry.update_world(status="waiting_game")
-            return {"ok": True, "status": "waiting_game"}
+        if not self._ctrl_lock.acquire(blocking=False):
+            return {"ok": True, "skipped": "lock_busy"}
         try:
-            meta, country, reddots = _sample_game_once(game)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as exc:
-            self.telemetry.update_world(status="disconnected")
-            return {"ok": False, "error": str(exc)}
-        self.telemetry.update_world(
-            status="connected",
-            date=meta["date"],
-            date_raw=meta["date_raw"],
-            paused=meta["paused"],
-            country=country,
-            reddots=reddots,
-        )
-        return {"ok": True, "status": "connected", "date": meta["date"]}
+            if callable(self._busy_check) and self._busy_check():
+                return {"ok": True, "skipped": "busy"}
+            game = self._game_getter() if callable(self._game_getter) else None
+            if game is None:
+                self.telemetry.update_world(status="waiting_game")
+                return {"ok": True, "status": "waiting_game"}
+            try:
+                meta, country, reddots = _sample_game_once(game)
+            except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as exc:
+                self.telemetry.update_world(status="disconnected")
+                return {"ok": False, "error": str(exc)}
+            self.telemetry.update_world(
+                status="connected",
+                date=meta["date"],
+                date_raw=meta["date_raw"],
+                paused=meta["paused"],
+                country=country,
+                reddots=reddots,
+            )
+            return {"ok": True, "status": "connected", "date": meta["date"]}
+        finally:
+            self._ctrl_lock.release()
+
+    def _handle_pause_ctrl(self, game: Any, act: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if act == "set_pause" and not isinstance(payload.get("paused"), bool):
+            raise ValueError("paused 必须为布尔值")
+        if callable(self._busy_check) and self._busy_check():
+            return {"ok": False, "busy": True, "error": "mcp_tool_busy"}
+        with self._ctrl_lock:
+            if callable(self._busy_check) and self._busy_check():
+                return {"ok": False, "busy": True, "error": "mcp_tool_busy"}
+            if act == "toggle_pause":
+                cur = _read_pause_flag(game)
+                if cur is None:
+                    return {"ok": False, "action": act, "error": "pause_flag_unreadable"}
+                want = not cur
+            else:
+                want = bool(payload["paused"])
+            now = _write_pause_flag(game, want)
+            self.telemetry.update_world(status="connected", paused=now)
+            return {"ok": True, "action": act, "paused": now}
+
+    def _handle_speed_ctrl(self, game: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        raw_spd = payload.get("speed")
+        if isinstance(raw_spd, bool) or not isinstance(raw_spd, int):
+            raise ValueError("speed 必须为 1..5 的整数")
+        if raw_spd < 1 or raw_spd > 5:
+            raise ValueError("speed 必须在 1..5 之间")
+        if callable(self._busy_check) and self._busy_check():
+            return {"ok": False, "busy": True, "error": "mcp_tool_busy"}
+        with self._ctrl_lock:
+            if callable(self._busy_check) and self._busy_check():
+                return {"ok": False, "busy": True, "error": "mcp_tool_busy"}
+            fn = getattr(game, "set_game_speed", None)
+            if not callable(fn):
+                return {"ok": False, "error": "set_game_speed_unavailable"}
+            res = fn(raw_spd - 1, measure_seconds=0)
+            ok = bool(res.get("ok", True)) if isinstance(res, dict) else bool(res)
+            eff_spd = int(res.get("ui_speed") or raw_spd) if isinstance(res, dict) else raw_spd
+            if ok:
+                self.telemetry.update_world(status="connected", speed=eff_spd)
+            return {"ok": ok, "action": "set_speed", "speed": eff_spd, "result": res}
 
     def handle_action(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         act = str(payload.get("action") or "").strip().lower()
@@ -353,28 +431,9 @@ class McpTelemetryServer:
         if game is None:
             return {"ok": False, "error": "game_not_connected"}
         if act in ("toggle_pause", "set_pause"):
-            with self._ctrl_lock:
-                cur = _read_pause_flag(game)
-                want = (not bool(cur)) if act == "toggle_pause" else bool(payload.get("paused"))
-                now = _write_pause_flag(game, want)
-                self.telemetry.update_world(status="connected", paused=now)
-                return {"ok": True, "action": act, "paused": now}
+            return self._handle_pause_ctrl(game, act, payload)
         if act == "set_speed":
-            try:
-                spd = int(payload.get("speed"))
-            except (TypeError, ValueError) as exc:
-                raise ValueError("speed 必须为 1..5 的整数") from exc
-            if spd < 1 or spd > 5:
-                raise ValueError("speed 必须在 1..5 之间")
-            if callable(self._busy_check) and self._busy_check():
-                return {"ok": False, "busy": True, "error": "mcp_tool_busy"}
-            with self._ctrl_lock:
-                fn = getattr(game, "set_game_speed", None)
-                if not callable(fn):
-                    return {"ok": False, "error": "set_game_speed_unavailable"}
-                res = fn(spd - 1, measure_seconds=0)
-                self.telemetry.update_world(status="connected", speed=spd)
-                return {"ok": True, "action": act, "speed": spd, "result": res}
+            return self._handle_speed_ctrl(game, payload)
         raise ValueError(f"单人 MCP 遥测台不支持控制动作: {act!r}")
 
     def _poll_loop(self) -> None:
@@ -386,7 +445,7 @@ class McpTelemetryServer:
             return self.url
         self._stop_ev.clear()
         handler = _make_mcp_handler(self.telemetry, self.handle_action, self._call_info_getter)
-        self._httpd = ThreadingHTTPServer((self.host, self.requested_port), handler)
+        self._httpd = _ExclusiveThreadingHTTPServer((self.host, self.requested_port), handler)
         self._httpd.daemon_threads = True
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,

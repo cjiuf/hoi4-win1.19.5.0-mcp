@@ -2,6 +2,7 @@
 """正在进行的正当化活动读取（全量 justifying 与 O(1)/毫秒级 justifying_fast）。"""
 from __future__ import annotations
 
+import struct
 import sys
 
 import offsets as O
@@ -55,7 +56,7 @@ def _build_idx2tag(g):
     for t in tags:
         try:
             idx2tag[ti_fn(g, t)] = t
-        except (OSError, KeyError, AttributeError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             continue
     return idx2tag
 
@@ -181,9 +182,12 @@ def _decode_full_activity(g, p, item, idx2tag, cur_date_raw, is_pe):
     start_raw, end_raw = None, None
     try:
         start_raw = int(p.i32(a + 0x38))
+    except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+        start_raw = None
+    try:
         end_raw = int(p.i32(a + 0x50))
-    except (OSError, TypeError, ValueError):
-        start_raw, end_raw = None, None
+    except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+        end_raw = None
     start_str = _raw_date_to_str(start_raw) if start_raw is not None else None
     end_str = _raw_date_to_str(end_raw) if end_raw is not None else None
 
@@ -230,7 +234,7 @@ def _scan_queued_wargoal_actions(g, p, idx2tag):
                     "eta_date": None,
                     "note": "queued, engine has not created the timed activity yet",
                 })
-        except (OSError, KeyError, AttributeError, TypeError, ValueError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             continue
     return out
 
@@ -256,7 +260,7 @@ def justifying(g, include_queued=False):
             rec = _decode_full_activity(g, p, item, idx2tag, cur_date_raw, is_pe)
             if rec is not None:
                 out.append(rec)
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             continue
     _sort_justifying_rows(out)
     if not out and (include_queued or not win_auth_empty):

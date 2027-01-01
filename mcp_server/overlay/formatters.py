@@ -127,7 +127,8 @@ def _format_mcp_tab(view: Dict[str, Any], tab_key: str) -> str:
         lines: List[str] = []
         for c in calls[:14]:
             mark = "✓" if c.get("ok") else "✗"
-            lines.append(f"{mark} {c.get('tool')} ({c.get('elapsed_ms', 0):.0f}ms)")
+            ms_val = float(c.get("elapsed_ms") or 0.0)
+            lines.append(f"{mark} {c.get('tool')} ({ms_val:.0f}ms)")
             if c.get("summary"):
                 lines.append(f"  {c.get('summary')}")
         return "\n".join(lines)
@@ -137,7 +138,8 @@ def _format_mcp_tab(view: Dict[str, Any], tab_key: str) -> str:
         f"通道: {view.get('transport_label', '--')}   状态: {view.get('status', '--')}",
     ]
     if view.get("running_call"):
-        lines.append(f"执行中: {view['running_call']} ({view.get('running_s', 0):.1f}s)")
+        rs_val = float(view.get("running_s") or 0.0)
+        lines.append(f"执行中: {view['running_call']} ({rs_val:.1f}s)")
     if c:
         lines.append(
             f"国家: {c.get('tag') or '--'}   工坊(民/军/船): "
@@ -156,6 +158,6 @@ def _format_mcp_tab(view: Dict[str, Any], tab_key: str) -> str:
     else:
         lines.append(f"红点待办 ({len(rds)}):")
         for rd in rds[:8]:
-            sev = "!" if rd.get("severity") == "blocking" else "•"
+            sev = "!" if str(rd.get("severity") or "").lower() in ("strict", "block", "blocking") else "•"
             lines.append(f"  {sev} [{rd.get('code')}] {rd.get('message')}")
     return "\n".join(lines)

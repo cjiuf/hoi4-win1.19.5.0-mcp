@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import sys
 
 import offsets as O
@@ -161,7 +162,7 @@ def _read_template_cost_days(g, tech_name, tech_obj, base_cost):
         raw = g.p.i32(t + TT_RESEARCH_COST)
         if 0 < raw < 100000 * 1000:
             return round((raw / 100000.0) * base_cost, 1)
-    except (OSError, AttributeError, TypeError, ValueError):
+    except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
         return None
     return None
 
@@ -221,15 +222,17 @@ class ResearchDbMixin:
             comp = set(self.completed_focuses(tag) or ()) if hasattr(self, "completed_focuses") else set()
             if "GER_reorganize_secret_services" in comp or "ENG_mi6" in comp:
                 return True
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
-            comp = set()
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+            import diag as _diag
+            _diag.warn("res_db.has_lar.focuses", _e)
         try:
             if hasattr(self, "intelligence_agency"):
                 ia = self.intelligence_agency(tag)
                 if isinstance(ia, dict) and (ia.get("has_agency") or ia.get("agency_ptr") or ia.get("upgrades")):
                     return True
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
-            return False
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+            import diag as _diag
+            _diag.warn("res_db.has_lar.agency", _e)
         return False
 
     def _has_gotterdammerung_dlc(self, tag=None):
@@ -247,23 +250,26 @@ class ResearchDbMixin:
                         for k in vmap
                     ):
                         return True
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
-            vmap = {}
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+            import diag as _diag
+            _diag.warn("res_db.has_gtd.vars", _e)
         # 2) 检查 GTD 专属德国国策或国策树节点
         try:
             if hasattr(self, "completed_focuses"):
                 if set(self.completed_focuses(tag) or ()) & _GTD_FOCUSES:
                     return True
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
-            pass
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+            import diag as _diag
+            _diag.warn("res_db.has_gtd.focuses", _e)
         try:
             if hasattr(self, "focus_tree"):
                 for item in (self.focus_tree("GER") or []):
                     fk = item.get("key") if isinstance(item, dict) else item
                     if fk in _GTD_FOCUSES:
                         return True
-        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
-            return False
+        except (OSError, struct.error, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _e:
+            import diag as _diag
+            _diag.warn("res_db.has_gtd.tree", _e)
         return False
 
     def _active_dlcs(self, tag=None):

@@ -86,6 +86,7 @@ class ArenaMatchRunner:
         self.profile = profile
         self.config = config
         self._ctrl_lock = threading.Lock()
+        self._turn_active = False
         self.telemetry = telemetry or ArenaTelemetry(
             match_id=config.match_id,
             mode=config.mode,
@@ -160,13 +161,14 @@ class ArenaMatchRunner:
         return list(self.driver.observer_tags)
 
     def sync_world_telemetry(self, *, realtime_safe: bool) -> Dict[str, Any]:
-        world = collect_multi_country_snapshot(
-            self.game,
-            self._observed_tags(),
-            include_queues=True,
-            include_diplomacy=False,
-            realtime_safe=realtime_safe,
-        )
+        with self._ctrl_lock:
+            world = collect_multi_country_snapshot(
+                self.game,
+                self._observed_tags(),
+                include_queues=True,
+                include_diplomacy=False,
+                realtime_safe=realtime_safe,
+            )
         self.telemetry.record_world_snapshot(world)
         return world
 
@@ -180,13 +182,17 @@ class ArenaMatchRunner:
         if self.config.mode != "lockstep":
             raise RuntimeError("当前对局不是 lockstep 模式")
         self.telemetry.update_status(status="running")
-        rep = self.driver.run_turn(
-            step_days=int(step_days if step_days is not None else self.config.step_days),
-            advance_timeout_s=float(
-                advance_timeout_s if advance_timeout_s is not None else self.config.advance_timeout_s
-            ),
-            early_stop_fn=early_stop_fn,
-        )
+        self._turn_active = True
+        try:
+            rep = self.driver.run_turn(
+                step_days=int(step_days if step_days is not None else self.config.step_days),
+                advance_timeout_s=float(
+                    advance_timeout_s if advance_timeout_s is not None else self.config.advance_timeout_s
+                ),
+                early_stop_fn=early_stop_fn,
+            )
+        finally:
+            self._turn_active = False
         date_str = str(rep.get("date_before") or "")
         date_raw = int(rep.get("date_raw_before") or 0)
         for tag, tr in (rep.get("think_reports") or {}).items():
@@ -219,7 +225,9 @@ class ArenaMatchRunner:
     def step_realtime_once(self) -> Dict[str, Any]:
         if self.config.mode != "realtime":
             raise RuntimeError("当前对局不是 realtime 模式")
-        rep = self.driver.step_once_nonblocking()
+        with self._ctrl_lock:
+            rep = self.driver.step_once_nonblocking()
+            paused_now = bool(self.driver.pause_ctrl.is_paused())
         for tag, tr in (rep.get("completed_slow_brains") or {}).items():
             self.telemetry.record_thought(tag, tr, date_raw=int(rep.get("date_raw") or 0))
         self.telemetry.record_executions(rep.get("exec_reports") or {})
@@ -227,34 +235,50 @@ class ArenaMatchRunner:
         self.telemetry.update_status(
             status="realtime_running",
             tick=rep.get("tick"),
-            paused=False,
+            paused=paused_now,
         )
         return rep
+
+    def _handle_pause_action(self, act: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        if self.config.mode == "lockstep" and self._turn_active:
+            return {"ok": False, "action": act, "error": "lockstep_turn_in_progress"}
+        if act == "set_pause":
+            raw_p = payload.get("paused")
+            if not isinstance(raw_p, bool):
+                raise ValueError("paused 必须为布尔值")
+            want = raw_p
+        else:
+            want = None
+        with self._ctrl_lock:
+            pctrl = self.driver.pause_ctrl
+            cur = bool(pctrl.is_paused())
+            target = (not cur) if want is None else want
+            pctrl.set_paused(target)
+            self.telemetry.update_status(paused=target)
+            return {"ok": True, "action": act, "paused": target}
+
+    def _handle_speed_action(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        raw_spd = payload.get("speed")
+        if isinstance(raw_spd, bool) or not isinstance(raw_spd, int):
+            raise ValueError("speed 必须为 1..5 的整数")
+        if raw_spd < 1 or raw_spd > 5:
+            raise ValueError("speed 必须在 1..5 之间")
+        if self.bridge is None and not self.config.dry_run:
+            return {"ok": False, "action": "set_speed", "error": "bridge_unavailable"}
+        with self._ctrl_lock:
+            tag = self.agents[0].tag if self.agents else "GER"
+            res = self.executor.execute_one(make_intent(tag, "set_game_speed", {"speed": raw_spd}))
+        status = res[0] if isinstance(res, tuple) and res else None
+        ok = status in ("applied", "dry_run") if status is not None else bool(res)
+        return {"ok": ok, "action": "set_speed", "speed": raw_spd, "status": status, "result": res}
 
     def handle_control_action(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """处理来自悬浮窗或本地观战台的安全交互控制请求。"""
         act = str(payload.get("action") or "").strip().lower()
         if act in ("toggle_pause", "set_pause"):
-            with self._ctrl_lock:
-                pctrl = self.driver.pause_ctrl
-                cur = bool(pctrl.is_paused())
-                want = (not cur) if act == "toggle_pause" else bool(payload.get("paused"))
-                pctrl.set_paused(want)
-                self.telemetry.update_status(paused=want)
-                return {"ok": True, "action": act, "paused": want}
+            return self._handle_pause_action(act, payload)
         if act == "set_speed":
-            try:
-                spd = int(payload.get("speed"))
-            except (TypeError, ValueError) as exc:
-                raise ValueError("speed 必须为 1..5 的整数") from exc
-            if spd < 1 or spd > 5:
-                raise ValueError("speed 必须在 1..5 之间")
-            if self.bridge is None and not self.config.dry_run:
-                return {"ok": False, "action": act, "error": "bridge_unavailable"}
-            with self._ctrl_lock:
-                tag = self.agents[0].tag if self.agents else "GER"
-                res = self.executor.execute_one(make_intent(tag, "set_game_speed", {"speed": spd}))
-                return {"ok": True, "action": act, "speed": spd, "result": res}
+            return self._handle_speed_action(payload)
         if act == "send_cable":
             default_from = (
                 self.config.observer_tags[0]
@@ -268,13 +292,13 @@ class ArenaMatchRunner:
             )
             return {"ok": True, "action": act, "cable": cable}
         if act == "refresh":
-            with self._ctrl_lock:
-                world = self.sync_world_telemetry(realtime_safe=(self.config.mode == "realtime"))
-                return {"ok": True, "action": act, "date": world.get("date")}
+            world = self.sync_world_telemetry(realtime_safe=(self.config.mode == "realtime"))
+            return {"ok": True, "action": act, "date": world.get("date")}
         raise ValueError(f"不支持的控制动作: {act!r}")
 
     def cleanup(self) -> Dict[str, Any]:
         self.telemetry.update_status(status="stopped")
-        if self.config.mode == "realtime":
-            return self.driver.stop(clear_masks=True)
-        return self.driver.cleanup()
+        with self._ctrl_lock:
+            if self.config.mode == "realtime":
+                return self.driver.stop(clear_masks=True)
+            return self.driver.cleanup()

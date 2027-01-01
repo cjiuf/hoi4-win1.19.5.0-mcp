@@ -72,11 +72,13 @@ def warn(
         if suppressed_n > 0:
             parts.append(f"[suppressed={suppressed_n}]")
         line = " ".join(parts) + "\n"
-        try:
-            sys.stderr.write(line)
-        except (OSError, ValueError):
-            # stderr 不可写时不得拖垮主调用链
-            return entry
+        err_stream = sys.stderr
+        if err_stream is not None:
+            try:
+                err_stream.write(line)
+            except (OSError, ValueError, AttributeError, TypeError):
+                # stderr 不可写或为 None/二进制流时绝不拖垮主调用链
+                return entry
     return entry
 
 

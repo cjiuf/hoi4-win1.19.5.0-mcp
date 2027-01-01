@@ -20,7 +20,6 @@ what are they called", which is what a caller needs to pick one.
 from __future__ import annotations
 
 import os
-import pickle
 import re
 
 import config

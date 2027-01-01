@@ -108,8 +108,8 @@ def _load_manifest(path: str) -> Dict[str, str]:
         try:
             import diag as _diag
             _diag.warn("safe_cache.load_manifest", e, detail=path)
-        except Exception as _diag_e:
-            import diag as _diag; _diag.warn('safe_cache._load_manifest', _diag_e)
+        except (ImportError, OSError, ValueError, AttributeError, RuntimeError):
+            return {}
     return {}
 
 
@@ -337,8 +337,8 @@ def load(
         try:
             import diag as _diag
             _diag.warn("safe_cache.unverified_pickle", "loading unlisted local pickle", detail=resolved)
-        except Exception as _diag_e:
-            import diag as _diag; _diag.warn('safe_cache.load', _diag_e)
+        except (ImportError, OSError, ValueError, AttributeError, RuntimeError):
+            listed = False
     with open(resolved, "rb") as fh:
         return pickle.load(fh)
 

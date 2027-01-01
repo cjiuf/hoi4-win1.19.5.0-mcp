@@ -18,7 +18,6 @@ Priority: the language directory first (English by default), then
 from __future__ import annotations
 
 import os
-import pickle
 import re
 
 import config

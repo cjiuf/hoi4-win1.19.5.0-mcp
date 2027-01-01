@@ -123,6 +123,16 @@ class TestCryptologyService(unittest.TestCase):
         self.assertTrue(st["entries"][1]["bonus_active"])
         self.assertEqual(st["entries"][1]["activated_days"], 30)
 
+        # 验证 try_read 整块连续读取分支与逐字段读取分支 100% 等价
+        blob = bytearray(2 * 0x38)
+        struct.pack_into("<iiBBBx", blob, 0x08, 3, -1, 0, 0, 1)
+        struct.pack_into("<Q", blob, 0x18, 710000000)
+        struct.pack_into("<iiBBBx", blob, 0x38 + 0x08, 1, 30, 1, 0, 0)
+        struct.pack_into("<Q", blob, 0x38 + 0x18, 600000000)
+        mem.try_read = lambda a, n: bytes(blob[:n]) if a == arr else None  # type: ignore[attr-defined]
+        st_bulk = cr_mod.cryptology_status(_CryptoGame(mem), "ENG")
+        self.assertEqual(st_bulk, st)
+
     def test_start_stop_activate_hide_via_unified_backend(self):
         countries = {
             "ENG": SimpleNamespace(tag="ENG", tag_id=2, ptr=0x300000),

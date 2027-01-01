@@ -76,14 +76,14 @@ def _beat(**kw):
         tmp = "%s.%d.%d.tmp" % (BEAT_PATH, os.getpid(), threading.get_ident())
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump(snap, fh, ensure_ascii=False, indent=1)
+                json.dump(snap, fh, ensure_ascii=False, indent=1, default=str)
             for _attempt in range(3):
                 try:
                     os.replace(tmp, BEAT_PATH)
                     break
                 except PermissionError:
                     time.sleep(0.05)
-        except OSError as _be:
+        except (OSError, TypeError, ValueError) as _be:
             _log("beat write error: %s" % _be)
             try:
                 if os.path.exists(tmp):
@@ -185,7 +185,7 @@ def _take_lock():
             import fcntl
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         return fh
-    except OSError:
+    except (OSError, ImportError, ValueError):
         try:
             fh.close()
         except OSError:
@@ -245,10 +245,10 @@ def _worker_game():
                         _log("detected date backjump %s -> %s; reset frontd caches" % (_prev_dr, _dr))
                     if _dr is not None:
                         _game[0]._frontd_last_raw = _dr
-                except (OSError, AttributeError, TypeError, ValueError, RuntimeError) as _de:
+                except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _de:
                     _log("date backjump probe skipped: %s" % _de)
                 return _game[0]
-        except (OSError, AttributeError, TypeError, ValueError, RuntimeError) as _pe:
+        except Exception as _pe:
             _log("reattaching worker game after probe error: %s" % _pe)
     _game[0] = None
     g = factory()
@@ -319,7 +319,7 @@ def _step():
         lt = d.get("last_tick") or {}
         try:
             newest = max(newest, float(lt.get("wall_ts") or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError):
             continue
     if not newest:
         try:
@@ -365,7 +365,7 @@ def _loop():
             _me["errors"] = int(_me.get("errors") or 0) + 1
             try:
                 _beat(state="loop-error", last_error="%s: %s" % (type(e).__name__, e))
-            except OSError as _be2:
+            except Exception as _be2:
                 _log("loop-error beat failed: %s" % _be2)
         time.sleep(POLL)
 

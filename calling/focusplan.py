@@ -9,7 +9,7 @@ No game calls.  The result is used by Game.selectable_focuses() to rank the
 focuses that are already selectable in memory.
 """
 from __future__ import annotations
-import os, pickle, re
+import os, re
 
 import config
 

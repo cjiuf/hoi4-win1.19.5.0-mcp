@@ -294,8 +294,12 @@ class DllBridgeCommandBackend:
         if res.get("ok") and callable(done_fn):
             deadline = time.monotonic() + min(max(0.1, float(seconds or 0.5)), 2.0)
             while time.monotonic() < deadline:
-                if bool(done_fn()):
-                    break
+                try:
+                    if bool(done_fn()):
+                        break
+                except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+                    time.sleep(0.02)
+                    continue
                 time.sleep(0.02)
         return res
 
@@ -344,7 +348,7 @@ class AdaptiveTransportBackend:
             self.last_active = TRANSPORT_DLL
             self.last_fallback_reason = ""
             return self._dll
-        except (BridgeError, OSError, RuntimeError) as exc:
+        except (BridgeError, OSError, RuntimeError, ValueError, KeyError) as exc:
             return self._fallback_with_diag(exc)
 
     def status(self) -> Dict[str, Any]:

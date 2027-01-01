@@ -12,6 +12,7 @@ import json
 import os
 import struct
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Protocol
 
@@ -305,18 +306,20 @@ class BridgeClient:
         )
         self.image_base: int = 0
         self.handshake_info: Dict[str, Any] = {}
+        self._rpc_lock = threading.Lock()
 
     def _rpc(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         if len(raw) > _MAX_FRAME_BYTES:
             raise BridgeError(f"RPC 请求超限: {len(raw)} bytes")
-        self._io.write(struct.pack("<I", len(raw)) + raw)
-        hdr = self._io.read_exact(4)
-        resp_len = struct.unpack("<I", hdr)[0]
-        if resp_len == 0 or resp_len > _MAX_FRAME_BYTES:
-            raise BridgeError(f"非法 RPC 响应帧长度: {resp_len}")
-        body = self._io.read_exact(resp_len)
-        return json.loads(body.decode("utf-8"))
+        with self._rpc_lock:
+            self._io.write(struct.pack("<I", len(raw)) + raw)
+            hdr = self._io.read_exact(4)
+            resp_len = struct.unpack("<I", hdr)[0]
+            if resp_len == 0 or resp_len > _MAX_FRAME_BYTES:
+                raise BridgeError(f"非法 RPC 响应帧长度: {resp_len}")
+            body = self._io.read_exact(resp_len)
+            return json.loads(body.decode("utf-8"))
 
     def handshake(self, profile: Dict[str, Any], *, enable_h3: bool = True) -> Dict[str, Any]:
         req = build_handshake_payload(profile, enable_h3=enable_h3)
