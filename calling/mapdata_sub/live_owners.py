@@ -8,7 +8,8 @@ import sys
 
 import session_state as _SS
 
-from ._facade import md_hook
+from session_state import make_facade_hook as _mk_facade_hook
+md_hook = _mk_facade_hook(("mapdata", "calling.mapdata"))
 from .static_files import _MEM, load_state_provinces
 
 # 进程内存结构字段偏移（与 PE 1.19.5.0 / Linux 构建对齐）
@@ -145,8 +146,8 @@ def _map_province_ptrs(g, p, st2tag):
             t = st2tag.get(p.u64(pr + PROV_STATE))
             if t is not None:
                 byptr[pr] = t
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('mapdata_sub.live_owners._map_province_ptrs', _diag_e)
     return byptr
 
 
@@ -173,8 +174,8 @@ def _load_prov_ptr_disk_cache(cache_path, pid, base):
         # 拒绝空缓存或主菜单残缺缓存，避免整局污染
         if c.get("pid") == pid and c.get("base") == base and len(c.get("ptrs") or {}) > 1000:
             return {int(k): int(v) for k, v in c["ptrs"].items()}
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('mapdata_sub.live_owners._load_prov_ptr_disk_cache', _diag_e)
     return None
 
 
@@ -189,8 +190,8 @@ def _save_prov_ptr_disk_cache(cache_path, pid, base, out):
                 {"pid": pid, "base": base, "ptrs": {str(k): v for k, v in out.items()}},
                 fh,
             )
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('mapdata_sub.live_owners._save_prov_ptr_disk_cache', _diag_e)
 
 
 def province_objects(g, force=False):
@@ -290,8 +291,8 @@ def _read_state_count_scalar(p, cp, state_offs, arr_sz_off):
             v = int(p.i32(cp + soff + arr_sz_off))
             if 0 <= v <= 10000:
                 st_cnt = (st_cnt or 0) + v
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('mapdata_sub.live_owners._read_state_count_scalar', _diag_e)
     return st_cnt
 
 

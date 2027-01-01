@@ -47,8 +47,8 @@ def cfg():
         with open(CFG_PATH, encoding="utf-8") as f:
             doc = json.load(f)
         out.update(doc.get("construction") or {})
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('staff_industry.cfg', _diag_e)
     return out
 
 
@@ -308,8 +308,8 @@ def apply(g, tag=None, plan_doc=None):
                         if l.get("index") == item["line_index"]:
                             after = l.get("factories")
                             break
-                except Exception:
-                    pass
+                except Exception as _diag_e:
+                    import diag as _diag; _diag.warn('staff_industry.apply', _diag_e)
                 ok = bool(r.get("ok")) and (after == item["to"] or after is None)
                 out["production"].append({"line_index": item["line_index"],
                                           "want": item["to"], "after": after,

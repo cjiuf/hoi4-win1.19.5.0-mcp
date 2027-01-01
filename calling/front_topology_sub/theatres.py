@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter, deque
 
-from front_topology_sub._facade import ft_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ft_hook = _mk_facade_hook(("front_topology", "calling.front_topology"))
 from front_topology_sub.static_data import (
     _state_name,
     compute_progress_7d,
@@ -24,8 +25,8 @@ def _read_faction_allies(g, me_tag, enemies=None):
                 tu = str(t or "").upper()
                 if tu and tu != me_u and tu not in en_set:
                     allies.add(tu)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('front_topology_sub.theatres._read_faction_allies', _diag_e)
     return allies
 
 
@@ -45,8 +46,8 @@ def _read_major_tags(g):
                         t = str(getattr(cobj, "tag", "") or "").upper()
                         if t:
                             majors.add(t)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('front_topology_sub.theatres._read_major_tags', _diag_e)
     return majors
 
 

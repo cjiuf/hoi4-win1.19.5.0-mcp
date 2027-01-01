@@ -107,8 +107,8 @@ class MilitaryTemplatesMixin:
         finally:
             try:
                 cmdwin.free(self, buf)
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._ml_templates._pe_create_template_cost', _diag_e)
 
     def _pe_army_xp(self, tag=None):
         """读取国家当前陆军经验池（引擎 1/100000 定点数单位）。"""
@@ -134,8 +134,8 @@ class MilitaryTemplatesMixin:
         except Exception as e:
             try:
                 cmdwin.free(self, tagbuf)
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._ml_templates._pe_alloc_create_template_cmd', _diag_e)
             return None, {
                 "ok": False,
                 "stage": "ctor",
@@ -144,8 +144,8 @@ class MilitaryTemplatesMixin:
             }
         try:
             cmdwin.free(self, tagbuf)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_templates._pe_alloc_create_template_cmd', _diag_e)
         if p.u64(cmd) != p.base + self.PE_CREATE_VT:
             return None, {
                 "ok": False,
@@ -273,8 +273,8 @@ class MilitaryTemplatesMixin:
                 for k, ptr in sorted(templedit.live_pool(self).items()):
                     if k and (not flt or flt in k.lower()):
                         out.append({"key": k, "category": None, "ptr": hex(ptr), "source": "live_pool"})
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._ml_templates.subunit_types', _diag_e)
         return out
 
     def theatres(self, tag=None):

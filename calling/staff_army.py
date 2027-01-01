@@ -44,8 +44,8 @@ def cfg():
         with open(CFG_PATH, encoding="utf-8") as f:
             doc = json.load(f)
         out.update(doc.get("army") or {})
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('staff_army.cfg', _diag_e)
     return out
 
 

@@ -385,8 +385,8 @@ class BattleplanOrderOpsMixin:
         left = []
         try:
             left = self.empty_order_scan(tag)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._bpo_orders.reset_battleplans', _diag_e)
         all_ok = (not errors) and (not left)
         return {
             "ok": all_ok,

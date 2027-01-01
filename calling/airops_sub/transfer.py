@@ -6,8 +6,8 @@ from . import airbases as AB
 from . import commands as CMD
 from . import constants as C
 from . import wings_read as WR
-from ._facade import air_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+air_hook = _mk_facade_hook(("airops_win", "calling.airops_win"))
 _AIRBASE_SUMMARY_KEYS = (
     "state_id",
     "state_name",
@@ -195,8 +195,8 @@ def _verify_transfer_readback(g, tag, wptr, target_h, target_sid, to_reserve):
                 if meta.get("air_base_state") == target_sid:
                     verified = True
                     arrived = True
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('airops_sub.transfer._verify_transfer_readback', _diag_e)
     return read_tr, verified, arrived
 
 

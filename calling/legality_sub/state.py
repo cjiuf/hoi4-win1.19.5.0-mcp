@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sys
 
-from ._facade import leg_hook
+from session_state import make_facade_hook as _mk_facade_hook
+leg_hook = _mk_facade_hook(("legality", "calling.legality"))
 from .constants import (
     CO_POLITICS,
     IDEO_GROUP_KEY,

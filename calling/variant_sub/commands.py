@@ -12,9 +12,8 @@ from domains._shared import _arr
 from . import catalog as CAT
 from . import constants as C
 from . import inspect as INSP
-from ._facade import vw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+vw_hook = _mk_facade_hook(("variant_win", "calling.variant_win"))
 # ---------------------------------------------------------------------------
 # 底层命令内存写入原语
 # ---------------------------------------------------------------------------

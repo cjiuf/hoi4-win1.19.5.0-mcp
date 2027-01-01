@@ -113,8 +113,8 @@ def _read_requested_factories(p, line, assigned_before):
         rb = int(p.i32(line + 0xE8))
         if 0 <= rb <= 200 and (rb >= assigned_before or assigned_before == 0):
             return rb, True
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_set_amount._read_requested_factories', _diag_e)
     return assigned_before, False
 
 
@@ -177,8 +177,8 @@ def _auto_reclaim_surplus_factories(game, c, line_index, delta, tag):
             if taken > 0:
                 reclaimed_from.append(rec)
                 need_reclaim -= taken
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_set_amount._auto_reclaim_surplus_factories', _diag_e)
     return reclaimed_from
 
 
@@ -289,8 +289,8 @@ def _read_post_factory_state(game, p, c, line, has_req_field, is_naval, pre_allo
         import session as _s
 
         paused = bool(_s.is_paused(game))
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_set_amount._read_post_factory_state', _diag_e)
     try:
         alloc = game.factory_allocation(c.tag)
         idle_fac = int(alloc["naval_idle" if is_naval else "military_idle"])
@@ -384,8 +384,8 @@ def _attach_obsolete_metadata(game, tag_str, line_index, out):
                 for k in ("upgrade_to", "upgrade_gain", "retool_cost", "payback_days", "suggested_action"):
                     out[k] = row.get(k)
                 out["obsolete"] = True
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_set_amount._attach_obsolete_metadata', _diag_e)
 
 
 def _build_set_amount_result(ctx, after, req_after, paused, alloc, idle_fac, line_cap, note, hit_line_cap):

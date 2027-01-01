@@ -37,8 +37,8 @@ def _candidates():
     yield os.path.join(root, "research", "windows", "rtti_win.pkl")
     try:
         yield config.dump("rtti_win.pkl")
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('rtti_win._candidates', _diag_e)
     yield os.path.join(root, "rtti_win.pkl")
     yield os.path.join(os.path.dirname(root), "rtti_win.pkl")
 
@@ -91,8 +91,8 @@ def build(path=None):
             if from_json and from_json.get("vtables"):
                 _MAP = from_json
                 return _MAP
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('rtti_win.build', _diag_e)
     import safe_cache
     p = path or pickle_path()
     raw = safe_cache.load(p)

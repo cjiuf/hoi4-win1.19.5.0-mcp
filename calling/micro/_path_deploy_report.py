@@ -28,8 +28,8 @@ def _query_diplomatic_context(g, me_tag, target_tag):
         try:
             import combat as _cb
             active_enemies.update(_cb.enemy_tags(g, me_tag))
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('micro._path_deploy_report._query_diplomatic_context', _diag_e)
     return ally_ignore, active_enemies, co_belligerents
 
 
@@ -167,8 +167,8 @@ def _scan_border_supply_stress(g, tag, border):
                 oos_on_border += int(lr.get("n") or 0)
             elif lr.get("pct") is not None and float(lr["pct"]) < 0.50:
                 low_supply_on_border += int(lr.get("n") or 0)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._path_deploy_report._scan_border_supply_stress', _diag_e)
     return oos_on_border, low_supply_on_border
 
 

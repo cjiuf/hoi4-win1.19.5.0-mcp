@@ -93,8 +93,8 @@ def field_map(g: Any, class_name: str, force: bool = False) -> Dict[int, Tuple[s
             cached = safe_cache.load(cache_p) or {}
             if class_name in cached:
                 return cached[class_name]
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('fieldmap.field_map', _diag_e)
     return {}
 
 

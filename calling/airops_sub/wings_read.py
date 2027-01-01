@@ -7,9 +7,8 @@ import time as _time
 
 from . import airbases as AB
 from . import constants as C
-from ._facade import air_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+air_hook = _mk_facade_hook(("airops_win", "calling.airops_win"))
 def wing_allowed_missions(p, wing_ptr):
     """纯只读获取单支 CAirWing 允许执行的任务位掩码（`CAirWing + 0x30`，0x19CD6BB 实证）。"""
     try:
@@ -40,8 +39,8 @@ def wing_state(g, w):
             if tr_h:
                 out["transferring"] = True
                 out["transfer_target_handle"] = hex(tr_h)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('airops_sub.wings_read.wing_state', _diag_e)
         return out
     except Exception:
         return {
@@ -95,16 +94,16 @@ def _auto_refresh_wings(g, p, main_vt, out, pid, auto_key):
             out_vt = _pack_raw_wings(p, main_vt, scanned)
             if len(out_vt) > len(out):
                 out = out_vt
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('airops_sub.wings_read._auto_refresh_wings', _diag_e)
     if len(out) < 30:
         try:
             g.oi.build(force=True)
             out2 = _collect_oi_wings(g, p, main_vt)
             if len(out2) > len(out):
                 out = out2
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('airops_sub.wings_read._auto_refresh_wings', _diag_e)
     if len(out) >= 30:
         C._AUTO_REFRESH_DONE[auto_key] = True
         C._AUTO_REFRESH_EMPTY_AT.pop(pid, None)

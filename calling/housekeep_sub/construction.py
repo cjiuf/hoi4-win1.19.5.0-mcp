@@ -71,13 +71,13 @@ class ConstructionHousekeepMixin:
         res = {}
         try:
             res = self.resources(tag) or {}
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.construction._read_fuel_and_rubber', _diag_e)
         fuel_days = None
         try:
             fuel_days = float(self.player().summary().get("fuel") or 0)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.construction._read_fuel_and_rubber', _diag_e)
         return res.get("rubber", 0), fuel_days
 
     def _pick_building(self, tag=None, queued_synth=0):

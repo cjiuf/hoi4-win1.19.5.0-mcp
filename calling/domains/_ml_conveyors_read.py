@@ -114,8 +114,8 @@ def _populate_conveyor_header_win(p, conv, cb, row):
         if 0 <= ser <= 1000:
             row["series"] = ser
             row["infinite"] = (ser == 0)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._ml_conveyors_read._populate_conveyor_header_win', _diag_e)
     row["priority"] = p.i32(conv + prio_off)
     row["template"] = item_name(p, p.u64(conv + t_off) + DT_NAME)
     arr_cap = p.i32(conv + arr_off + 8)
@@ -152,14 +152,14 @@ def _read_line_md_fallback(p, ln, md, eq_vals):
                 eq_r = round(eq_raw / 1e5, 3)
                 lrow["equipment_ratio"] = eq_r
                 eq_vals.append(eq_r)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_conveyors_read._read_line_md_fallback', _diag_e)
         try:
             mp_v = int(p.i32(md + 0xB0))
             if 0 <= mp_v <= 100000:
                 lrow["manpower"] = mp_v
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_conveyors_read._read_line_md_fallback', _diag_e)
     return pr, lrow
 
 
@@ -382,8 +382,8 @@ class MilitaryConveyorsReadMixin:
                 row["new_batch"] = True
                 row["previous_progress"] = prev
             _CONV_PROGRESS[(p.pid, conv)] = best
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_conveyors_read._build_conveyor_row', _diag_e)
         return row
 
     @read_scoped("conveyors", key_fn=lambda self, tag=None: (self._rs_tag_key(tag),))

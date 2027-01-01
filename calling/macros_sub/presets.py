@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._facade import mc_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 # ===================================================================== 经典编制预设库
 TEMPLATE_PRESETS: Dict[str, Dict[str, Any]] = {
     "inf_9_1": {

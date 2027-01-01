@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from paradrop_sub._facade import psm_hook
+from session_state import make_facade_hook as _mk_facade_hook
+psm_hook = _mk_facade_hook(("paradrop_sm", "calling.paradrop_sm"))
 from paradrop_sub.state_io import (
     DEFAULT_MIN_AIR_SUPERIORITY,
     DEFAULT_MIN_TRANSPORT_PLANES,
@@ -64,8 +65,8 @@ def _count_group_divs_at_province(g: Any, divs: List[Any], province: int) -> int
             pr = unitorders.province_of(g, d)
             if pr is not None and int(pr) == province:
                 in_prov += 1
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.paradrop_checks._count_group_divs_at_province', _diag_e)
     return in_prov
 
 
@@ -75,8 +76,8 @@ def _fetch_paradrop_source_rows(g: Any, tag: str) -> List[Dict[str, Any]]:
         if hasattr(g, "paradrop_sources"):
             res = g.paradrop_sources(tag)
             return list((res or {}).get("sources") or (res or {}).get("airbases") or ())
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.paradrop_checks._fetch_paradrop_source_rows', _diag_e)
     return []
 
 
@@ -183,8 +184,8 @@ def _direct_air_superiority(g: Any, rid: int, me_tag: str) -> Optional[Dict[str,
                 "enemy_fighters": v.get("enemy_fighters"),
                 "source": "direct",
             }
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.paradrop_checks._direct_air_superiority', _diag_e)
     return None
 
 
@@ -253,8 +254,8 @@ def _count_paratroopers_from_divisions_api(g: Any, tag: str, src_p: int) -> Opti
                     in_src += 1
         if total_para > 0:
             return {"in_source": in_src, "total": total_para, "ok": in_src > 0}
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.paradrop_checks._count_paratroopers_from_divisions_api', _diag_e)
     return None
 
 

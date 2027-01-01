@@ -5,7 +5,8 @@ from __future__ import annotations
 import sys
 
 import offsets as O
-from diplomacy_sub._facade import dip_hook
+from session_state import make_facade_hook as _mk_facade_hook
+dip_hook = _mk_facade_hook(("diplomacy", "calling.diplomacy"))
 from diplomacy_sub.factions_relations import all_factions, country_relations
 
 
@@ -134,8 +135,8 @@ def _detect_front_ok_tags(g, me_tag, touching):
                     front_ok_tags.add(t)
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('diplomacy_sub.escalation._detect_front_ok_tags', _diag_e)
     return front_ok_tags
 
 

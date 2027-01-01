@@ -150,8 +150,8 @@ class MilitaryHousekeepMixin:
                 if td > army_cap:
                     army_cap = td
                     out["army_cap_target"] = td
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.military._compute_recruitment_limits', _diag_e)
         per_div = float(pb.get("rifle_per_division") or 500)
         if army_cap and count >= army_cap:
             max_convs, lines = 0, 2

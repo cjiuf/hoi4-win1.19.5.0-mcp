@@ -11,8 +11,8 @@ from domains._shared import _arr, enter_read_scope
 
 from . import catalog as CAT
 from . import constants as C
-from ._facade import vw_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+vw_hook = _mk_facade_hook(("variant_win", "calling.variant_win"))
 _CATEGORY_ALIASES = {
     "tank": "land",
     "armor": "land",

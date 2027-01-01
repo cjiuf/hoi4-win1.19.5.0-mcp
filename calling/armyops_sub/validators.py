@@ -5,9 +5,8 @@ from __future__ import annotations
 import struct
 
 from . import constants as C
-from ._facade import aw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 def _check_division_vptr(p, d, base):
     """核验 CArmy 主虚表（同时识别误传 +0xB8 子对象指针）。"""
     try:
@@ -23,8 +22,8 @@ def _check_division_vptr(p, d, base):
     try:
         if int(p.u64(d - C.ORDER_DIV_SUBOBJ_OFF) or 0) == base + C.CARMY_VT:
             hint, is_subobj = " (looks like CArmy+0xB8 subobject pointer)", True
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.validators._check_division_vptr', _diag_e)
     return {
         "ptr": hex(d), "vptr_rva": hex(rva), "stale_pointer": not is_subobj,
         "reason": "vptr 0x%X != CArmy 0x%X%s" % (rva, C.CARMY_VT, hint),

@@ -200,8 +200,8 @@ def _sweep_orphan_children(g, A, all_og):
             try:
                 if (A.assigned_of(g, og, c.get("root")) or 0) > 0:
                     continue
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._bp_execute._sweep_orphan_children', _diag_e)
             dr = g.delete_order(og, c["id"])
             swept.append({
                 "army": hex(og), "child": c["id"], "root": c.get("root"),

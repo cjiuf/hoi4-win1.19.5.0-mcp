@@ -82,8 +82,8 @@ def build(force=False):
                     return cached
         except (safe_cache.UnsafePickleError, safe_cache.CacheIntegrityError):
             raise
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('loc.build', _diag_e)
     keys = {}
     n = _read_dir(lang_dir, keys)
     rep = os.path.join(game, "localisation", "replace")

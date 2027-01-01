@@ -358,8 +358,8 @@ class PoliticsIdeaCatalogMixin:
                 unverified_trigs.extend(unver_ev)
                 if not ok_ev:
                     avail_ok, blk = False, blk_ev
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._pol_idea_catalog._catalog_eval_advisor_gate', _diag_e)
         rejected = (not is_active) and self._is_engine_rejected_today(ck, tok, tag=my_tag)
         if avail_ok and rejected:
             avail_ok, blk = False, "CanExecute refused earlier in this session"

@@ -85,8 +85,8 @@ def _read_country_service_xp(c_obj, svc):
             xp_m = (c_obj.summary() or {}).get("experience")
         if isinstance(xp_m, dict) and xp_m.get(svc) is not None:
             return float(xp_m[svc])
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_doctrines._read_country_service_xp', _diag_e)
     return None
 
 
@@ -156,8 +156,8 @@ def _probe_existing_grand_doctrine(g, cmdwin, templates, c_obj, tag_id, tag_u, p
                     "如确需洗宗派请显式传 force_switch=True。" % (svc, dk)
                 ),
             }
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_doctrines._probe_existing_grand_doctrine', _diag_e)
     return None
 
 
@@ -192,8 +192,8 @@ def _record_doctrine_applied(g, pid, tag_u, svc, tag):
     _sync_doctrine_locks(g, pid, tag_u, {svc: True})
     try:
         g.active_grand_doctrines(tag=tag, force_refresh=True)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_doctrines._record_doctrine_applied', _diag_e)
 
 
 class ResearchDoctrinesMixin:

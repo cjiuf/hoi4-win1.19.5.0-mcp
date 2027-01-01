@@ -9,7 +9,8 @@ import offsets as O
 from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 
 from . import constants as C
-from ._facade import cw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+cw_hook = _mk_facade_hook(("cmdwin", "calling.cmdwin"))
 from .core import (
     _tag_block,
     alloc,

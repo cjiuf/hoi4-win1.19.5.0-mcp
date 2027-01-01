@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import time
 
-from front_topology_sub._facade import ft_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ft_hook = _mk_facade_hook(("front_topology", "calling.front_topology"))
 from front_topology_sub.air_theatres import summarize_air_theatres
 from front_topology_sub.static_data import (
     BRIEF_FRONT_MAX_TOKENS,

@@ -11,8 +11,8 @@ import sys
 import config
 import session_state as _SS
 
-from ._facade import md_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+md_hook = _mk_facade_hook(("mapdata", "calling.mapdata"))
 _NP = None
 
 

@@ -7,7 +7,8 @@ import time
 import cmdwin
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .orders_read import _child_array, order_children, orders, set_order_executing
 
 
@@ -84,8 +85,8 @@ def _detach_inverted_orphan_child(g, og, child_row):
     try:
         if cptr in _child_array(p, rptr, 0x1E0, 0x1EC):
             return False, "0x10B5D50 returned but child still linked in root+0x1E0"
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.lifecycle._detach_inverted_orphan_child', _diag_e)
     return True, ""
 
 

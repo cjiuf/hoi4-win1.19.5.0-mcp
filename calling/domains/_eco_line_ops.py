@@ -53,8 +53,8 @@ def _safe_free_cmd(cmdwin, game, cmd):
         return
     try:
         cmdwin.free(game, cmd)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_line_ops._safe_free_cmd', _diag_e)
 
 
 def _build_non_military_line_error(game, p, lines, line_index, before_name, equipment, lh):
@@ -88,8 +88,8 @@ def _probe_swap_refusal_reason(game, p, var, cmd, out):
     try:
         raw = game.call(p.base + game.PE_ADD_LINE_VARIANT_OK, (var, cmd + 0x28), absolute=True, force=True)
         out["variant_allowed"] = bool(raw & 0xFF)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_line_ops._probe_swap_refusal_reason', _diag_e)
 
 
 def _execute_win_swap_line_cmd(
@@ -153,8 +153,8 @@ def _execute_win_swap_line_cmd(
             import equipmeta as _em
 
             _em.clear_obsolete_seen(pid=getattr(p, "pid", None), tag=c.tag, line_index=line_index)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._eco_line_ops._execute_win_swap_line_cmd', _diag_e)
     else:
         out["blocked_by"] = "variant_readback_mismatch"
         out["error"] = (
@@ -247,8 +247,8 @@ def _enrich_created_line_snapshot(game, c, out):
             out["retool_cost"] = row.get("retool_cost")
             out["payback_days"] = row.get("payback_days")
             out["suggested_action"] = row.get("suggested_action")
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_line_ops._enrich_created_line_snapshot', _diag_e)
 
 
 def _finalize_created_line(game, p, c, equipment, before, after_lines, line, out):

@@ -113,8 +113,8 @@ def _vp_provinces():
             for fn in _os.listdir(state_dir):
                 if fn.endswith(".txt"):
                     out |= _parse_state_vps(_os.path.join(state_dir, fn))
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('micro._fs_meta._vp_provinces', _diag_e)
     _VP_CACHE = out
     _sync_vp_facades("_VP_CACHE", out)
     return out
@@ -187,8 +187,8 @@ def _template_meta(g):
                 "line": row.get("line") or {},
                 "support": row.get("support") or {},
             }
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._fs_meta._template_meta', _diag_e)
     _TEMPLATE_CACHE[key] = out
     return out
 

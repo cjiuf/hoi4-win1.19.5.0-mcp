@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 from . import constants as C
-from ._facade import ew_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ew_hook = _mk_facade_hook(("events_win", "calling.events_win"))
 from .loc import (
     _extract_event_text_key,
     _lang,

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._facade import mc_hook
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 from .presets import (
     _prod_family,
     _read_army_xp_raw,
@@ -111,8 +112,8 @@ def _collect_peacetime_targets(g, me: str) -> List[str]:
             t = str(r.get("target") or "").upper()
             if t and t != me and t not in targets:
                 targets.append(t)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.health._collect_peacetime_targets', _diag_e)
     return targets
 
 
@@ -202,8 +203,8 @@ def _check_army_year_target(
             target_divs = int(tmap[year])
         elif str(year) in tmap:
             target_divs = int(tmap[str(year)])
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.health._check_army_year_target', _diag_e)
     metrics["target_divisions_for_year"] = target_divs
     if target_divs and divs_n < int(target_divs * 0.80):
         alerts.append({
@@ -314,8 +315,8 @@ def _check_production_imbalance(
                          % (rifles, inf_fac, arts, art_fac),
                 "action": "立即调 hoi4_rebalance_production(dry_run=false) 一键从超储步枪线抽厂补火炮/支援/空军",
             })
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.health._check_production_imbalance', _diag_e)
 
 
 def _check_supply_crisis(
@@ -341,8 +342,8 @@ def _check_supply_crisis(
                          % (oos_divs, oos_provs),
                 "action": "不要继续往前线塞师！调 hoi4_plan_front_allocation 查看真实补给上限并把多余师撤作后方预备队",
             })
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.health._check_supply_crisis', _diag_e)
 
 
 def _check_enemy_armor_threat(
@@ -385,8 +386,8 @@ def _check_enemy_armor_threat(
                     "为步兵补防空兼穿甲支援连%s" % extra_at
                 ),
             })
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.health._check_enemy_armor_threat', _diag_e)
 
 
 def strategic_health_board(g, tag=None) -> Dict[str, Any]:

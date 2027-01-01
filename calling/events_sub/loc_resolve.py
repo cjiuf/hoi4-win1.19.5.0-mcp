@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from . import constants as C
-from ._facade import ew_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ew_hook = _mk_facade_hook(("events_win", "calling.events_win"))
 from .loc import (
     _DEFAULT_START_IDEOLOGY,
     _country_display_name,
@@ -117,8 +118,8 @@ def _build_scripted_loc_leg_state(g, eff_tag):
                 gov = pol_sl.get("ruling_ideology")
                 if pol_sl.get("active_ideas") is not None:
                     ideas = set(pol_sl.get("active_ideas") or ())
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('events_sub.loc_resolve._build_scripted_loc_leg_state', _diag_e)
         if gov is None:
             try:
                 gov = _leg_sl.ruling_ideology(g, eff_tag)

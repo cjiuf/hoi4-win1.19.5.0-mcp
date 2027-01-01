@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .groups import _heap, divisions_of, paratrooper_divisions
 from .orders_read import orders
 
@@ -33,8 +34,8 @@ def _paradrop_order_targets(p, optr):
         d0, n0 = p.u64(int(optr) + 0x70), p.i32(int(optr) + 0x7C)
         if _heap(d0) and 0 < n0 < 256:
             return [int(p.i32(d0 + 4 * k)) for k in range(n0)]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop_query._paradrop_order_targets', _diag_e)
     return []
 
 
@@ -79,8 +80,8 @@ def _resolve_airbase_prov(sid, engine_state_provs, air_prov_by_state, mapdata):
         cand = sorted(st2p.get(sid) or ())
         if cand:
             return int(cand[0]), [int(cand[0])]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop_query._resolve_airbase_prov', _diag_e)
     return None, []
 
 
@@ -133,8 +134,8 @@ def _collect_airbase_sources(g, my_tag, ab_by_state, engine_state_provs, air_pro
         try:
             sd = g.state_detail(sid) or {}
             sname, lvl = sd.get("name"), int((sd.get("buildings") or {}).get("air_base") or 0)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('armyops_sub.paradrop_query._collect_airbase_sources', _diag_e)
         sources.append(_make_source_row(sid, sname, aprov, all_provs, lvl, ab_meta))
     sources.sort(key=lambda r: (
         -int(bool(r.get("can_launch_paradrop"))), -int(r.get("available_paradrop_planes") or 0),
@@ -158,8 +159,8 @@ def paradrop_sources(g, tag=None):
         airbase_scan_ok = bool(ab_scan.get("ok"))
         engine_state_provs = ab_scan.get("state_provinces") or {}
         ab_by_state = {int(ab["state_id"]): ab for ab in (ab_scan.get("airbases") or ())}
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop_query.paradrop_sources', _diag_e)
     transport_wings = _collect_transport_wings(g, my_tag)
     total_transports = sum(w["planes"] for w in transport_wings)
     total_avail = sum(w["planes"] for w in transport_wings if w.get("paradrop_ready", True))
@@ -195,8 +196,8 @@ def _pick_source_province(g, orders_group, source_province, src_info, want_tag, 
                     sp = int(g.p.i32(optr + 0xB8))
                     if sp > 0:
                         return sp
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('armyops_sub.paradrop_query._pick_source_province', _diag_e)
     cand_pool = src_info.get("ready_sources") or src_info.get("sources") or []
     if src_prov > 0 or not cand_pool:
         return src_prov

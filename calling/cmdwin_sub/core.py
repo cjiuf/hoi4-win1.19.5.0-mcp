@@ -15,9 +15,8 @@ from engine_abi.transport import (
 from engine_abi.version_gate import ensure_live_version as _ensure_live_version
 
 from . import constants as C
-from ._facade import cw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+cw_hook = _mk_facade_hook(("cmdwin", "calling.cmdwin"))
 def _dll_backend(game):
     """在 `HOI4_TRANSPORT=dll|auto` 下为活体进程返回就绪的 `DllBridgeCommandBackend`，否则返回 None。"""
     explicit = getattr(game, "_cmdwin_dll_backend", None)

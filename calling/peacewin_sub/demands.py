@@ -9,9 +9,8 @@ import cmdwin
 from . import commands as CMD
 from . import constants as C
 from . import reader as R
-from ._facade import pw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+pw_hook = _mk_facade_hook(("peacewin", "calling.peacewin"))
 def _clear_options_cache(g):
     """清空挂在 Game 实例上的和会选项只读缓存。"""
     if hasattr(g, "_peace_opts_cache"):

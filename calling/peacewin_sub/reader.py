@@ -5,9 +5,8 @@ from __future__ import annotations
 import offsets_win as _OW
 
 from . import constants as C
-from ._facade import pw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+pw_hook = _mk_facade_hook(("peacewin", "calling.peacewin"))
 def conference(g):
     """扫描可写内存区域，返回当前全部存活的 CPeaceConference*（通常为 0 或 1 个）。"""
     from objindex import _scan_regions_for_vptrs
@@ -27,8 +26,8 @@ def _tag_by_idx(g):
                 out[int(g._c(t).tag_id)] = str(t).upper()
             except Exception:
                 continue
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('peacewin_sub.reader._tag_by_idx', _diag_e)
     return out
 
 
@@ -105,8 +104,8 @@ def _winner_score_info(g, winner_idx):
         for pt in (s.get("participants") or ()):
             if int(pt.get("country") or -1) == int(winner_idx):
                 return pt.get("score_now"), pt.get("score")
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('peacewin_sub.reader._winner_score_info', _diag_e)
     return None, None
 
 
@@ -235,8 +234,8 @@ def live_conference(g, include_finalized=False):
                     return None
                 if not include_finalized and ro_fn(g, include_finalized=True):
                     return None
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('peacewin_sub.reader.live_conference', _diag_e)
     try:
         v = g.call(g.p.base + C.GET_CONF, (), absolute=True, force=True)
     except Exception:

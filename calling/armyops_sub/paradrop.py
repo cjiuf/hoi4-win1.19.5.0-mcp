@@ -9,7 +9,8 @@ import time
 import cmdwin
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .groups import (
     _format_no_valid_divisions,
     _mkhandlearray,
@@ -138,8 +139,8 @@ def _check_paradrop_divisions_and_land(g, og, tgt_prov, divisions):
             return None, None, (False, (
                 "目标省 %d 类型为 %r（非陆地省），无法伞降；命令未提交。" % (tgt_prov, ptype.get(tgt_prov))
             ), {"blocked_by": "non_land_target", "orders_group": hex(og), "target_province": tgt_prov, "target_province_type": ptype.get(tgt_prov)})
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop._check_paradrop_divisions_and_land', _diag_e)
     return para_divs, skipped, None
 
 
@@ -177,8 +178,8 @@ def _check_paradrop_airbase_and_range(g, og, src_prov, tgt_prov, oid_req, valid_
     try:
         import mapdata
         info["distance_km"] = mapdata.province_distance_km(src_prov, tgt_prov)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop._check_paradrop_airbase_and_range', _diag_e)
 
     if src_meta.get("airbase_scan_ok") and src_avail < C.MIN_PARADROP_PLANES:
         return src_prov, info, [], _build_insufficient_transports_err(src_meta, matched, src_prov, src_avail, src_t, info)
@@ -303,8 +304,8 @@ def paradrop(g, orders_group, source_province, target_province, divisions=None, 
             return False, "COrderSetParadropSourceCommand 已入队但未出现 type-4 伞降订单", info
         try:
             info.update(source_province_after=int(p.i32(optr + 0xB8)), assigned_after_source=aw_hook("assigned_of", assigned_of)(g, og, oid))
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('armyops_sub.paradrop.paradrop', _diag_e)
         return _submit_paradrop_target(g, og, oid, optr, oid_req, src_prov, tgt_prov, wait, confirm, info)
     finally:
         if own:
@@ -320,8 +321,8 @@ def _order_src_ready(g, og, order_type, oid_req, before_ids, src_prov):
             if o["id"] == oid_req and o.get("type") == order_type:
                 op_c = int(o["ptr"], 16) if isinstance(o["ptr"], str) else int(o["ptr"])
                 return int(g.p.i32(op_c + 0xB8)) == src_prov
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.paradrop._order_src_ready', _diag_e)
     return False
 
 

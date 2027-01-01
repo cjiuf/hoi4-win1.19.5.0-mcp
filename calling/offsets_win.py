@@ -92,5 +92,5 @@ def _apply_profile_overlay(target_globals: dict) -> None:
 _load_static_defaults(globals())
 try:
     _apply_profile_overlay(globals())
-except Exception:
-    pass
+except Exception as _diag_e:
+    import diag as _diag; _diag.warn('offsets_win', _diag_e)

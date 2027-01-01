@@ -291,8 +291,8 @@ class PoliticsHousekeepMixin:
                 xm = (co.summary() or {}).get("experience")
             if isinstance(xm, dict):
                 return {k: round(float(v), 1) for k, v in xm.items() if isinstance(v, (int, float))}
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.politics._read_xp_snapshot', _diag_e)
         return None
 
     def housekeep_doctrines(self, tag=None):

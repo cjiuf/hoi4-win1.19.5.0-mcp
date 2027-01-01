@@ -54,32 +54,27 @@ class ClockMixin(ClockScanMixin):
                     self._gs_clock_reject = {"year": y, "doy": doy, "month0": m1, "decoded": [days // 365, days % 365]}
                     return None
                 self._gs_clock_reject = None
-            except Exception:
-                pass
+            except (OSError, AttributeError, TypeError, ValueError):
+                self._gs_clock_reject = None
             return val
-        except Exception:
+        except (OSError, AttributeError, TypeError, ValueError):
             return None
 
     def _handle_implausible_date(self, v, logd):
-        try:
+        if isinstance(getattr(self, "_date_debug", None), dict):
             self._date_debug["gated_midnight_bookmark"] = v
-        except Exception:
-            pass
         self._date_verified = False
         try:
             import session as _sess_d
             running = not bool(_sess_d.is_paused(self))
-        except Exception:
+        except (OSError, ImportError, AttributeError, TypeError, ValueError, RuntimeError):
             running = False
         if running and time.time() - getattr(self, "_gate_rescan_at", 0.0) > 120.0:
             self._gate_rescan_at = time.time()
-            try:
-                bad = getattr(self, "_win_date", None)
-                if bad:
-                    self._dead_date_addrs.add(bad)
-                self._win_date = self._win_date_pid = self._date_exact_cache = self._date_addr = None
-            except Exception:
-                pass
+            bad = getattr(self, "_win_date", None)
+            if bad and hasattr(getattr(self, "_dead_date_addrs", None), "add"):
+                self._dead_date_addrs.add(bad)
+            self._win_date = self._win_date_pid = self._date_exact_cache = self._date_addr = None
         if getattr(self, "_date_high", None) and logd and self._date_high > logd:
             self._date_high = int(logd)
         if logd:
@@ -98,10 +93,8 @@ class ClockMixin(ClockScanMixin):
             dbg.update({"gs_clock": True, "pick_reason": None})
             self._date_debug = dbg
             return int(exact)
-        try:
-            (getattr(self, "_date_debug", None) or {}).pop("gs_clock", None)
-        except Exception:
-            pass
+        if isinstance(getattr(self, "_date_debug", None), dict):
+            self._date_debug.pop("gs_clock", None)
         v = self._date_raw_inner()
         if getattr(self, "_date_debug", None):
             self._date_debug.pop("gated_midnight_bookmark", None)
@@ -155,10 +148,9 @@ class ClockMixin(ClockScanMixin):
         return None, addr
 
     def _blacklist_date_addr(self, addr):
-        try:
-            self._dead_date_addrs.add(addr)
-        except Exception:
-            pass
+        dead = getattr(self, "_dead_date_addrs", None)
+        if hasattr(dead, "add"):
+            dead.add(addr)
         self._date_addr = None
         self._date_verified = False
 
@@ -169,8 +161,8 @@ class ClockMixin(ClockScanMixin):
             v2 = self.p.i32(a2) if a2 else 0
             if lo <= v2 <= hi and cond(v2):
                 return v2
-        except Exception:
-            pass
+        except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
+            return None
         return None
 
     def _apply_date_monotonic_guards(self, v, lo, hi):
@@ -299,8 +291,8 @@ class ClockMixin(ClockScanMixin):
                 a0 = self._scan_date(force=True)
                 if a0:
                     return self.p.i32(a0)
-            except Exception:
-                pass
+            except (OSError, AttributeError, TypeError, ValueError, RuntimeError):
+                return v
         return v
 
     def _classify_date_source(self, out, h, logd, age, gs_clock, rejected, gated, verified, pick):

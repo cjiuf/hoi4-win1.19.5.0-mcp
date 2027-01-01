@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import struct
 
-from ._facade import md_hook
+from session_state import make_facade_hook as _mk_facade_hook
+md_hook = _mk_facade_hook(("mapdata", "calling.mapdata"))
 from .live_owners import PROV_ID, PROV_MAX_ID, province_owner_map
 from .static_files import build_adjacency, load_definitions
 
@@ -207,8 +208,8 @@ def _read_state_controllers_fallback(g, p, tag_of, cfg):
             import diag as _diag
 
             _diag.warn("mapdata.win_controller_map.batch_fallback", _e)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('mapdata_sub.live_controllers._read_state_controllers_fallback', _diag_e)
         rows = None
     if rows is None:
         return _read_state_controllers_scalar(p, arr, count, tag_of, cfg)
@@ -309,8 +310,8 @@ def live_province_map(g):
         ctrl = md_hook("province_controller_map", province_controller_map)(g)
         if ctrl:
             return ctrl
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('mapdata_sub.live_controllers.live_province_map', _diag_e)
     try:
         owners, _ = md_hook("province_owner_map", province_owner_map)(g)
         return owners or {}

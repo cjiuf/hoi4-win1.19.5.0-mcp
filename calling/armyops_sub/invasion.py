@@ -7,7 +7,8 @@ import struct
 import cmdwin
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .groups import (
     _format_no_valid_divisions,
     _mkhandlearray,
@@ -192,8 +193,8 @@ def _check_coastal_pair(src_prov, tgt_prov):
             src_ok = (ptype.get(src_prov) == "land" and _is_coastal_land_province(src_prov, adj, ptype))
             tgt_ok = (ptype.get(tgt_prov) == "land" and _is_coastal_land_province(tgt_prov, adj, ptype))
         dist_km = mapdata.province_distance_km(src_prov, tgt_prov)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.invasion._check_coastal_pair', _diag_e)
     return src_ok, tgt_ok, dist_km
 
 

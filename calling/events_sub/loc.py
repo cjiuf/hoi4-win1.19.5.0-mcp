@@ -10,7 +10,8 @@ import full_loc as _full_loc
 import offsets_win as _OW
 
 from . import constants as C
-from ._facade import ew_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ew_hook = _mk_facade_hook(("events_win", "calling.events_win"))
 from .leaders import (
     _COUNTRY_LEADER_CACHE,
     _DEFAULT_START_IDEOLOGY,
@@ -68,8 +69,8 @@ def _lookup_event_loc_fallback(key, lg):
         v2 = _loc.get(key)
         if v2:
             return v2
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('events_sub.loc._lookup_event_loc_fallback', _diag_e)
     return ""
 
 
@@ -151,8 +152,8 @@ def _live_country_name(g, tu, is_adj):
         live_nm = _it_nm(g.p, co.ptr + off)
         if live_nm and live_nm.strip():
             return live_nm.strip()
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('events_sub.loc._live_country_name', _diag_e)
     return None
 
 

@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine_abi.command import dispatch_command
@@ -103,8 +104,29 @@ def cryptology_status(game: Any, tag: Optional[str] = None) -> Dict[str, Any]:
     entries: List[Dict[str, Any]] = []
     if _heap_ptr(arr_ptr) and 0 < count <= 512:
         stride = int(sc["CRYPTO_STATE_STRIDE"])
-        for i in range(count):
-            entries.append(_read_entry(proc, arr_ptr + i * stride, sc, tags))
+        raw = proc.try_read(arr_ptr, count * stride) if hasattr(proc, "try_read") else None
+        if raw and len(raw) == count * stride:
+            off_tgt, off_days = int(sc["CRYPTO_ST_TARGET_TAG"]), int(sc["CRYPTO_ST_ACTIVATED_DAYS"])
+            off_dec, off_hid = int(sc["CRYPTO_ST_IS_DECRYPTING"]), int(sc["CRYPTO_ST_HIDDEN"])
+            off_bon, off_prog = int(sc["CRYPTO_ST_BONUS_ACTIVE"]), int(sc["CRYPTO_ST_PROGRESS_RAW"])
+            for i in range(count):
+                base = i * stride
+                target_tid = int(struct.unpack_from("<i", raw, base + off_tgt)[0])
+                activated_days = int(struct.unpack_from("<i", raw, base + off_days)[0])
+                entries.append({
+                    "ptr": hex(arr_ptr + base),
+                    "target_tag_id": target_tid,
+                    "target_tag": tags[target_tid] if 0 <= target_tid < len(tags) else None,
+                    "is_decrypting": bool(raw[base + off_dec]),
+                    "hidden": bool(raw[base + off_hid]),
+                    "bonus_active": bool(raw[base + off_bon]),
+                    "activated_days": None if activated_days < 0 else activated_days,
+                    "activated_days_raw": activated_days,
+                    "progress_raw": int(struct.unpack_from("<Q", raw, base + off_prog)[0]),
+                })
+        else:
+            for i in range(count):
+                entries.append(_read_entry(proc, arr_ptr + i * stride, sc, tags))
     return {
         "ok": True,
         "tag": tag_u,

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from . import constants as C
-from ._facade import ew_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ew_hook = _mk_facade_hook(("events_win", "calling.events_win"))
 from .db import info
 from .reader import pending
 from .select_cmd import (

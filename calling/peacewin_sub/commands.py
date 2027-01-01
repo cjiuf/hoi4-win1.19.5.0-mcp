@@ -9,9 +9,8 @@ import offsets_win as _OW
 
 from . import constants as C
 from . import reader as R
-from ._facade import pw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+pw_hook = _mk_facade_hook(("peacewin", "calling.peacewin"))
 def execute(g, what, country_idx):
     """直接调用三种和会生命周期命令的执行体（不经命令队列）。"""
     p = g.p

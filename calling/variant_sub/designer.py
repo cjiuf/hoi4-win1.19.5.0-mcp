@@ -13,9 +13,8 @@ from . import catalog as CAT
 from . import commands as CMD
 from . import constants as C
 from . import inspect as INSP
-from ._facade import vw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+vw_hook = _mk_facade_hook(("variant_win", "calling.variant_win"))
 @dataclass
 class _DesignCtx:
     """内部设计流程上下文，用于在各子阶段之间传递已校验的状态与资源。"""

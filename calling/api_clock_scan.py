@@ -114,8 +114,8 @@ def _scan_i32_mem(proc, regs, lo, hi, chunk_mb=4, trim=False):
         res = _fm.scan_i32_range(proc, regs, lo, hi, max_hits=500_000, chunk_mb=chunk_mb)
         if res is not None:
             return res
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('api_clock_scan._scan_i32_mem', _diag_e)
     import numpy as np
     cands, ch = [], chunk_mb << 20
     buf = bytearray(ch)
@@ -345,8 +345,8 @@ class ClockScanMixin:
                     self._bind_win_date(gs_hits[0], gv, verified=True)
                     self._date_debug["gs_single"] = hex(gv)
                     return gs_hits[0]
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('api_clock_scan._try_gs_or_disk_date_cache', _diag_e)
         if not force:
             ad = self._read_disk_date_cache(lo, hi, check_plausible=True)
             if ad:
@@ -367,8 +367,8 @@ class ClockScanMixin:
                     if check_plausible:
                         self._date_debug["disk_cache"] = hex(v)
                     return ad
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('api_clock_scan._read_disk_date_cache', _diag_e)
         return None
 
     def _bind_win_date(self, addr, val, verified=False):
@@ -391,8 +391,8 @@ class ClockScanMixin:
                     return None
                 self._win_date_last = v
                 return cur
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('api_clock_scan._check_existing_win_date', _diag_e)
         return None
 
     def _rank_fallback_date_hits(self, hits, last, lo, hi):
@@ -440,8 +440,8 @@ class ClockScanMixin:
             if exact and lo <= self.p.i32(exact) <= hi:
                 self._bind_win_date(exact, self.p.i32(exact), verified=True)
                 return exact
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('api_clock_scan._win_date_addr', _diag_e)
         existing = self._check_existing_win_date(lo, hi)
         if existing:
             return existing

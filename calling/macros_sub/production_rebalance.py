@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from ._facade import mc_hook
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 from .presets import (
     _line_efficiency,
     _normalize_extra_demand,
@@ -66,8 +67,8 @@ def _load_surplus_and_rules(
         for sr in _em.compute_surplus_lines(all_lines, st_tot, total_mil, divs_n) or []:
             if "line" in sr:
                 surplus_by_line[int(sr["line"])] = sr
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.production_rebalance._load_surplus_and_rules', _diag_e)
 
     deprioritize = _DEFAULT_DEPRIORITIZE
     rifle_soft_cap = 20000.0
@@ -79,8 +80,8 @@ def _load_surplus_and_rules(
             deprioritize = tuple(rules["deprioritize_equipment"])
         if rules.get("rifle_stockpile_soft_cap"):
             rifle_soft_cap = float(rules["rifle_stockpile_soft_cap"])
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.production_rebalance._load_surplus_and_rules', _diag_e)
     return surplus_by_line, deprioritize, rifle_soft_cap, dict(_DEFAULT_PB_RATIOS)
 
 

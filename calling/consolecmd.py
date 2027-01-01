@@ -172,8 +172,8 @@ def table(g):
             if _looks_like_entry(g, d["base"]):
                 _cache = {"pid": p.pid, "base": int(d["base"]), "count": int(d["count"])}
                 return _cache["base"], _cache["count"]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('consolecmd.table', _diag_e)
     entry = _scan_for_entry(g)
     if not entry:
         raise RuntimeError("console command table not found in memory")
@@ -192,8 +192,8 @@ def table(g):
         _SS.ensure_parent(CACHE)
         with open(CACHE, "w") as _fh:
             json.dump(_cache, _fh)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('consolecmd.table', _diag_e)
     return start, count
 
 
@@ -255,8 +255,8 @@ def commands(g):
                         s = p.cstr(ap, 48)
                         if s:
                             aliases.append(s)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('consolecmd.commands', _diag_e)
         out[nm] = {"func": "img+%#x" % (p.u64(e + 0x68) - g.base),
                    "entry": hex(e), "aliases": aliases}
     return out
@@ -304,8 +304,8 @@ def run(g, line):
         _index.cache = None
         try:
             os.remove(CACHE)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('consolecmd.run', _diag_e)
         e = find(g, name)
         if not e:
             return False, "unknown command: %s" % name

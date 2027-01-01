@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._facade import mc_hook
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 from .presets import _read_division_count, _safe_tag
 
 

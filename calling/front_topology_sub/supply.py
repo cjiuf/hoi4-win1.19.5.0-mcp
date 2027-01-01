@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections import Counter
 import struct
 
-from front_topology_sub._facade import ft_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ft_hook = _mk_facade_hook(("front_topology", "calling.front_topology"))
 from front_topology_sub.static_data import _state_name
 
 

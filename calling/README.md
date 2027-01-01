@@ -40,7 +40,7 @@ orders inside a single attach.
 | `mem.py`, `call.py` | portable wrappers over the backend: typed reads, string decoding, scanning |
 | `api.py` | the `HOI4` handle: countries, dates, modifiers, console, the verified-call guard |
 | `game.py`, `domains/` | the macro model as mixins (decomposed into focused helpers `_eb_*`, `_foc_*`, `_ov_*`, `_sv_*`, `_ml_*`) |
-| `calling/_*.py` | standalone PE 1.19.5.0 services (`_naval_topology`, `_defense_orders`, `_air_deploy`, `_army_leader`, `_incoming_diplo`, `_diplo_extended`, `_crypto_win`, `_intel_mission`, `_resource_balance`, `_templedit_grid`, `_projects_rewards`) |
+| `calling/_*.py` | standalone PE 1.19.5.0 services (`_naval_topology`, `_defense_orders`, `_air_deploy`, `_army_leader`, `_incoming_diplo`, `_diplo_extended`, `_intel_mission`, `_resource_balance`, `_templedit_grid`, `_projects_rewards`) |
 | `*_sub/` packages | split implementations behind thin facades (`housekeep`, `events_win`, `diplomacy`, `peacewin`, `front_topology`, `macros`, `variant_win`, `airops_win`, `paradrop_sm`, `combat`, `designmeta`, `mapdata`, `cmdwin`, `armyops_win`, `legality`); `_facade.py` hooks keep monkey-patches on the facade working |
 | `autopilot_hooks.py`, `read_scope.py`, `predicates.py`, `decisions_filter.py`, `full_loc.py` | acyclic L1 leaf/DI helpers eliminating reverse L1→L2/L3 imports and circular dependencies |
 | `pdx_parser.py` | shared Paradox script parser and game-dir lookup |

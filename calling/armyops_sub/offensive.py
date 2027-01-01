@@ -9,7 +9,8 @@ import cmdwin
 import offsets_win as _OW
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .fronts import (
     _stores_vtable,
     area_matches_front,
@@ -255,19 +256,19 @@ def _infer_root_target_provinces(g, root, og, ctx=0, enemy_tag=None, depth=1):
             kept = filter_front_provinces(g, cand, ctx, og=og) if ctx else cand
             if kept or cand:
                 return (kept or cand)[:64]
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('armyops_sub.offensive._infer_root_target_provinces', _diag_e)
     try:
         nbs = _infer_root_neighbors(g, g.p, root, og, ctx)
         if nbs:
             return nbs
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.offensive._infer_root_target_provinces', _diag_e)
     if ctx:
         try:
             return _scan_ctx_matching_provs(g.p, og, ctx)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('armyops_sub.offensive._infer_root_target_provinces', _diag_e)
     return []
 
 

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from combat_sub import constants as C
-from combat_sub._facade import cb_hook
+from session_state import make_facade_hook as _mk_facade_hook
+cb_hook = _mk_facade_hook(("combat", "calling.combat"))
 from combat_sub.war_status import enemy_tags
 
 
@@ -19,14 +20,14 @@ def _read_division_snapshot(p, d, tag, item_name):
     name = None
     try:
         name = item_name(p, tmpl + 0x20) if tmpl else None
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('combat_sub.activity._read_division_snapshot', _diag_e)
     prov = None
     try:
         pr = p.u64(d + C.ATTACK_PROV)
         prov = p.i32(pr + C.PROV_ID) if pr else None
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('combat_sub.activity._read_division_snapshot', _diag_e)
     info = {
         "tag": tag,
         "division": hex(d),

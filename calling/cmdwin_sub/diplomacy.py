@@ -5,7 +5,8 @@ from __future__ import annotations
 import struct
 
 from . import constants as C
-from ._facade import cw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+cw_hook = _mk_facade_hook(("cmdwin", "calling.cmdwin"))
 from .core import (
     _i32buf,
     alloc,

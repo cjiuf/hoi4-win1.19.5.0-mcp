@@ -77,8 +77,8 @@ class AirNavyHousekeepMixin:
                 if is_patched or getattr(self, "p", None) is not None:
                     at_war = bool(_cb.at_war(self, tag))
                     war_known = True
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.air_navy._detect_war_status', _diag_e)
         if not war_known or not at_war:
             try:
                 if hasattr(self, "wars"):
@@ -89,8 +89,8 @@ class AirNavyHousekeepMixin:
                             war_known = True
                             if w.get("enemies") or w.get("at_war"):
                                 at_war = True
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('housekeep_sub.air_navy._detect_war_status', _diag_e)
         return war_known, at_war
 
     def _read_peacetime_fuel_mode(self, tag=None):
@@ -134,8 +134,8 @@ class AirNavyHousekeepMixin:
                     "fuel": round(float(fuel), 1),
                     "note": note_tmpl % (float(fuel), _em.FUEL_CRITICAL_THRESHOLD),
                 }
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.air_navy._check_fuel_critical', _diag_e)
         return None
 
     def housekeep_air(self, tag=None, force=False):

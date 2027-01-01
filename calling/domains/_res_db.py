@@ -43,8 +43,8 @@ def _probe_intel_agency_ptrs(g, tag):
     check_tags = []
     try:
         check_tags.append(g._c(tag).tag)
-    except Exception:
-        pass
+    except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+        check_tags = []
     for mt in _MAJOR_DLC_PROBE_TAGS:
         if mt not in check_tags:
             check_tags.append(mt)
@@ -96,8 +96,9 @@ def _wait_tech_template_scan(g, wait_s):
             last_retry = _time.time()
             try:
                 g.win_scan_class("CTechnologyTemplate", use_cache=False)
-            except Exception:
-                pass
+            except (OSError, RuntimeError, AttributeError, TypeError, ValueError) as _se:
+                import diag as _diag
+                _diag.warn("res_db.wait_tech_scan", _se)
             if g._win_vt_cache("CTechnologyTemplate") is not None:
                 break
         _time.sleep(0.5)
@@ -160,8 +161,8 @@ def _read_template_cost_days(g, tech_name, tech_obj, base_cost):
         raw = g.p.i32(t + TT_RESEARCH_COST)
         if 0 < raw < 100000 * 1000:
             return round((raw / 100000.0) * base_cost, 1)
-    except Exception:
-        pass
+    except (OSError, AttributeError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -180,8 +181,8 @@ def _static_tech_cost_days(td_mod, tech_name, base_cost):
         rc = meta.get("research_cost")
         if rc is not None and float(rc) > 0:
             return round(float(rc) * base_cost, 1)
-    except Exception:
-        pass
+    except (OSError, KeyError, AttributeError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -220,15 +221,15 @@ class ResearchDbMixin:
             comp = set(self.completed_focuses(tag) or ()) if hasattr(self, "completed_focuses") else set()
             if "GER_reorganize_secret_services" in comp or "ENG_mi6" in comp:
                 return True
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+            comp = set()
         try:
             if hasattr(self, "intelligence_agency"):
                 ia = self.intelligence_agency(tag)
                 if isinstance(ia, dict) and (ia.get("has_agency") or ia.get("agency_ptr") or ia.get("upgrades")):
                     return True
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+            return False
         return False
 
     def _has_gotterdammerung_dlc(self, tag=None):
@@ -246,14 +247,14 @@ class ResearchDbMixin:
                         for k in vmap
                     ):
                         return True
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+            vmap = {}
         # 2) 检查 GTD 专属德国国策或国策树节点
         try:
             if hasattr(self, "completed_focuses"):
                 if set(self.completed_focuses(tag) or ()) & _GTD_FOCUSES:
                     return True
-        except Exception:
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
             pass
         try:
             if hasattr(self, "focus_tree"):
@@ -261,8 +262,8 @@ class ResearchDbMixin:
                     fk = item.get("key") if isinstance(item, dict) else item
                     if fk in _GTD_FOCUSES:
                         return True
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+            return False
         return False
 
     def _active_dlcs(self, tag=None):
@@ -327,8 +328,9 @@ class ResearchDbMixin:
             import safe_cache
 
             safe_cache.save(self.TECH_IDS_CACHE, {"schema": 1, "ids": dict(byid)}, fmt="json")
-        except Exception:
-            pass
+        except (OSError, TypeError, ValueError) as _se:
+            import diag as _diag
+            _diag.warn("res_db.save_tech_ids", _se)
 
     def _load_tech_db(self, wait_s=0.0):
         """构建科技名称/ID 映射表，支持 wait_s 阻塞等待后台 CTechnologyTemplate 虚表扫描。"""

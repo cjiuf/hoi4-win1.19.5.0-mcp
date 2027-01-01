@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import sys
 
-from diplomacy_sub._facade import dip_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+dip_hook = _mk_facade_hook(("diplomacy", "calling.diplomacy"))
 # 1.19.5.0 PE 只读验证偏移：阵营系统与外交关系数组
 WIN_GS_FACTION_SYSTEM = 0x3F8
 WIN_FS_FACTIONS       = 0x20
@@ -59,8 +59,8 @@ def _fast_faction_ptrs(g):
                     valid = [x for x in arr if _PTR_MIN < x < _PTR_MAX]
                     if len(valid) == len(arr) and len(arr) <= 128:
                         return valid
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('diplomacy_sub.factions_relations._fast_faction_ptrs', _diag_e)
     try:
         return list(g._faction_objects() or [])
     except Exception:
@@ -87,8 +87,8 @@ def _read_faction_leader(g, p, fptr, fallback_tag):
             lc = g.country_by_ptr(lp)
             if lc and getattr(lc, "tag", None):
                 return str(lc.tag).upper()
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('diplomacy_sub.factions_relations._read_faction_leader', _diag_e)
     return fallback_tag
 
 
@@ -283,8 +283,8 @@ def country_relations(g, tag, _id2tag=None, _factions_by_tag=None):
         try:
             import combat
             out["at_war_with"] = sorted(combat.enemy_tags(g, tag))
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('diplomacy_sub.factions_relations.country_relations', _diag_e)
         return out
 
     _populate_win_relations(g, tag, _id2tag, out)

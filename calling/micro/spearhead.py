@@ -104,8 +104,8 @@ def _find_isolated_enemy_pockets(st, theirs_by, is_true_enemy, pocket_provs):
             for comp in comps:
                 if len(comp) <= 6 and len(comp) < largest and any(theirs_by.get(p) for p in comp):
                     pocket_provs.update(comp)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro.spearhead._find_isolated_enemy_pockets', _diag_e)
 
 
 def _init_spear_context(g, st, target_enemy, sp_rows, dry_run):

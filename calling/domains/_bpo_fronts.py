@@ -105,8 +105,8 @@ def _diff_and_save_snapshot(cache, prev, now, et):
         _SS.ensure_parent(cache)
         with open(cache, "w") as fh:
             json.dump(now, fh)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bpo_fronts._diff_and_save_snapshot', _diag_e)
     if et:
         changed = [c for c in changed if et in ((c.get("from") or ""), (c.get("to") or ""))]
     return changed
@@ -245,8 +245,8 @@ class BattleplanFrontsMixin:
             if os.path.exists(cache):
                 os.remove(cache)
                 return True
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._bpo_fronts.reset_front_snapshot', _diag_e)
         return False
 
     def front_changes(self, enemy_tag=None, reset=False):

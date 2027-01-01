@@ -11,8 +11,8 @@ from pdx_parser import (
 )
 import session_state as _SS
 
-from front_topology_sub._facade import ft_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+ft_hook = _mk_facade_hook(("front_topology", "calling.front_topology"))
 # ------------------------------------------------------------------ 进程内缓存与会话状态
 _STATIC_CACHE = {}
 
@@ -58,8 +58,8 @@ def _state_name(sid):
         nm = meta.get("name")
         if nm:
             return str(nm)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('front_topology_sub.static_data._state_name', _diag_e)
     return "STATE_%s" % sid
 
 
@@ -117,8 +117,8 @@ def _save_ports_disk_cache(disk_path, gd, ports):
             },
             fmt="json",
         )
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('front_topology_sub.static_data._save_ports_disk_cache', _diag_e)
 
 
 def _parse_state_ports_file(path, prov_port_re, nb_re, ports):

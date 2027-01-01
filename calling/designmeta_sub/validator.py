@@ -7,7 +7,6 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from . import estimator as EST
 from . import parser_chassis as PC
 from . import parser_modules as PM
-from ._facade import dm_hook
 
 # 炮塔/上层建筑对主炮槽的 allowed_module_categories 覆写（源：00_tank_modules.txt）
 _MED = ("tank_medium_main_armament",)
@@ -40,7 +39,7 @@ from .estimator import (
 
 def _get_db(db: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """返回传入规则库，缺省时通过门面钩子加载离线规则库。"""
-    return db or dm_hook("load_design_db", PC.load_design_db)()
+    return db or PC.load_design_db()
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +102,7 @@ def unlocked_modules_for_chassis(
     if not ch:
         return {"ok": False, "error": f"未知的可设计底盘: {chassis_key}"}
     mods_db = db.get("modules") or {}
-    unlock_fn = dm_hook("is_module_unlocked", is_module_unlocked)
+    unlock_fn = is_module_unlocked
     slots_out: Dict[str, Any] = {}
     for sk, sdef in (ch.get("module_slots") or {}).items():
         allowed_cats = set(sdef.get("allowed_module_categories") or ())
@@ -186,7 +185,7 @@ def _check_slots_and_unlocks(
     """检查槽位存在性、模块存在性、分类匹配与科技解锁，并统计模块/分类计数。"""
     mod_counts: Dict[str, int] = {}
     cat_counts: Dict[str, int] = {}
-    unlock_fn = dm_hook("is_module_unlocked", is_module_unlocked)
+    unlock_fn = is_module_unlocked
 
     # 汇总已装模块对其他槽位的 allowed_module_categories 覆写（如三人中型炮塔解锁中型主炮）
     slot_overrides: Dict[str, set] = {}
@@ -256,7 +255,7 @@ def _check_design_upgrades(
 ) -> None:
     """校验底盘升级项合法性、非负等级以及科技门槛上限。"""
     valid_ups = set(ch.get("upgrades") or ())
-    max_lv_fn = dm_hook("max_allowed_upgrade_level", max_allowed_upgrade_level)
+    max_lv_fn = max_allowed_upgrade_level
     for uk, lv in clean_ups.items():
         if valid_ups and uk not in valid_ups:
             errors.append(f"底盘 {chassis_key} 不支持升级项 {uk}")
@@ -303,7 +302,7 @@ def _calc_design_xp_cost(
     raw_base = parent_modules if parent_modules is not None else (ch.get("default_modules") or {})
     base_mods = {sk: mk for sk, mk in dict(raw_base).items() if mk and mk != "empty"}
     base_ups = dict(parent_upgrades or {})
-    slot_cost_fn = dm_hook("_module_slot_xp_cost", _module_slot_xp_cost)
+    slot_cost_fn = _module_slot_xp_cost
 
     xp_cost = 0.0
     for sk in set(base_mods) | set(clean_mods):
@@ -330,7 +329,7 @@ def validate_design(
 ) -> Dict[str, Any]:
     """全面静态校验装备设计合法性，返回 ``{ok, errors, warnings, xp_cost, xp_branch, preview_stats, resources}``。"""
     db = _get_db(db)
-    base_ck = dm_hook("resolve_base_chassis_key", EST.resolve_base_chassis_key)(chassis_key, db=db)
+    base_ck = EST.resolve_base_chassis_key(chassis_key, db=db)
     ch = (db.get("chassis") or {}).get(base_ck)
     if not ch:
         return {"ok": False, "errors": [f"未知的可设计底盘: {chassis_key}"], "warnings": []}
@@ -352,14 +351,14 @@ def validate_design(
     _check_required_and_limits(slots_def, ch, clean_mods, mod_counts, cat_counts, errors)
     _check_design_upgrades(chassis_key, ch, clean_ups, ups_db, db, researched_techs, check_techs, errors)
 
-    stats, resources = dm_hook("estimate_design_stats", EST.estimate_design_stats)(
+    stats, resources = EST.estimate_design_stats(
         chassis_key, clean_mods, clean_ups, db=db
     )
     _check_stat_warnings(ch, stats, errors, warnings)
     xp_cost = _calc_design_xp_cost(
         ch, clean_mods, clean_ups, parent_modules, parent_upgrades, mods_db, ups_db, defines
     )
-    effective_ck, role_type = dm_hook("resolve_effective_chassis_key", EST.resolve_effective_chassis_key)(
+    effective_ck, role_type = EST.resolve_effective_chassis_key(
         chassis_key, clean_mods, db=db
     )
 

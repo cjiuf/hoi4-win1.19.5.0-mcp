@@ -6,7 +6,8 @@ import struct
 import sys
 
 import session_state as _SS
-from diplomacy_sub._facade import dip_hook
+from session_state import make_facade_hook as _mk_facade_hook
+dip_hook = _mk_facade_hook(("diplomacy", "calling.diplomacy"))
 from diplomacy_sub.factions_relations import WIN_CO_DIPLO_STATUS
 
 # 进程级已知 CTimedWargoalActivity* 指针追踪集（用于 1.5s 轮询零深扫感知正当化结束）
@@ -117,8 +118,8 @@ def _append_batch_activity_ptrs(p, a_data, a_sz, tag, seen, ptrs):
             if _is_valid_ptr(ap) and ap not in seen:
                 seen.add(ap)
                 ptrs.append((tag, ap))
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('diplomacy_sub.timed_activities._append_batch_activity_ptrs', _diag_e)
 
 
 def _parse_batch_sub_results(p, valid_tags, sub_raw):

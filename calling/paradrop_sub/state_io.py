@@ -8,8 +8,8 @@ import threading
 from typing import Any, Dict, Optional
 
 import session_state as _SS
-from paradrop_sub._facade import psm_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+psm_hook = _mk_facade_hook(("paradrop_sm", "calling.paradrop_sm"))
 PARADROP_SM_PATH = _SS.state_path("paradrop_assault.json")
 COASTAL_SM_PATH = _SS.state_path("coastal_assault.json")
 DEFAULT_MIN_AIR_SUPERIORITY = 0.70
@@ -40,8 +40,8 @@ def _tag_of(g: Any, tag: Optional[str] = None) -> str:
             t = g.player_tag()
             if t:
                 return str(t).upper()
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('paradrop_sub.state_io._tag_of', _diag_e)
     return "PLAYER"
 
 
@@ -56,8 +56,8 @@ def _load_state(state_path: Optional[str] = None) -> Dict[str, Any]:
                 if isinstance(data, dict):
                     data.setdefault("tasks", {})
                     return data
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('paradrop_sub.state_io._load_state', _diag_e)
     return {"tasks": {}}
 
 

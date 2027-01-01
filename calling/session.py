@@ -98,8 +98,8 @@ def info(g):
     for t in g.tags():
         try:
             tagof[g.country(t).ptr] = t
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('session.info', _diag_e)
     try:
         majors = [tagof.get(x) for x in _arr(p, gs, GS_MAJORS)]
     except Exception:

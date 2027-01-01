@@ -26,8 +26,8 @@ def filter_front_targets(g, A, co, enemy_tag, best):
         ogs_h = armyops.orders_groups(g, co)
         if ogs_h:
             og_hint = ogs_h[0]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bp_select.filter_front_targets', _diag_e)
     filtered = A.filter_front_provinces(g, targets, front_ctx, og=og_hint)
     if not filtered:
         t0 = A.target_provinces(g, enemy_tag, depth=0, own_tag=co.tag)
@@ -54,8 +54,8 @@ def collect_special_reserved(g, A, og_ptr):
             if hasattr(A, "order_assigned_divisions"):
                 try:
                     res_set |= set(A.order_assigned_divisions(g, og_ptr, o["id"]) or ())
-                except Exception:
-                    pass
+                except Exception as _diag_e:
+                    import diag as _diag; _diag.warn('domains._bp_select.collect_special_reserved', _diag_e)
     return ords, spec_ords, res_set
 
 
@@ -173,8 +173,8 @@ def _scan_army_border_touch(g, A, uo, owners, adj, ptype, me_u, enemy_tag, og, r
             elif nbs:
                 other_div_n += 1
                 touch_other.update(nbs)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bp_select._scan_army_border_touch', _diag_e)
     return touch_target, other_div_n, elig_div_n, touch_other
 
 
@@ -306,8 +306,8 @@ def _army_loc_info(g, A, uo, owners, adj, ptype, me_u, og_ptr, sizes):
                 for nb in adj.get(pv, ()):
                     if (not ptype or ptype.get(nb) == "land") and owners.get(nb) and owners[nb] != me_u:
                         bordering.add(owners[nb])
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bp_select._army_loc_info', _diag_e)
     ord_rows = []
     try:
         ord_rows = [
@@ -315,8 +315,8 @@ def _army_loc_info(g, A, uo, owners, adj, ptype, me_u, og_ptr, sizes):
              "assigned": o.get("assigned_divisions"), "root_front": o.get("root_front")}
             for o in (A.orders(g, og_ptr) or [])
         ]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bp_select._army_loc_info', _diag_e)
     return {
         "army": hex(og_ptr), "divisions": int(sizes.get(og_ptr, 0)),
         "has_orders": bool(ord_rows), "orders": ord_rows,

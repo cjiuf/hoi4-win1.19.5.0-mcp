@@ -6,7 +6,8 @@ import struct
 import sys
 
 from combat_sub import constants as C
-from combat_sub._facade import cb_hook
+from session_state import make_facade_hook as _mk_facade_hook
+cb_hook = _mk_facade_hook(("combat", "calling.combat"))
 from combat_sub.country_map import (
     _build_id_map_fallback,
     _build_id_map_from_batch,
@@ -214,8 +215,8 @@ def _enemies_from_shared_provinces(g, p, me_tag, arr_fn):
                 continue
             if armies and (_collect_country_provinces(p, armies) & our_provs):
                 enemies.append(t)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('combat_sub.war_status._enemies_from_shared_provinces', _diag_e)
     return enemies
 
 
@@ -267,15 +268,15 @@ def at_war(g, tag=None):
     try:
         if cb_hook("war_relations", war_relations)(g, tag):
             return True
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('combat_sub.war_status.at_war', _diag_e)
     if sys.platform != "win32":
         try:
             c = g.country(tag) if tag else g.player()
             if p.i32(c.ptr + C.CO_ARMIES_IN_COMBAT) > 0:
                 return True
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('combat_sub.war_status.at_war', _diag_e)
     try:
         combats_fn = _get_combats_fn()
         return bool(combats_fn(g, only_mine=True)) if combats_fn is not None else False

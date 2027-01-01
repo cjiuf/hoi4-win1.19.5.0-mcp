@@ -67,8 +67,8 @@ class MilitaryDivisionsMixin:
                             divs.append(d)
                 except Exception:
                     continue
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_divisions._collect_detail_divisions', _diag_e)
         return divs
 
     def _build_division_detail_row(

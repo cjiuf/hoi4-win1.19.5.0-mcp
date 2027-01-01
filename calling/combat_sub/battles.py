@@ -5,7 +5,8 @@ from __future__ import annotations
 import sys
 
 from combat_sub import constants as C
-from combat_sub._facade import cb_hook
+from session_state import make_facade_hook as _mk_facade_hook
+cb_hook = _mk_facade_hook(("combat", "calling.combat"))
 from combat_sub.country_map import _country_id_map
 
 
@@ -39,8 +40,8 @@ def _sum_killed(p, divs):
             kv = int(p.i32(d + C.A_KILLED))
             if 0 <= kv <= 10_000_000:
                 killed += kv
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('combat_sub.battles._sum_killed', _diag_e)
     return killed
 
 
@@ -261,16 +262,16 @@ def _current_date_raw(g):
             v = fn()
             if v is not None:
                 return int(v)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('combat_sub.battles._current_date_raw', _diag_e)
     fn_d = getattr(g, "date", None)
     if callable(fn_d):
         try:
             d = fn_d() or {}
             if isinstance(d, dict) and d.get("raw") is not None:
                 return int(d["raw"])
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('combat_sub.battles._current_date_raw', _diag_e)
     return None
 
 

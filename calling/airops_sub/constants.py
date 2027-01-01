@@ -82,8 +82,8 @@ try:
         SIZE_TRANSFER = _prof.command_field("CStratAirTransferCommand", "size", SIZE_TRANSFER)
         CANEXEC_TRANSFER = _prof.command_field("CStratAirTransferCommand", "can_execute", CANEXEC_TRANSFER)
         EXEC_TRANSFER = _prof.command_field("CStratAirTransferCommand", "execute", EXEC_TRANSFER)
-except Exception:
-    pass
+except Exception as _diag_e:
+    import diag as _diag; _diag.warn('airops_sub.constants', _diag_e)
 
 # ------------------------------------------------------------- 任务位掩码映射表
 MISSION_NAMES = {
@@ -149,8 +149,8 @@ def _read_wing_range_km(p, w):
         raw = int(p.i64(w + WING_RANGE))
         if 0 < raw < 10_000_000_000:
             return round(raw / 100000.0, 1)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('airops_sub.constants._read_wing_range_km', _diag_e)
     return None
 
 
@@ -165,16 +165,16 @@ def _read_wing_target_region(p, w):
             rid = int(p.i32(sr_ptr + STRAT_REGION_ID))
             if 0 < rid < 10000:
                 return rid
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('airops_sub.constants._read_wing_target_region', _diag_e)
     try:
         tr_h = int(p.u64(w + WING_TRANSFER_TARGET))
         if tr_h:
             tr_rid = int(p.i32(w + WING_TRANSFER_REGION))
             if 0 < tr_rid < 10000:
                 return tr_rid
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('airops_sub.constants._read_wing_target_region', _diag_e)
     return None
 
 

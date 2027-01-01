@@ -74,8 +74,8 @@ def _index_by_tag(g):
             out[tid] = i
     try:
         g._div_tagmap = (key, out)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('divenum._index_by_tag', _diag_e)
     return out, ptrs
 
 

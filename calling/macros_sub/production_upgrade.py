@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from ._facade import mc_hook
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 from .presets import (
     _classify_equipment_transition,
     _line_efficiency,

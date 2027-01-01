@@ -408,13 +408,13 @@ def wartime_status(g):
     enemies = []
     try:
         enemies = combat.enemy_tags(g)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._fs_ops.wartime_status', _diag_e)
     date = None
     try:
         date = g.date()["text"]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._fs_ops.wartime_status', _diag_e)
     return {
         "ok": True, "at_war": at, "enemy": enemies[0] if enemies else None,
         "enemies": enemies, "date": date,

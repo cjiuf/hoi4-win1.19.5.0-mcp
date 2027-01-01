@@ -35,8 +35,8 @@ def find_game_dir(
         gd = config.game_dir(required=False)
         if gd and os.path.isdir(gd):
             return gd
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('pdx_parser.find_game_dir', _diag_e)
     for env_key in ("HOI4_PATH", "HOI4_GAME_DIR"):
         val = os.environ.get(env_key)
         if val and os.path.isdir(val):

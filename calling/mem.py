@@ -46,8 +46,8 @@ class Proc:
             try:
                 from process import winject as _wj
                 return max(be_cnt, int(_wj.call_count(self.pid)))
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('mem.call_count', _diag_e)
         return be_cnt
 
     @property
@@ -61,8 +61,8 @@ class Proc:
             try:
                 from process import winject as _wj
                 return _wj.call_breakdown(self.pid, top=top)
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('mem.injection_breakdown', _diag_e)
         return {}
 
     def va(self, file_vaddr):
@@ -82,8 +82,8 @@ class Proc:
             try:
                 self.maps = fn()
                 self.image_size = getattr(self.be, "image_size", getattr(self, "image_size", 0))
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('mem.refresh_maps', _diag_e)
         return self.maps
 
     # ---------- raw ----------

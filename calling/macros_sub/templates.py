@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from ._facade import mc_hook
+from session_state import make_facade_hook as _mk_facade_hook
+mc_hook = _mk_facade_hook(("macros", "calling.macros"))
 from .presets import (
     TEMPLATE_PRESETS,
     _prod_family,
@@ -60,8 +61,8 @@ def _collect_template_contexts(g, tag: str) -> Tuple[Dict[str, Dict[str, Any]], 
             for row in all_c:
                 if isinstance(row, dict) and row.get("name"):
                     comp_by_name[row["name"]] = row
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.templates._collect_template_contexts', _diag_e)
 
     div_counts: Dict[str, int] = {}
     try:
@@ -70,8 +71,8 @@ def _collect_template_contexts(g, tag: str) -> Tuple[Dict[str, Dict[str, Any]], 
             tn = d.get("template")
             if tn:
                 div_counts[tn] = div_counts.get(tn, 0) + 1
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.templates._collect_template_contexts', _diag_e)
     return comp_by_name, div_counts
 
 
@@ -206,8 +207,8 @@ def _estimate_upgrade_equipment_deficit(
                 cur_have = fam_stock.get(prod_family_fn(eq), 0.0)
                 if tot_need > cur_have:
                     net_deficit[eq] = round(tot_need - cur_have, 1)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('macros_sub.templates._estimate_upgrade_equipment_deficit', _diag_e)
     return eq_delta_per_div, eq_total_added, net_deficit
 
 

@@ -29,8 +29,8 @@ def _load_front_state():
                 st = _json.load(fh)
             if isinstance(st, dict) and isinstance(st.get("directives"), dict):
                 return st
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('micro.state_io._load_front_state', _diag_e)
         return {"directives": {}}
 
 
@@ -60,8 +60,8 @@ def _merge_save_front_state(updated_directives):
                     d = _json.load(fh)
                     if isinstance(d, dict) and isinstance(d.get("directives"), dict):
                         cur = d
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('micro.state_io._merge_save_front_state', _diag_e)
         for k, upd in updated_directives.items():
             if k in cur["directives"]:
                 cur["directives"][k].update(upd)

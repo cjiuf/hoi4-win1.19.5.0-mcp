@@ -6,7 +6,6 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import parser_chassis as PC
-from ._facade import dm_hook
 
 _DERIVED_PLANE_CHASSIS_RE = re.compile(
     r"^((?:cv_)?(?:small|medium|large)_plane)_(?:cas|naval_bomber|scout_plane|tac_bomber|"
@@ -69,7 +68,7 @@ _MISSION_STAT_KEYS = ("weight", "air_ground_attack", "naval_strike_attack", "air
 
 def _get_db(db: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """返回传入规则库，缺省时通过门面钩子加载离线规则库。"""
-    return db or dm_hook("load_design_db", PC.load_design_db)()
+    return db or PC.load_design_db()
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +160,7 @@ def resolve_effective_chassis_key(
     if not ck:
         return ck, ""
     db = _get_db(db)
-    base_ck = dm_hook("resolve_base_chassis_key", resolve_base_chassis_key)(ck, db=db)
+    base_ck = resolve_base_chassis_key(ck, db=db)
     ch = (db.get("chassis") or {}).get(base_ck) or {}
     base_arch, base_type, override_slot, allowed_types = _extract_arch_override_meta(base_ck, ch)
 
@@ -287,7 +286,7 @@ def estimate_design_stats(
 ) -> Tuple[Dict[str, float], Dict[str, float]]:
     """根据底盘基础值 + 各模块 add/multiply/average + 升级点数估算核心属性与资源消耗。"""
     db = _get_db(db)
-    base_ck = dm_hook("resolve_base_chassis_key", resolve_base_chassis_key)(chassis_key, db=db)
+    base_ck = resolve_base_chassis_key(chassis_key, db=db)
     ch = (db.get("chassis") or {}).get(base_ck) or {}
     mods_db = db.get("modules") or {}
     ups_db = db.get("upgrades") or {}

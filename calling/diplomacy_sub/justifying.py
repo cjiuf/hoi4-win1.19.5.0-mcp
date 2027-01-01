@@ -5,7 +5,8 @@ from __future__ import annotations
 import sys
 
 import offsets as O
-from diplomacy_sub._facade import dip_hook
+from session_state import make_facade_hook as _mk_facade_hook
+dip_hook = _mk_facade_hook(("diplomacy", "calling.diplomacy"))
 from diplomacy_sub.timed_activities import (
     WARGOAL_DAILY_PP,
     _TRACKED_ACTIVITIES,
@@ -31,8 +32,8 @@ def _raw_date_to_str(raw_val):
         y, m, d, _h = date_to_parts(rv)
         if 1930 <= y <= 2020:
             return "%04d.%02d.%02d" % (y, m, d)
-    except Exception:
-        pass
+    except (ImportError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -54,8 +55,8 @@ def _build_idx2tag(g):
     for t in tags:
         try:
             idx2tag[ti_fn(g, t)] = t
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError):
+            continue
     return idx2tag
 
 
@@ -115,8 +116,9 @@ def _collect_full_activity_instances(g, is_pe):
                 indexed = [(None, a) for a in (inst_fn("CTimedWargoalActivity") or ())]
                 if indexed:
                     return indexed, False
-            except Exception:
-                pass
+            except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError) as _ie:
+                import diag as _diag
+                _diag.warn("diplomacy.justifying.instances", _ie)
     else:
         direct = dip_hook("_country_timed_activities", _country_timed_activities)(g)
         if direct:
@@ -152,8 +154,8 @@ def _is_paused_by_pp(g, src_tag, per):
             src_pp = getattr(g.country(src_tag), "political_power", None)
             if src_pp is not None and float(src_pp) < float(per):
                 return True
-    except Exception:
-        pass
+    except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+        return False
     return False
 
 
@@ -180,8 +182,8 @@ def _decode_full_activity(g, p, item, idx2tag, cur_date_raw, is_pe):
     try:
         start_raw = int(p.i32(a + 0x38))
         end_raw = int(p.i32(a + 0x50))
-    except Exception:
-        pass
+    except (OSError, TypeError, ValueError):
+        start_raw, end_raw = None, None
     start_str = _raw_date_to_str(start_raw) if start_raw is not None else None
     end_str = _raw_date_to_str(end_raw) if end_raw is not None else None
 
@@ -228,8 +230,8 @@ def _scan_queued_wargoal_actions(g, p, idx2tag):
                     "eta_date": None,
                     "note": "queued, engine has not created the timed activity yet",
                 })
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError):
+            continue
     return out
 
 
@@ -254,8 +256,8 @@ def justifying(g, include_queued=False):
             rec = _decode_full_activity(g, p, item, idx2tag, cur_date_raw, is_pe)
             if rec is not None:
                 out.append(rec)
-        except Exception:
-            pass
+        except (OSError, KeyError, AttributeError, TypeError, ValueError, RuntimeError):
+            continue
     _sort_justifying_rows(out)
     if not out and (include_queued or not win_auth_empty):
         out.extend(_scan_queued_wargoal_actions(g, p, idx2tag))

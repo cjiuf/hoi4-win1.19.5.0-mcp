@@ -10,7 +10,8 @@ import fastmem as _fm
 import offsets_win as _OW
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .validators import (
     _format_no_valid_divisions,
     _valid_division_ptrs,

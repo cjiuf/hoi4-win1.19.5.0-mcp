@@ -315,8 +315,8 @@ def _enrich_obsolete_analysis(game, p, ps, rows):
                 row["retool_cost"] = info.get("retool_cost")
                 row["payback_days"] = info.get("payback_days")
                 row["suggested_action"] = info.get("suggested_action")
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._eco_lines._enrich_obsolete_analysis', _diag_e)
 
 
 class EconomyLinesMixin:
@@ -334,8 +334,8 @@ class EconomyLinesMixin:
                     return data
         except (safe_cache.UnsafePickleError, safe_cache.CacheIntegrityError):
             raise
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._eco_lines._win_equipment_types', _diag_e)
         data = {}
         for t in self.win_scan_class("CEquipmentType"):
             nm = item_name(self.p, t + 0x18)
@@ -344,8 +344,8 @@ class EconomyLinesMixin:
         if len(data) > 100:
             try:
                 safe_cache.save(path, data, fmt="json")
-            except Exception:
-                pass
+            except Exception as _diag_e:
+                import diag as _diag; _diag.warn('domains._eco_lines._win_equipment_types', _diag_e)
         return data
 
     def _load_equipment(self):

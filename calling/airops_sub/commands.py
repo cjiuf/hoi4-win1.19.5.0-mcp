@@ -6,8 +6,8 @@ import struct
 
 from . import constants as C
 from . import wings_read as WR
-from ._facade import air_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+air_hook = _mk_facade_hook(("airops_win", "calling.airops_win"))
 _WING_TYPE_ALIASES = {
     "fighters": "fighter",
     "bombers": "tac_bomber",

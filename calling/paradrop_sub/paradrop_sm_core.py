@@ -6,7 +6,8 @@ import os
 import time
 from typing import Any, Dict, Iterable, Optional, Tuple
 
-from paradrop_sub._facade import psm_hook
+from session_state import make_facade_hook as _mk_facade_hook
+psm_hook = _mk_facade_hook(("paradrop_sm", "calling.paradrop_sm"))
 from paradrop_sub.paradrop_checks import (
     _count_transport_planes_at,
     _infer_region_for_province,
@@ -87,8 +88,8 @@ def _lock_paradrop_army_role(g: Any, og_str: str, me: str, out: Dict[str, Any]) 
     try:
         import divreserve as _dr
         out["army_role_lock"] = _dr.set_army_role(g, og_str, "manual", tag=me)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.paradrop_sm_core._lock_paradrop_army_role', _diag_e)
 
 
 def _maybe_transfer_transport_planes(

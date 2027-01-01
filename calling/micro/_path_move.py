@@ -73,8 +73,8 @@ def _run_move_first_hop_fallback(g, d, province, flags, planned):
         )
         if not err2 and cmd2 and g.cmd.post(cmd2) & 0xFF:
             return True, cmd2, planned, None, "first_hop"
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._path_move._run_move_first_hop_fallback', _diag_e)
     return False, None, planned, "CanExecute refused", None
 
 

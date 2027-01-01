@@ -5,9 +5,8 @@ from __future__ import annotations
 import struct
 
 from combat_sub import constants as C
-from combat_sub._facade import cb_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+cb_hook = _mk_facade_hook(("combat", "calling.combat"))
 def _load_tags_and_ptrs(g):
     """获取国家 TAG 列表及可选的底层 CCountry* 指针列表。"""
     tags = None

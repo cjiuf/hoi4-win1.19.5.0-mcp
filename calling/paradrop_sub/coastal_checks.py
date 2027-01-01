@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
-from paradrop_sub._facade import psm_hook
+from session_state import make_facade_hook as _mk_facade_hook
+psm_hook = _mk_facade_hook(("paradrop_sm", "calling.paradrop_sm"))
 from paradrop_sub.paradrop_checks import (
     _count_group_divs_at_province,
     _load_group_divisions,
@@ -31,8 +32,8 @@ def _direct_naval_supremacy(g: Any, me_tag: str, regs: List[int]) -> Dict[int, O
                 by_reg[rid] = round(float(v), 3)
             elif isinstance(v, dict) and v.get("ratio") is not None:
                 by_reg[rid] = round(float(v["ratio"]), 3)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('paradrop_sub.coastal_checks._direct_naval_supremacy', _diag_e)
     return by_reg
 
 
@@ -65,8 +66,8 @@ def _fleet_active_ships_by_region(g: Any, me_tag: str, regs: List[int]) -> Dict[
             for rid in regs:
                 if rid in fl_regs:
                     covered_ships[rid] += active_ships
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.coastal_checks._fleet_active_ships_by_region', _diag_e)
     return covered_ships
 
 
@@ -117,8 +118,8 @@ def _check_troops_at_port(
             rows = res.get("divisions") or ()
             in_port = sum(1 for d in rows if d.get("province") == port_p)
             return {"in_port": in_port, "total": len(rows), "ok": in_port > 0}
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('paradrop_sub.coastal_checks._check_troops_at_port', _diag_e)
     if not divs:
         return {"in_port": 0, "total": 0, "ok": False}
     in_port = _count_group_divs_at_province(g, divs, port_p)

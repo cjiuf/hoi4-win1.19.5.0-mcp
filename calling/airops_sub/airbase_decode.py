@@ -5,9 +5,8 @@ from __future__ import annotations
 import struct
 
 from . import constants as C
-from ._facade import air_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+air_hook = _mk_facade_hook(("airops_win", "calling.airops_win"))
 def _extract_batch_wing_maps(uniq_w, blks, wing_head_map, wing_range_map):
     """从批读返回缓冲中拆分联队头块、航程块并收集目标 `CStrategicRegion*`。"""
     sr_ptrs = []

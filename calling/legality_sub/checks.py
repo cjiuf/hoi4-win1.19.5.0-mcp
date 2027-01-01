@@ -2,7 +2,8 @@
 """高层将领可用性与军衔指派合法性校验入口。"""
 from __future__ import annotations
 
-from ._facade import leg_hook
+from session_state import make_facade_hook as _mk_facade_hook
+leg_hook = _mk_facade_hook(("legality", "calling.legality"))
 from .characters import character_defs
 from .constants import AL_RANK, RANKS
 from .state import _state

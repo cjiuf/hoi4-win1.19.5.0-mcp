@@ -103,8 +103,8 @@ def _attach_obsolete_line_alerts(g, tag, out):
                 r["obsolete_alerts"] = [
                     _em.format_obsolete_alert(h) for h in by_tech[r["researching"]]
                 ]
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_slots._attach_obsolete_line_alerts', _diag_e)
 
 
 def _is_candidate_tech(nm, d, ctx):

@@ -14,8 +14,8 @@ def _read_rifles_stockpile(g, me):
         for row in (g.equipment_stockpile(me) or {}).get("stockpile") or []:
             if "infantry_equipment" in str(row.get("equipment") or "").lower():
                 rifles += float(row.get("count") or 0)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._bpo_readiness_checks._read_rifles_stockpile', _diag_e)
     return rifles
 
 
@@ -228,8 +228,8 @@ def _lookup_casus_belli(g, dip, me, tgt_tag):
                 try:
                     itgt = dip.tag_index(g, tgt_tag)
                     cb = next((w for w in drows if w.get("target_index") == itgt), None)
-                except Exception:
-                    pass
+                except Exception as _diag_e:
+                    import diag as _diag; _diag.warn('domains._bpo_readiness_checks._lookup_casus_belli', _diag_e)
     if cb is None and not direct_auth:
         try:
             cb = dip.find_wargoal(g, tgt_tag, deep=None)

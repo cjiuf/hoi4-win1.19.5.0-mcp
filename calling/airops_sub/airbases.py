@@ -9,9 +9,8 @@ import offsets_win as _OW
 
 from . import airbase_decode as AD
 from . import constants as C
-from ._facade import air_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+air_hook = _mk_facade_hook(("airops_win", "calling.airops_win"))
 def _empty_airbase_result(ok, state_provinces=None, tag=None, tag_id=None):
     """构造空机场扫描结果字典（兼容无进程/缺指针早退路径）。"""
     res = {

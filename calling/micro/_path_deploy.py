@@ -36,8 +36,8 @@ def _load_deploy_divisions(g, target_tag, orders_group, include_unassigned, tag,
     if include_unassigned:
         try:
             g.housekeep_divisions(tag)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('micro._path_deploy._load_deploy_divisions', _diag_e)
     groups = g.order_groups(tag)["groups"]
     divs = _path_hook("_resolve", _resolve)(g, None, orders_group, tag)
     import divreserve as _dr

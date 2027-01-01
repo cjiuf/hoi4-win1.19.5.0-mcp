@@ -7,9 +7,8 @@ import time
 from . import commands as CMD
 from . import constants as C
 from . import reader as R
-from ._facade import pw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+pw_hook = _mk_facade_hook(("peacewin", "calling.peacewin"))
 def _resolve_winner_tag(g, idx_map, winner_idx):
     """解析战胜国 TAG，优先走索引映射，未命中则回退 g.player_tag()。"""
     winner_tag = idx_map.get(int(winner_idx))
@@ -58,8 +57,8 @@ def _collect_conference_participants(g, idx_map):
             cid = int(pt.get("country") or -1)
             if cid in idx_map:
                 tags.add(idx_map[cid])
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('peacewin_sub.finish._collect_conference_participants', _diag_e)
     return tags
 
 
@@ -196,8 +195,8 @@ def _fill_post_finalize_war_status(g, winner_tag, demanded_losers, conf_particip
             out["at_war_after"] = raw_at_war
             if remaining_outside:
                 out["remaining_enemies_outside_conference"] = remaining_outside
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('peacewin_sub.finish._fill_post_finalize_war_status', _diag_e)
     out["resources_refresh_note"] = (
         "peace treaty applied on the current frame; CCountryResources (e.g. rubber/oil), "
         "factory totals, and residual conference/war-relation objects finish clearing after >= 1 game hour."

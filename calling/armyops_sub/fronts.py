@@ -9,7 +9,8 @@ import time
 import cmdwin
 
 from . import constants as C
-from ._facade import aw_hook
+from session_state import make_facade_hook as _mk_facade_hook
+aw_hook = _mk_facade_hook(("armyops_win", "calling.armyops_win"))
 from .groups import (
     _mkptrarray,
     _prov_ids,
@@ -96,8 +97,8 @@ def _live_side_provinces(g, own_tag, enemy_tag):
             cmap_ok = True
             mine = {int(pid) for pid, t in cmap.items() if str(t or "").upper() == own_u}
             theirs = {int(pid) for pid, t in cmap.items() if str(t or "").upper() == enemy_u}
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.fronts._live_side_provinces', _diag_e)
     if cmap_ok and (not mine or not theirs):
         return mine, theirs, {}
     if p is None or not hasattr(g, "province_ptr"):
@@ -266,8 +267,8 @@ def front_context_readonly(g, root_order):
                     ctx = int(p.u64(int(f["ptr"]) + 0x70))
                     if ctx > 0x10000:
                         return ctx
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('armyops_sub.fronts.front_context_readonly', _diag_e)
     return 0
 
 

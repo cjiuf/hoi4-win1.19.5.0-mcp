@@ -96,6 +96,6 @@ def _fastmem_module():
         import fastmem as _fm
         if _fm.is_enabled():
             return _fm
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('variant_sub.constants._fastmem_module', _diag_e)
     return None

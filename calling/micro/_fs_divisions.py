@@ -43,8 +43,8 @@ def _try_batch_scan_divisions(p, div_ptrs, unitorders, dr, tag):
         try:
             import diag as _diag
             _diag.warn("front_state.scan_country.batch_fallback", exc, detail=str(tag))
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('micro._fs_divisions._try_batch_scan_divisions', _diag_e)
         return None
 
 

@@ -3,7 +3,7 @@
 
 确保命令通道仅允许玩家在正常界面下可执行的操作（如军衔匹配、执政意识形态、
 国策与顾问互斥、角色 `visible` / `available` 脚本块求值），拒绝时给出明确原因。
-本文件作为薄门面 100% 保留原有公开与私有符号导出，并经由 `legality_sub._facade`
+本文件作为薄门面 100% 保留原有公开与私有符号导出，并经由 `session_state.make_facade_hook`
 透传测试对本模块符号的 monkey-patch。
 """
 from __future__ import annotations

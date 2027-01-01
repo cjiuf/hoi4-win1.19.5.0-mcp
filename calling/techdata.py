@@ -287,6 +287,6 @@ def score_tech(tech_id, folder, categories, start_year, current_year, tag=None, 
                 if int(yr) <= int(current_year) and tech_id in tech_list:
                     score += 1200 - tech_list.index(tech_id) * 15
                     break
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('techdata.score_tech', _diag_e)
     return score

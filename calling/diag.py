@@ -74,9 +74,9 @@ def warn(
         line = " ".join(parts) + "\n"
         try:
             sys.stderr.write(line)
-        except Exception:
+        except (OSError, ValueError):
             # stderr 不可写时不得拖垮主调用链
-            pass
+            return entry
     return entry
 
 

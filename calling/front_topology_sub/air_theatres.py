@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 
-from front_topology_sub._facade import ft_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ft_hook = _mk_facade_hook(("front_topology", "calling.front_topology"))
 from front_topology_sub.static_data import (
     _CAS_KEYS,
     _FIGHTER_KEYS,
@@ -287,8 +288,8 @@ def _airbase_min_dist_km(ab_prov, ref_provs, cd_m, homeland_anchors):
             ds = [d for d in ds if d is not None]
             if ds:
                 return min(ds)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('front_topology_sub.air_theatres._airbase_min_dist_km', _diag_e)
     if homeland_anchors and ab_prov in homeland_anchors:
         return 500.0
     return 9999.0

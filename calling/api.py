@@ -72,8 +72,8 @@ def allow_call(addr):
     try:
         from process import backend as _be
         _be.allow_call(addr)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('api.allow_call', _diag_e)
 
 
 from read_scope import _IMMUTABLE_SCALARS, _clone_cached, enter_read_scope, read_scoped  # noqa: E402

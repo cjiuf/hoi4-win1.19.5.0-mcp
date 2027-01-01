@@ -133,8 +133,8 @@ class ProductionHousekeepMixin:
                 eq = row.get("equipment")
                 if eq:
                     out[eq] = out.get(eq, 0.0) + float(row.get("count") or 0.0)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.production._stockpile_counts', _diag_e)
         return out
 
     def _cap_deprioritized_lines(self, tag, rules):
@@ -184,8 +184,8 @@ class ProductionHousekeepMixin:
                     used_m = int(alloc.get("military_used") or used_l)
                     idle_m = int(alloc.get("military_idle") or 0)
                     return ls, ms, avail_m, used_m, idle_m
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.production._read_mil_budget', _diag_e)
         summ = self.player().summary() if tag in (None, "", "player") else self.country(tag).summary()
         tot_m = int(summ.get("military_factories") or 0)
         return ls, ms, tot_m, used_l, max(0, tot_m - used_l)
@@ -216,8 +216,8 @@ class ProductionHousekeepMixin:
                         "surplus_factories": sr["surplus_factories"],
                         "ok": bool(rtrim.get("ok")),
                     })
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.production._trim_surplus_lines', _diag_e)
         return surplus_lines, surplus_trimmed
 
     def _ensure_air_production_line(self, tag, mil, idle):
@@ -450,8 +450,8 @@ class ProductionHousekeepMixin:
                         "ok": bool(r.get("ok")),
                     })
                     nav_idle -= granted
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('housekeep_sub.production._housekeep_dockyards', _diag_e)
         return changes
 
 

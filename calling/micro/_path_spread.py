@@ -19,8 +19,8 @@ def _collect_friendly_occupancy(g, tag):
             pv = _uo.province_of(g, d_ptr)
             if pv is not None:
                 occ[int(pv)] += 1
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._path_spread._collect_friendly_occupancy', _diag_e)
     return occ
 
 

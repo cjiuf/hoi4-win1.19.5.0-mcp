@@ -9,9 +9,8 @@ import offsets as O
 from domains._shared import _arr
 
 from . import constants as C
-from ._facade import vw_hook
-
-
+from session_state import make_facade_hook as _mk_facade_hook
+vw_hook = _mk_facade_hook(("variant_win", "calling.variant_win"))
 # ---------------------------------------------------------------------------
 # 低层内存辅助（全部纯只读，自动兼容 fastmem 与 HOI4_NO_FASTMEM=1）
 # ---------------------------------------------------------------------------
@@ -31,8 +30,8 @@ def _batch_read_blocks(p: Any, addrs: Sequence[int], size: int) -> Dict[int, byt
                     for i in range(len(reqs))
                     if got[i] and len(got[i]) >= size
                 }
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('variant_sub.catalog._batch_read_blocks', _diag_e)
     out: Dict[int, bytes] = {}
     for a in addrs:
         if not a:
@@ -101,8 +100,8 @@ def _resolve_equipment_db_ptr(p: Any) -> int:
         cand = p.u64(p.base + C.G_EQUIPMENT_DB)
         if cand and p.u64(cand) == p.base + C.DESIGN_VT_EQ_DB:
             return int(cand)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('variant_sub.catalog._resolve_equipment_db_ptr', _diag_e)
     return 0
 
 

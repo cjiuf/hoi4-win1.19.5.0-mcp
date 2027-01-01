@@ -19,7 +19,6 @@ from pdx_parser import (
     to_float as _to_float,
 )
 
-from ._facade import dm_hook
 
 _CACHE_SCHEMA = 3
 
@@ -88,8 +87,8 @@ def game_dir() -> Optional[str]:
         gd = getattr(mapdata, "GAME", None)
         if gd and os.path.isdir(gd):
             return gd
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('designmeta_sub.parser_modules.game_dir', _diag_e)
     return _find_game_dir()
 
 
@@ -105,7 +104,7 @@ def _read_clean_script(path: str) -> Optional[str]:
             raw = fh.read()
     except OSError:
         return None
-    return dm_hook("_strip_comments", _strip_comments)(raw)
+    return _strip_comments(raw)
 
 
 def _infer_domain(key: str, interface_cat: str = "", filename: str = "") -> str:
@@ -317,7 +316,7 @@ def _build_module_record(
         "category": kv.get("category", ""),
         "parent": kv.get("parent"),
         "abbreviation": kv.get("abbreviation", ""),
-        "domain": dm_hook("_infer_domain", _infer_domain)(mkey, kv.get("category", ""), fn),
+        "domain": _infer_domain(mkey, kv.get("category", ""), fn),
         "xp_cost": xp_val,
         "dismantle_cost_ic": dismantle_val or 0.0,
         "add_stats": add_stats,

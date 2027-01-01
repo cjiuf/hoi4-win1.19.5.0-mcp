@@ -110,8 +110,8 @@ def _check_tech_static_guards(g, tech_name, slot, tag, researched_now):
                         % (tech_name, ", ".join(bad))
                     ),
                 }
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_start._check_tech_static_guards', _diag_e)
     return None
 
 
@@ -145,8 +145,8 @@ def _finalize_failed_start(g, tech_name, tag, out):
             out["blocked_by"] = "already_researched"
             out["error"] = out.get("error") or ("%s is already researched" % tech_name)
             return out
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('domains._res_start._finalize_failed_start', _diag_e)
     fcls, fbb = g._classify_research_failure(res=out)
     out["failure_class"] = fcls
     out["blocked_by"] = fbb if fbb != "rejected" else "not_occupied"
@@ -377,8 +377,8 @@ class ResearchStartMixin:
         slots = self.research_slots(tag)
         try:
             self._load_tech_db(wait_s=5.0)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._res_start.fill_all_research_slots', _diag_e)
         # 2026-11-18/19: 占用状态严格以 slot_busy 为准，并纳入刚完成未清槽的 slot_done
         empty = [s["slot"] for s in slots if not s.get("slot_busy")]
         if any(s.get("slot_busy") and s.get("slot_done") for s in slots):

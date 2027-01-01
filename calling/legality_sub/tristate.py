@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from ._facade import leg_hook
+from session_state import make_facade_hook as _mk_facade_hook
+leg_hook = _mk_facade_hook(("legality", "calling.legality"))
 from .constants import KNOWN_PROBED_DLCS
 from .syntax import _parse_top_items, _split_top, _unquote
 

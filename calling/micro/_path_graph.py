@@ -66,14 +66,14 @@ def _allowed_tags(g):
     tags = set()
     try:
         tags.add(g.player().tag)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._path_graph._allowed_tags', _diag_e)
     try:
         for t in (g.faction_members() or {}).get("members") or []:
             if isinstance(t, str) and len(t) == 3:
                 tags.add(t)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('micro._path_graph._allowed_tags', _diag_e)
     return tags
 
 

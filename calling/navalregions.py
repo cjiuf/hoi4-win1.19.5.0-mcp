@@ -126,8 +126,8 @@ def build(force=False):
                 return cached
         except (safe_cache.UnsafePickleError, safe_cache.CacheIntegrityError):
             raise
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('navalregions.build', _diag_e)
     game = config.game_dir()
     regions = _parse_regions(game)
     names = _parse_names(game)

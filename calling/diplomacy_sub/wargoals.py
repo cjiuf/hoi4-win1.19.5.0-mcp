@@ -8,8 +8,8 @@ import sys
 import time
 
 import offsets as O
-from diplomacy_sub._facade import dip_hook
-
+from session_state import make_facade_hook as _mk_facade_hook
+dip_hook = _mk_facade_hook(("diplomacy", "calling.diplomacy"))
 CO_TAG_INDEX = 0x08     # CCountry 内的 CCountryTag 索引（GER=1, POL=10 ...）
 
 WARGOAL_NEEDS_STATES = (
@@ -88,8 +88,8 @@ def _ensure_tags_map(g):
     try:
         if hasattr(g, "_load_tags"):
             g._load_tags()
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('diplomacy_sub.wargoals._ensure_tags_map', _diag_e)
     tags = getattr(g, "_tags", None) or []
     id2tag = {}
     try:
@@ -276,8 +276,8 @@ def _collect_rtti_wargoal_hits(g, deep):
         for a in g.oi.deep_instances("CWarGoal"):
             if a not in hits:
                 hits.append(a)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('diplomacy_sub.wargoals._collect_rtti_wargoal_hits', _diag_e)
     return hits
 
 
@@ -303,8 +303,8 @@ def _append_rtti_wargoals(g, p, hits, seen, inv, resolve_tag, want_owner, valid_
             if valid_only and not rec["valid"]:
                 continue
             out.append(rec)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('diplomacy_sub.wargoals._append_rtti_wargoals', _diag_e)
 
 
 def wargoals(g, tag=None, deep=None, valid_only=False):

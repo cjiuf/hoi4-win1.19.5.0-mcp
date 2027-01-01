@@ -5,7 +5,8 @@ from __future__ import annotations
 import os
 import re
 
-from ._facade import leg_hook
+from session_state import make_facade_hook as _mk_facade_hook
+leg_hook = _mk_facade_hook(("legality", "calling.legality"))
 from .constants import GAME, LEADER_ROLES
 from .syntax import _scan_brace_end
 

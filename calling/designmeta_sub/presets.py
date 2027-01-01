@@ -9,7 +9,6 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 from . import estimator as EST
 from . import parser_chassis as PC
 from . import validator as VAL
-from ._facade import dm_hook
 
 _PRESETS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets.json")
 
@@ -26,7 +25,7 @@ PRESETS: Dict[str, Dict[str, Any]] = _load_presets()
 
 def list_presets() -> List[Dict[str, Any]]:
     """按预设名排序返回内置老手装备蓝图预设摘要列表。"""
-    presets_map = dm_hook("PRESETS", PRESETS)
+    presets_map = PRESETS
     return [
         {
             "preset": k,
@@ -106,7 +105,7 @@ def _is_module_pickable(
         return False
     if mcat and used_cat_counts.get(mcat, 0) >= cat_limit_map.get(mcat, 99):
         return False
-    unlock_fn = dm_hook("is_module_unlocked", VAL.is_module_unlocked)
+    unlock_fn = VAL.is_module_unlocked
     ok_u, _ = unlock_fn(mk, tech_set, db=db, known_active_modules=known_active_modules)
     return ok_u
 
@@ -254,7 +253,7 @@ def _trim_air_preset_weight(
     """当飞机设计总重量大于发动机推力时，按 ``trim_order`` 逐槽减重或卸除非必选模块。"""
     if cdef.get("domain") != "air":
         return
-    est_fn = dm_hook("estimate_design_stats", EST.estimate_design_stats)
+    est_fn = EST.estimate_design_stats
     stats_tmp, _ = est_fn(chosen_chassis, chosen_mods, {}, db=db)
     if stats_tmp.get("thrust", 0.0) >= stats_tmp.get("weight", 0.0):
         return
@@ -289,7 +288,7 @@ def _clamp_preset_upgrades(
     """按国家当前科技门槛将预设升级目标等级自适应夹紧。"""
     chosen_ups: Dict[str, int] = {}
     valid_ups = set(cdef.get("upgrades") or ())
-    max_lv_fn = dm_hook("max_allowed_upgrade_level", VAL.max_allowed_upgrade_level)
+    max_lv_fn = VAL.max_allowed_upgrade_level
     for uk, want_lv in (spec.get("upgrades") or {}).items():
         if valid_ups and uk not in valid_ups:
             continue
@@ -312,8 +311,8 @@ def resolve_preset(
     known_active_modules: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """将预设蓝图结合当前国家已研科技自适应降级裁剪为 100% 合法的可落盘设计。"""
-    db = db or dm_hook("load_design_db", PC.load_design_db)()
-    presets_map = dm_hook("PRESETS", PRESETS)
+    db = db or PC.load_design_db()
+    presets_map = PRESETS
     spec = presets_map.get(preset_name)
     if not spec:
         return {
@@ -344,7 +343,7 @@ def resolve_preset(
 
     parent_mods = (parent_modules_by_chassis or {}).get(chosen_chassis)
     parent_ups = (parent_upgrades_by_chassis or {}).get(chosen_chassis)
-    val = dm_hook("validate_design", VAL.validate_design)(
+    val = VAL.validate_design(
         chosen_chassis,
         chosen_mods,
         chosen_ups,

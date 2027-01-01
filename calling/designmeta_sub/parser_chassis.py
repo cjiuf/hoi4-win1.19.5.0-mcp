@@ -8,7 +8,6 @@ import os
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from . import parser_modules as PM
-from ._facade import dm_hook
 
 
 # ---------------------------------------------------------------------------
@@ -68,7 +67,7 @@ def _collect_chassis_subblocks(
     upgrades: List[str] = []
     limits: List[Dict[str, Any]] = []
     allowed_types: List[str] = []
-    parse_slots_fn = dm_hook("_parse_module_slots_block", _parse_module_slots_block)
+    parse_slots_fn = _parse_module_slots_block
 
     for sk, sblk in subblocks:
         if sk == "module_slots":
@@ -220,13 +219,13 @@ def _resolve_chassis_entry(
 
     st = _merge_chassis_base_chain(base_chain)
     ov = _overlay_current_chassis(cur, st)
-    domain = dm_hook("_infer_domain", PM._infer_domain)(key, f"{ov['iface']} {ov['eq_type']}", cur["file"])
+    domain = PM._infer_domain(key, f"{ov['iface']} {ov['eq_type']}", cur["file"])
     res = {
         "key": key, "archetype": arch or (key if cur["is_archetype"] else None), "parent": parent,
         "year": cur["year"], "is_archetype": bool(cur["is_archetype"]), "is_buildable": bool(cur["is_buildable"]),
         "type": ov["eq_type"], "type_override": ov["type_override"], "allowed_types": ov["allowed_types"],
         "interface_category": ov["iface"], "domain": domain,
-        "xp_branch": dm_hook("_domain_to_xp_branch", PM._domain_to_xp_branch)(domain),
+        "xp_branch": PM._domain_to_xp_branch(domain),
         "module_slots": ov["slots"],
         "default_modules": {k: v for k, v in st["defaults"].items() if v and v != "empty"},
         "module_count_limits": st["limits"], "upgrades": st["upgrades"],
@@ -415,22 +414,22 @@ def _save_db_cache(cache_path: str, db: Dict[str, Any]) -> None:
     try:
         import safe_cache
         safe_cache.save(cache_path, db, fmt="json")
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('designmeta_sub.parser_chassis._save_db_cache', _diag_e)
 
 
 def load_design_db(gdir: Optional[str] = None, force_rebuild: bool = False) -> Dict[str, Any]:
     """加载或构建离线装备设计器规则库（纯 JSON 本地缓存，0 注入）。"""
-    gd = gdir or dm_hook("game_dir", PM.game_dir)()
+    gd = gdir or PM.game_dir()
     if not gd or not os.path.isdir(gd):
         raise FileNotFoundError("无法定位 HOI4 游戏安装目录（可设置 HOI4_GAME_DIR）")
 
-    mem_db = dm_hook("_MEM_DB", PM._MEM_DB)
+    mem_db = PM._MEM_DB
     norm_gd = os.path.normcase(os.path.abspath(gd))
     if not force_rebuild and norm_gd in mem_db:
         return mem_db[norm_gd]
 
-    fp = dm_hook("_fingerprint_game_scripts", _fingerprint_game_scripts)(gd)
+    fp = _fingerprint_game_scripts(gd)
     cache_path = PM._SS.state_path("designmeta_v1.json")
     if not force_rebuild:
         cached = _try_load_cached_db(cache_path, fp)
@@ -438,14 +437,14 @@ def load_design_db(gdir: Optional[str] = None, force_rebuild: bool = False) -> D
             mem_db[norm_gd] = cached
             return cached
 
-    mod_to_techs, eq_to_techs, sp_modules = dm_hook("_parse_tech_and_sp_unlocks", PM._parse_tech_and_sp_unlocks)(gd)
+    mod_to_techs, eq_to_techs, sp_modules = PM._parse_tech_and_sp_unlocks(gd)
     db = {
         "schema": PM._CACHE_SCHEMA,
         "fingerprint": fp,
-        "modules": dm_hook("_parse_modules", PM._parse_modules)(gd, mod_to_techs, sp_modules),
-        "chassis": dm_hook("_parse_chassis", _parse_chassis)(gd, eq_to_techs),
-        "derived_archetypes": dm_hook("_parse_derived_archetypes", _parse_derived_archetypes)(gd),
-        "upgrades": dm_hook("_parse_upgrades", _parse_upgrades)(gd),
+        "modules": PM._parse_modules(gd, mod_to_techs, sp_modules),
+        "chassis": _parse_chassis(gd, eq_to_techs),
+        "derived_archetypes": _parse_derived_archetypes(gd),
+        "upgrades": _parse_upgrades(gd),
         "defines": {
             "add_xp": PM.DEFAULT_MODULE_ADD_XP, "replace_xp": PM.DEFAULT_MODULE_REPLACE_XP,
             "convert_xp": PM.DEFAULT_MODULE_CONVERT_XP, "remove_xp": PM.DEFAULT_MODULE_REMOVE_XP,

@@ -58,8 +58,8 @@ def _try_load_disk_cache():
             _CACHE["slot_buildings"] = set(d["slot_buildings"])
     except (safe_cache.UnsafePickleError, safe_cache.CacheIntegrityError):
         raise
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('statemeta._try_load_disk_cache', _diag_e)
 
 
 def _game_dir():
@@ -221,8 +221,8 @@ def state_meta(state_id, buildings=None, slots_bonus=None):
             v = loc.get(nk)
             if v:
                 resolved_nm = v
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('statemeta.state_meta', _diag_e)
         if resolved_nm == nk:
             # 兜底：若 loc.pkl 缺失（如旧缓存未覆盖带行尾注释的 STATE_152），从全量本地化表即时补查
             try:

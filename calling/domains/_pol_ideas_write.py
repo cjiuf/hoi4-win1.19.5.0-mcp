@@ -78,8 +78,8 @@ class PoliticsIdeasWriteMixin:
             return
         try:
             self.free(cmd_ptr)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._pol_ideas_write._free_cmd', _diag_e)
 
     def _replace_can_execute(self, old, new, tag=None):
         """Windows PE 下交由 replace_idea 内部 cmdwin 门禁核验。"""
@@ -364,8 +364,8 @@ class PoliticsIdeasWriteMixin:
                         "slot": row.get("slot"),
                         "error": "%s condition unmet: {%s}" % (bname, " ".join(blk.split())[:160]),
                     }
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._pol_ideas_write._check_advisor_script_gate', _diag_e)
         return None
 
     def _maybe_record_advisor_slot_full(self, row, token, slot, tag, cost, pp0):
@@ -385,8 +385,8 @@ class PoliticsIdeasWriteMixin:
                     return
             if not u_sf:
                 self._record_engine_slot_full(slot, tag=tag, active_fp=sl_act)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._pol_ideas_write._maybe_record_advisor_slot_full', _diag_e)
 
     def _build_hire_win32_result(self, row, token, slot, cost, pp0, can0, packed, r, cw):
         """读回 CanExecute 翻转与 PP 变化，拼装 Windows PE 聘用顾问结果字典。"""

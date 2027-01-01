@@ -6,7 +6,8 @@ import os
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from paradrop_sub._facade import psm_hook
+from session_state import make_facade_hook as _mk_facade_hook
+psm_hook = _mk_facade_hook(("paradrop_sm", "calling.paradrop_sm"))
 from paradrop_sub.coastal_checks import evaluate_coastal_readiness
 from paradrop_sub.paradrop_checks import (
     _infer_region_for_province,
@@ -104,8 +105,8 @@ def _lock_coastal_army_roles(
         locks["naval"] = _dr.set_army_role(g, nav_og_str, "manual", tag=me)
         if para_og_str:
             locks["paradrop"] = _dr.set_army_role(g, para_og_str, "manual", tag=me)
-    except Exception:
-        pass
+    except Exception as _diag_e:
+        import diag as _diag; _diag.warn('paradrop_sub.coastal_sm_core._lock_coastal_army_roles', _diag_e)
     if locks:
         out["army_role_locks"] = locks
 

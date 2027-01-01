@@ -78,8 +78,8 @@ class MilitaryArmiesMixin:
                     r["leader"] = gm.get("name") or gm.get("key")
                     if gm.get("key"):
                         r["leader_key"] = gm.get("key")
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('domains._ml_armies._backfill_order_group_leaders', _diag_e)
 
     @read_scoped("order_groups", key_fn=lambda self, tag=None: (self._rs_tag_key(tag),))
     def order_groups(self, tag=None):

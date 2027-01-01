@@ -232,3 +232,18 @@ def session_key(g=None):
 
 def snapshot():
     return SESSION.snapshot()
+
+
+def make_facade_hook(mod_names: tuple[str, ...]):
+    """构造轻量门面查找器，替代历史各子包中重复复制粘贴的 `_facade.py`。"""
+    import sys as _sys
+
+    def _hook(name: str, default):
+        for mod_name in mod_names:
+            mod = _sys.modules.get(mod_name)
+            val = getattr(mod, name, default) if mod is not None else default
+            if val is not default:
+                return val
+        return default
+
+    return _hook

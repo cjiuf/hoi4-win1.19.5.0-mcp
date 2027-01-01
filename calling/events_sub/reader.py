@@ -5,7 +5,8 @@ from __future__ import annotations
 import struct
 
 from . import constants as C
-from ._facade import ew_hook
+from session_state import make_facade_hook as _mk_facade_hook
+ew_hook = _mk_facade_hook(("events_win", "calling.events_win"))
 from .db import info
 
 
@@ -243,8 +244,8 @@ def find_windows(g, deep=False):
         try:
             if p.u64(hint) - p.base in C.WND_VTS:
                 hits.append(hint)
-        except Exception:
-            pass
+        except Exception as _diag_e:
+            import diag as _diag; _diag.warn('events_sub.reader.find_windows', _diag_e)
     zone = getattr(g, "_event_win_zone", None)
     if not hits and zone:
         try:
