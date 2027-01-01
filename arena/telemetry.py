@@ -226,17 +226,52 @@ class ArenaTelemetry:
         for row in new_rows:
             self._append_jsonl({"type": "execution", **row})
 
+    def record_human_cable(
+        self,
+        from_tag: str,
+        to_tag: str,
+        content: str,
+        *,
+        date: str = "",
+        date_raw: int = 0,
+    ) -> Dict[str, Any]:
+        """写入人类玩家/观战者通过悬浮窗或观战台发送的外交电报（支持 `ALL` 广播）。"""
+        sender = str(from_tag or "HUMAN").strip().upper() or "HUMAN"
+        target = str(to_tag or "").strip().upper()
+        body = str(content or "").strip()[:300]
+        if not target or not body:
+            raise ValueError("外交电报必须指定目标国家与非空正文")
+        with self._lock:
+            cable = {
+                "ts": round(time.time(), 2),
+                "date": date or self._meta.get("date", ""),
+                "date_raw": int(date_raw or self._meta.get("date_raw") or 0),
+                "from": sender,
+                "to": target,
+                "content": body,
+                "human": True,
+            }
+            self._diplomacy.append(cable)
+            if len(self._diplomacy) > self._max_events:
+                del self._diplomacy[: len(self._diplomacy) - self._max_events]
+        self._append_jsonl({"type": "diplomacy", **cable})
+        return cable
+
     def inbox_for(self, tag: str, *, limit: int = 8) -> List[Dict[str, Any]]:
-        """返回发给目标国家的最近秘密外交电报（不泄露无关第三国密电）。"""
+        """返回发给目标国家（含 `ALL` 广播）的最近秘密外交电报，不泄露无关第三国密电。"""
         norm = str(tag).strip().upper()
         with self._lock:
-            matched = [c for c in self._diplomacy if c.get("to") == norm]
+            matched = [
+                c for c in self._diplomacy
+                if c.get("to") in (norm, "ALL") and c.get("from") != norm
+            ]
             return list(matched[-max(1, int(limit)) :])
 
     def snapshot(self) -> Dict[str, Any]:
-        """返回供 Web/OBS 观战台渲染的完整只读 JSON 状态包。"""
+        """返回供 Web/OBS 观战台与桌面悬浮窗渲染的完整只读 JSON 状态包。"""
         with self._lock:
             return {
+                "source": "arena",
                 "match_id": self.match_id,
                 "mode": self.mode,
                 "uptime_s": round(time.time() - self._started_at, 1),

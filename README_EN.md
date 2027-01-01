@@ -91,6 +91,11 @@ claude mcp add hoi4 -e HOI4_TRANSPORT=auto -- python "D:\path\to\IronCouncil\cla
 
 # Or Full 236-tool mode
 claude mcp add hoi4 -e HOI4_TRANSPORT=auto -- python "D:\path\to\IronCouncil\clausewitz.py" serve
+
+# Optional: launch the transparent always-on-top in-game HUD overlay (or double-click start_overlay.bat)
+# Supports both Arena (127.0.0.1:18420) and single-player MCP (127.0.0.1:18421); Hotkeys: F9 hide/show, F10 click-through
+python clausewitz.py overlay --standalone
+python clausewitz.py serve --compact --overlay
 ```
 
 `HOI4_TRANSPORT` modes:

@@ -5,14 +5,20 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 from arena.spectator_ui import SPECTATOR_HTML
 from arena.telemetry import ArenaTelemetry
 
+ActionHandler = Callable[[Dict[str, Any]], Dict[str, Any]]
+_MAX_POST_BYTES = 16384
 
-def _make_handler(telemetry: ArenaTelemetry):
+
+def _make_handler(
+    telemetry: ArenaTelemetry,
+    action_handler: Optional[ActionHandler] = None,
+):
     class _SpectatorHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return None
@@ -25,6 +31,10 @@ def _make_handler(telemetry: ArenaTelemetry):
             self.end_headers()
             self.wfile.write(payload)
 
+        def _send_json(self, code: int, obj: Dict[str, Any]) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(code, "application/json; charset=utf-8", body)
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path or "/"
@@ -32,24 +42,60 @@ def _make_handler(telemetry: ArenaTelemetry):
                 self._send_bytes(200, "text/html; charset=utf-8", SPECTATOR_HTML.encode("utf-8"))
                 return
             if path == "/api/state":
-                body = json.dumps(telemetry.snapshot(), ensure_ascii=False).encode("utf-8")
-                self._send_bytes(200, "application/json; charset=utf-8", body)
+                self._send_json(200, telemetry.snapshot())
                 return
             if path == "/api/health":
                 snap = telemetry.snapshot()
-                body = json.dumps(
+                self._send_json(
+                    200,
                     {
                         "ok": True,
+                        "source": "arena",
                         "match_id": snap["match_id"],
                         "mode": snap["mode"],
                         "status": snap["meta"].get("status"),
                         "date": snap["meta"].get("date"),
+                        "interactive": action_handler is not None,
                     },
-                    ensure_ascii=False,
-                ).encode("utf-8")
-                self._send_bytes(200, "application/json; charset=utf-8", body)
+                )
                 return
-            self._send_bytes(404, "application/json; charset=utf-8", b'{"error":"not_found"}')
+            self._send_json(404, {"error": "not_found"})
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if (parsed.path or "/") != "/api/action":
+                self._send_json(404, {"error": "not_found"})
+                return
+            if action_handler is None:
+                self._send_json(501, {"ok": False, "error": "actions_not_enabled"})
+                return
+            try:
+                clen = int(self.headers.get("Content-Length", "0") or 0)
+            except ValueError:
+                self._send_json(400, {"ok": False, "error": "invalid_content_length"})
+                return
+            if clen <= 0 or clen > _MAX_POST_BYTES:
+                self._send_json(400, {"ok": False, "error": "invalid_payload_size"})
+                return
+            raw = self.rfile.read(clen)
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_json(400, {"ok": False, "error": f"invalid_json: {exc}"})
+                return
+            if not isinstance(payload, dict):
+                self._send_json(400, {"ok": False, "error": "payload_must_be_object"})
+                return
+            try:
+                res = action_handler(payload)
+            except ValueError as exc:
+                self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+            except RuntimeError as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+            code = 200 if res.get("ok", True) else 400
+            self._send_json(code, res)
 
     return _SpectatorHandler
 
@@ -63,10 +109,12 @@ class SpectatorWebServer:
         *,
         host: str = "127.0.0.1",
         port: int = 18420,
+        action_handler: Optional[ActionHandler] = None,
     ) -> None:
         self.telemetry = telemetry
         self.host = str(host)
         self.requested_port = int(port)
+        self._action_handler = action_handler
         self._httpd: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -89,7 +137,7 @@ class SpectatorWebServer:
     def start(self) -> str:
         if self._httpd is not None:
             return self.url
-        handler = _make_handler(self.telemetry)
+        handler = _make_handler(self.telemetry, action_handler=self._action_handler)
         self._httpd = ThreadingHTTPServer((self.host, self.requested_port), handler)
         self._httpd.daemon_threads = True
         self._thread = threading.Thread(

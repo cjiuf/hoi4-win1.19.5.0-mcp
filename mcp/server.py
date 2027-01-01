@@ -147,17 +147,7 @@ def rpc_error(i, c, m): return {"jsonrpc": "2.0", "id": i, "error": {"code": int
 
 
 # ---------------------------------------------------------------- watchdog
-# 2026-11-21 (P0-2): the whole server is ONE `for line in sys.stdin` loop, so a
-# tool that blocks (a 3.8 GB scan, an engine command that never returns, a stuck
-# injector) froze every later call: the client gave up at ~60 s and everything
-# after that was -32001 until the process was killed.  That is also how a
-# half-suspended hoi4.exe was left behind.
-#
-# Now every tools/call runs in a worker thread with a hard budget.  If it blows
-# the budget the caller gets a real answer instead of silence, and the NEXT call
-# is refused while the worker still touches game memory -- interleaving two
-# injector users is what corrupts the process, so "busy" must be an error, not a
-# queue.
+# 所有 tools/call 在工作线程限时执行；超时后拒绝并发访问内存，防止多路注入破坏进程。
 # CALL_TIMEOUT_S 与 _CALL 由 tools.common 统一导出并共享同一原位字典引用
 
 
@@ -186,13 +176,6 @@ def _run_with_timeout(fn, args, name):
     prev = _CALL.get("thread")
     if prev is not None and prev.is_alive():
         _el = _t.time() - _CALL.get("started", _t.time())
-        # 2026-11-21 (续测 P1-1): a timed-out call keeps running (a Python thread
-        # cannot be cancelled safely -- it is inside ctypes/numpy memory reads and
-        # killing it would leave the injector frozen mid-hijack).  So the honest
-        # answer is: say exactly which call is holding the game, how long it has
-        # been running, and that the only current way out is to let it finish or
-        # restart the server.  Long calls SHOULD be bounded at the source (see the
-        # probe budget in selectable_focuses and the air/enqueue paths).
         _hint = ("Wait for it, or restart the HOI4 MCP server process -- Python "
                  "cannot cancel an in-flight memory read thread.")
         if _el > 120:
@@ -205,6 +188,7 @@ def _run_with_timeout(fn, args, name):
                           % (_CALL.get("name"), _el, _hint))}
     box = {}
     cancel_ev = threading.Event()
+    t_start = _t.perf_counter()
 
     def _work():
         try:
@@ -219,9 +203,9 @@ def _run_with_timeout(fn, args, name):
     _CALL.update(thread=th, name=name, started=_t.time(), cancel=cancel_ev)
     th.start()
     th.join(CALL_TIMEOUT_S)
+    elapsed_ms = (_t.perf_counter() - t_start) * 1000.0
+    from mcp_server.runtime import record_mcp_tool_call as _rec_call
     if th.is_alive():
-        # 2026-11-22 (复测 5 P1 §3.2): 立刻置位取消事件通知长循环（如 hoi4_wait_for）中止，
-        # 并无条件通过零注入 1 字节直写暂停游戏，杜绝客户端收到 timeout 后后台白烧几十游戏日。
         cancel_ev.set()
         paused_now = _emergency_pause_game()
         th.join(1.5)
@@ -230,7 +214,9 @@ def _run_with_timeout(fn, args, name):
             if isinstance(out, dict):
                 out.setdefault("paused", paused_now)
                 out.setdefault("timed_out", True)
+            _rec_call(name, ok=False, elapsed_ms=elapsed_ms, result=out, error="timeout")
             return out
+        _rec_call(name, ok=False, elapsed_ms=elapsed_ms, error="timeout_running_in_background")
         return {"ok": False, "timeout": True, "ran_in_background": True,
                 "cancel_requested": True,
                 "paused": paused_now,
@@ -241,8 +227,12 @@ def _run_with_timeout(fn, args, name):
     if _CALL.get("thread") is th:
         _CALL.update(thread=None, name=None, started=0.0, cancel=None)
     if "err" in box:
+        _rec_call(name, ok=False, elapsed_ms=elapsed_ms, error=str(box["err"]))
         raise box["err"]
-    return box.get("out")
+    out = box.get("out")
+    ok_flag = bool(out.get("ok", True)) if isinstance(out, dict) else True
+    _rec_call(name, ok=ok_flag, elapsed_ms=elapsed_ms, result=out)
+    return out
 
 
 def handle(msg):
@@ -440,46 +430,44 @@ def _ensure_utf8_stdio():
 def main():
     global _MCP_PROFILE
     _ensure_utf8_stdio()
+    launch_overlay = False
     for arg in sys.argv[1:]:
         if arg in ("--compact", "--profile=compact"):
             _MCP_PROFILE = "compact"
         elif arg.startswith("--profile="):
             _MCP_PROFILE = arg.split("=", 1)[1].strip().lower()
+        elif arg == "--overlay":
+            launch_overlay = True
     _stderr("[profile] %s (%d tools exposed, strict=%s)" % (
         _MCP_PROFILE, len(_active_tools()), _COMPACT_STRICT if _MCP_PROFILE == "compact" else False
     ))
     _stderr("[watchdog] per-call budget %.0fs (P0-2)" % CALL_TIMEOUT_S)
-    # 2026-11-21: a background prewarm of the date address was tried here and
-    # REMOVED again -- it competed with the first real tool call for the same
-    # game memory and pushed hoi4_overview past the 50 s budget.  The cold-start
-    # cost is already gone: the repeated scanning was the bug (see the
-    # `_date_scan_at` gate in api.py), so one scan now fits comfortably inside
-    # the budget.
-    # 2026-11-16: the tactical tick needs an executor INSIDE this process.  The
-    # stack used to rely on hoi4_gateway.py's front_worker thread, which is not
-    # part of the running Windows stack -- so front_directives.json was written
-    # and never executed, and the army never moved.  `frontd.start()` spawns one
-    # daemon thread; a lock file keeps the other MCP server processes on this
-    # machine in standby.
     try:
         import frontd
         _st = frontd.start(game_factory=Game)
         _stderr("[frontd] %s" % (_st,))
     except Exception as _e:
         _stderr("[frontd] start failed: %r" % (_e,))
-    # 2026-11-23: 启动纯只读后台红点急刹守护线程（仅在游戏已连接且运行态轻扫，
-    # 命中新阻塞红点直写 1 字节 idler+0x6C1=1 停表，零引擎注入、不抢窗口焦点）。
+    def _is_call_busy():
+        th = _CALL.get("thread")
+        return bool(th is not None and th.is_alive())
     try:
-        from mcp_server.runtime import get_reddots
+        from mcp_server.runtime import get_reddots, start_mcp_telemetry
         _rd = get_reddots()
         if _rd.CONFIG.get("guard_enabled", True):
-            def _is_call_busy():
-                th = _CALL.get("thread")
-                return bool(th is not None and th.is_alive())
             _rd.start_guard(lambda: _g, busy_check=_is_call_busy)
             _stderr("[reddots] guard started (poll=%.1fs)" % _rd.CONFIG.get("guard_poll_seconds", 1.5))
+        _turl = start_mcp_telemetry(
+            lambda: _g,
+            busy_check=_is_call_busy,
+            call_info_getter=lambda: (_CALL.get("name"), max(0.0, __import__("time").time() - (_CALL.get("started") or 0.0))),
+            profile=_MCP_PROFILE,
+            launch_overlay=launch_overlay,
+        )
+        if _turl:
+            _stderr("[overlay-telemetry] %s" % _turl)
     except Exception as _e:
-        _stderr("[reddots] guard start failed: %r" % (_e,))
+        _stderr("[reddots/telemetry] start failed: %r" % (_e,))
     for line in sys.stdin:
         line = line.strip()
         if not line:

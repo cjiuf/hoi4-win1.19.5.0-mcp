@@ -2,6 +2,7 @@
 """L3 多国竞技场对局编排器（统一驱动 2–6 大国异构模型锁步观海 & 人类实时对抗）。"""
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -10,6 +11,7 @@ from arena.clocks import LockstepDriver, PauseController, RealtimeAsyncDriver
 from arena.providers import HttpPostFn, ModelSpec, build_llm_brain
 from arena.telemetry import ArenaTelemetry
 from autopilot.fast_executor import FastIntentExecutor
+from autopilot.intent import make_intent
 from engine_abi.transport import MINISTER_ALL
 from game_model.country_snapshot import collect_multi_country_snapshot
 from game_model.fog import FogPolicy
@@ -83,6 +85,7 @@ class ArenaMatchRunner:
         self.bridge = bridge_client
         self.profile = profile
         self.config = config
+        self._ctrl_lock = threading.Lock()
         self.telemetry = telemetry or ArenaTelemetry(
             match_id=config.match_id,
             mode=config.mode,
@@ -227,6 +230,48 @@ class ArenaMatchRunner:
             paused=False,
         )
         return rep
+
+    def handle_control_action(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """处理来自悬浮窗或本地观战台的安全交互控制请求。"""
+        act = str(payload.get("action") or "").strip().lower()
+        if act in ("toggle_pause", "set_pause"):
+            with self._ctrl_lock:
+                pctrl = self.driver.pause_ctrl
+                cur = bool(pctrl.is_paused())
+                want = (not cur) if act == "toggle_pause" else bool(payload.get("paused"))
+                pctrl.set_paused(want)
+                self.telemetry.update_status(paused=want)
+                return {"ok": True, "action": act, "paused": want}
+        if act == "set_speed":
+            try:
+                spd = int(payload.get("speed"))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("speed 必须为 1..5 的整数") from exc
+            if spd < 1 or spd > 5:
+                raise ValueError("speed 必须在 1..5 之间")
+            if self.bridge is None and not self.config.dry_run:
+                return {"ok": False, "action": act, "error": "bridge_unavailable"}
+            with self._ctrl_lock:
+                tag = self.agents[0].tag if self.agents else "GER"
+                res = self.executor.execute_one(make_intent(tag, "set_game_speed", {"speed": spd}))
+                return {"ok": True, "action": act, "speed": spd, "result": res}
+        if act == "send_cable":
+            default_from = (
+                self.config.observer_tags[0]
+                if self.config.observer_tags
+                else "HUMAN"
+            )
+            cable = self.telemetry.record_human_cable(
+                str(payload.get("from") or default_from),
+                str(payload.get("to") or ""),
+                str(payload.get("content") or ""),
+            )
+            return {"ok": True, "action": act, "cable": cable}
+        if act == "refresh":
+            with self._ctrl_lock:
+                world = self.sync_world_telemetry(realtime_safe=(self.config.mode == "realtime"))
+                return {"ok": True, "action": act, "date": world.get("date")}
+        raise ValueError(f"不支持的控制动作: {act!r}")
 
     def cleanup(self) -> Dict[str, Any]:
         self.telemetry.update_status(status="stopped")

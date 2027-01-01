@@ -173,6 +173,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--duration", type=float, default=0.0, help="realtime 持续秒数（0 表示持续运行直至 Ctrl+C）")
     ap.add_argument("--host-speed", type=int, default=0, help="开局由宿主设定的 UI 游戏速度 1..5（0 表示保持现状）")
     ap.add_argument("--web-port", type=int, default=18420, help="本地 Web/OBS 观战台端口（0 随机，-1 关闭）")
+    ap.add_argument("--overlay", action="store_true", help="启动进程外 Win32 透明置顶游戏内悬浮窗 HUD")
     ap.add_argument("--log-jsonl", default="", help="可选：保存全过程遥测 JSONL 文件路径")
     ap.add_argument("--max-tokens", type=int, default=2048, help="大模型最大输出 token 数（默认 2048）")
     ap.add_argument("--fallback-heuristic", action="store_true", help="模型调用失败时自动降级启发式大脑")
@@ -224,6 +225,43 @@ def _print_turn_summary(rep: Dict[str, Any]) -> None:
                 print(f"    -> 密电 {dm.get('to')}: {dm.get('content')}", flush=True)
         else:
             print(f"  [{tag}] 思考失败: {tr.get('error')}", flush=True)
+
+
+def _start_spectator_and_overlay(
+    runner: ArenaMatchRunner, args: argparse.Namespace
+) -> tuple[Optional[SpectatorWebServer], Any]:
+    if int(args.web_port) < 0:
+        return None, None
+    web = SpectatorWebServer(
+        runner.telemetry,
+        host="127.0.0.1",
+        port=int(args.web_port),
+        action_handler=runner.handle_control_action,
+    )
+    url = web.start()
+    print(f"[ARENA] 观战台已启动: {url} (OBS 叠加层: {web.obs_url})", flush=True)
+    overlay_proc = None
+    if getattr(args, "overlay", False):
+        from mcp_server.overlay.launcher import spawn_overlay_process
+        overlay_proc = spawn_overlay_process(mode="arena", arena_url=url)
+        print(f"[ARENA] 游戏内悬浮窗已拉起 (pid={overlay_proc.pid})", flush=True)
+    return web, overlay_proc
+
+
+def _run_arena_loop(runner: ArenaMatchRunner, args: argparse.Namespace) -> None:
+    if args.mode == "lockstep":
+        runner.run_lockstep_campaign(
+            turns=max(1, int(args.turns)),
+            step_days=max(1, int(args.step_days)),
+            on_turn=_print_turn_summary,
+        )
+        return
+    print("[ARENA] 人类不暂停实时对抗已就绪（按 Ctrl+C 安全退出并归还原版 AI）...", flush=True)
+    runner.driver.arm_ai_masks()
+    deadline = (time.monotonic() + float(args.duration)) if float(args.duration) > 0 else None
+    while deadline is None or time.monotonic() < deadline:
+        runner.step_realtime_once()
+        time.sleep(0.25)
 
 
 def run_arena_cli(
@@ -279,6 +317,7 @@ def run_arena_cli(
     )
 
     web: Optional[SpectatorWebServer] = None
+    overlay_proc: Any = None
     runner: Optional[ArenaMatchRunner] = None
     with game:
         try:
@@ -299,25 +338,11 @@ def run_arena_cli(
                 runner.executor.execute_one(make_intent(slots[0].tag, "set_game_speed", {"speed": int(args.host_speed)}))
             runner.sync_world_telemetry(realtime_safe=(args.mode == "realtime"))
 
-            if int(args.web_port) >= 0:
-                web = SpectatorWebServer(runner.telemetry, host="127.0.0.1", port=int(args.web_port))
-                url = web.start()
-                print(f"[ARENA] 观战台已启动: {url} (OBS 叠加层: {web.obs_url})", flush=True)
-
-            if args.mode == "lockstep":
-                runner.run_lockstep_campaign(
-                    turns=max(1, int(args.turns)),
-                    step_days=max(1, int(args.step_days)),
-                    on_turn=_print_turn_summary,
-                )
-            else:
-                print("[ARENA] 人类不暂停实时对抗已就绪（按 Ctrl+C 安全退出并归还原版 AI）...", flush=True)
-                runner.driver.arm_ai_masks()
-                deadline = (time.monotonic() + float(args.duration)) if float(args.duration) > 0 else None
-                while deadline is None or time.monotonic() < deadline:
-                    runner.step_realtime_once()
-                    time.sleep(0.25)
+            web, overlay_proc = _start_spectator_and_overlay(runner, args)
+            _run_arena_loop(runner, args)
         finally:
+            if overlay_proc is not None and overlay_proc.poll() is None:
+                overlay_proc.terminate()
             if web is not None:
                 web.stop()
             if runner is not None and bridge is not None:

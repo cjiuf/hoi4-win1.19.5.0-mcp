@@ -49,7 +49,7 @@
   - **严格单机双时钟驱动**：同一套底座同时支持 **AI vs AI 锁步观海竞技场（`LockstepDriver`）** 与 **人类不暂停实时对抗 LLM 敌国（`RealtimeAsyncDriver`，绝不替人类停表、硬拦截误静音玩家国）**；
   - **进程内极简 2-Hook（`native/hoi4_bridge/`）**：H1 在 `CSession::Update` 帧边界原子执行微批命令（兼容 `observe` 旁观者模式，实时检测联机 Fail-Closed）；H3 按「国家 × 4 大部长」无锁静音原版 AI（保留和谈自动流转）；
   - **公平战争迷雾 + 0-Token 持久策略**：`IntelVisibilityFilter` 按情报渗透度裁剪他国视野；L2 快脑内置 **溢出军工/船坞 3 层自动分配** 与 **空科研槽 3 层自动续研**；
-  - **异构大模型 + 秘密外交 + Web/OBS 观战台**：纯标准库直连 OpenAI 兼容 / Anthropic / Gemini / 本地网关，支持 2–6 大国挂载不同模型并互发秘密外交电报，内置零 CDN 本地 Web 与 `?obs=1` 透明 OBS 叠加层。
+  - **异构大模型 + 秘密外交 + Web/OBS 观战台 + 游戏内透明置顶悬浮窗**：纯标准库直连 OpenAI 兼容 / Anthropic / Gemini / 本地网关，支持 2–6 大国挂载不同模型并互发秘密外交电报，内置零 CDN 本地 Web 与 `?obs=1` 透明 OBS 叠加层，以及统一支持 Arena & 单人 MCP 的进程外 Win32 透明悬浮窗（`start_overlay.bat` / `clausewitz.py overlay`）。
   - **实机花絮**：[docs/ARENA_STRESS_REPORT.md](docs/ARENA_STRESS_REPORT.md) —— 基于提交 `46e9209` 的一次压测，记录了多模型间外交密电与博弈实录。
 - **跨版本 100% 活跃 RVA 自动重算**：Rust 离线工具 `native/hoi4_recalc` 结合 `engine_abi/spec/abi_spec.json`，在 **~325 ms** 内自动求解 **788 项跨版本符号**（100 项静态锚点 + 406 项命令含无参 `factory` + 66 项多态外交动作 + 83 项序列化字段 + 24 项活体 RTTI 探测，实机 `118/118 EXACT`），并由离线门禁锁死 100% 活跃 PE RVA 覆盖率。
 
@@ -191,7 +191,23 @@ python clausewitz.py arena --mode lockstep --countries GER,SOV,USA,JAP --provide
 
 > 支持混合多协议写法：`TAG`（沿用默认模型）、`TAG:model_id`（自定义模型）与 `TAG@provider:model_id`（如 `SOV@anthropic:claude-4-sonnet`）。
 
-### 6) 使用建议
+### 6) 游戏内透明置顶悬浮窗（统一支持 Arena & 单人 MCP）
+
+直接双击仓库根目录的 `start_overlay.bat`，或在命令行拉起（自动探测 Arena `127.0.0.1:18420` 与单人 MCP `127.0.0.1:18421`）：
+
+```powershell
+# 独立启动悬浮窗（--standalone 允许未开游戏时预览）
+python clausewitz.py overlay --standalone
+
+# 启动 Arena 或单人 MCP 时自动伴随拉起悬浮窗
+python clausewitz.py arena --mode realtime --countries SOV --observer GER --overlay
+python clausewitz.py serve --compact --overlay
+```
+
+- **默认热键**：`F9` 显示/隐藏悬浮窗，`F10` 切换鼠标穿透锁定（锁定态下点击直接穿透至游戏画面）。
+- **交互控制**：支持暂停/继续、1–5 档调速、Arena 人机外交密电直发、单人 MCP 实时红点与工具调用流查看。
+
+### 7) 使用建议
 
 1. **避免最小化游戏窗口**：HOI4 窗口最小化会冻结引擎模拟时钟；非最小化的失焦后台窗口默认已完全放行（尤其在 `HOI4_TRANSPORT=auto|dll` 下 0 挂起线程、可放心后台运行）。
 2. **读档后清理空订单**：读档后、解暂停前可执行 `hoi4_purge_orders`，清理历史遗留的 0 师空订单（防 `0xB2E62E` 崩溃）。
@@ -203,13 +219,13 @@ python clausewitz.py arena --mode lockstep --countries GER,SOV,USA,JAP --provide
 
 | 路径 | 说明 |
 |---|---|
-| `clausewitz.py` | 统一入口：`serve`（`--compact`）、`arena`（多国博弈与实时对抗一键启动）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
+| `clausewitz.py` | 统一入口：`serve`（`--compact` / `--overlay`）、`arena`（`--overlay` 多国博弈与实时对抗一键启动）、`overlay`（游戏内透明悬浮窗）、`doctor`、`status`、`brief`、`tools`、`tables`、`shell` |
 | `engine_abi/` | L0 声明式 ABI：`spec/abi_spec.json`（788 项跨版本符号规则，100% 活跃 PE RVA 自动重算）、`defaults_1.19.5.0.json`、版本门禁、能力域熔断、`CommandPipeline`/`CommandRunner` 与 `transport/`（单帧微批编译、`DllBridgeCommandBackend`、`AdaptiveTransportBackend`） |
 | `game_model/` | L1 领域服务与 `@operation` 统一注册表：覆盖 MIO、占领法、海军、特别工程、演习、子学说、后勤、战术、空军联队微操、高级外交、远征军、租借法案与国际军火市场，以及多国只读快照与战争迷雾 |
 | `calling/` | L1 历史存量核心内存读写与游戏对象模型（内部严格执行 `C-L0 → C-L1 → C-L2` 单向子层，按主题归入子包） |
 | `autopilot/` | L2 自动驾驶：`reddots/` 红点提醒、`turnloop/` 等待循环、`orders/` Standing Orders、`intent.py` 耐过期战略意图黑板、`standing_policies.py` 与 `fast_executor.py` 0-Token 快脑落令器 |
 | `arena/` | L3 多国博弈竞技场：`agent.py`（一国一主 + H3 静音）、`clocks.py`（`LockstepDriver` / `RealtimeAsyncDriver`）、`providers.py`、`telemetry.py`、`match.py`、`spectator_web.py` / `spectator_ui.py` 与 `cli.py` |
-| `mcp_server/` | L3 运行时桥接（`runtime.py` 含 `get_transport_status()`）与 Compact 5 工具回合引擎（`compact/`：147 动作 / 32 深查） |
+| `mcp_server/` | L3 运行时桥接（`runtime.py`）、Compact 5 工具回合引擎（`compact/`：147 动作 / 32 深查）与进程外 Win32 透明置顶悬浮窗（`overlay/`） |
 | `mcp/` | L4 零依赖 stdio MCP 服务端 `server.py` + `tools/` 按域拆分的 251 工具（236 公开 + 15 隐藏 debug）与客户端配置模板 |
 | `native/` | 3 个 Rust 原生 crate：`hoi4_fastmem`（多核扫描）、`hoi4_recalc` v2（跨版本 PE 偏移重算，118/118 实机对账）与 `hoi4_bridge`（极简 2-Hook 进程内单帧微批 & AI 静音 DLL） |
 | `research/` | PE `1.19.5.0` 反汇编参考笔记 `WINDOWS_1.19.5.md`、离线反汇编工具链与回归测试 |

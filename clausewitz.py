@@ -8,6 +8,7 @@
     python3 clausewitz.py tables       regenerate calling/tables/*.txt
     python3 clausewitz.py shell        a Python shell with the calling layer loaded
     python3 clausewitz.py arena ...    launch multi-country LLM arena / realtime duel + Web/OBS spectator
+    python3 clausewitz.py overlay ...  launch transparent in-game HUD overlay (Arena & MCP)
 
 Use `serve` when adding this to an MCP client; example configurations live in
 mcp/config/.
@@ -32,6 +33,8 @@ def cmd_serve(args):
     argv_srv = [server_py]
     if getattr(args, "compact", False):
         argv_srv.append("--profile=compact")
+    if getattr(args, "overlay", False):
+        argv_srv.append("--overlay")
     if sys.platform == "win32":
         if MCP not in sys.path:
             sys.path.insert(0, MCP)
@@ -178,8 +181,15 @@ def cmd_arena(args, extra_argv=()):
     return run_arena_cli(list(extra_argv))
 
 
+def cmd_overlay(args, extra_argv=()):
+    from mcp_server.overlay.launcher import run_overlay_cli
+
+    return run_overlay_cli(list(extra_argv))
+
+
 COMMANDS = {"serve": cmd_serve, "brief": cmd_brief, "doctor": cmd_doctor, "status": cmd_status,
-            "tools": cmd_tools, "tables": cmd_tables, "shell": cmd_shell, "arena": cmd_arena}
+            "tools": cmd_tools, "tables": cmd_tables, "shell": cmd_shell,
+            "arena": cmd_arena, "overlay": cmd_overlay}
 
 
 def main():
@@ -188,11 +198,18 @@ def main():
             sys.exit(cmd_arena(None, sys.argv[2:]) or 0)
         except KeyboardInterrupt:
             sys.exit(130)
+    if len(sys.argv) >= 2 and sys.argv[1] == "overlay":
+        try:
+            sys.exit(cmd_overlay(None, sys.argv[2:]) or 0)
+        except KeyboardInterrupt:
+            sys.exit(130)
     ap = argparse.ArgumentParser(prog="clausewitz", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", nargs="?", default="doctor", choices=sorted(COMMANDS))
     ap.add_argument("--compact", action="store_true",
                     help="仅用于 serve：启用 compact 档位（暴露 5 个高层聚合工具，Schema ~1.5k tokens）")
+    ap.add_argument("--overlay", action="store_true",
+                    help="仅用于 serve：随单人 MCP 同步拉起游戏内透明置顶悬浮窗")
     args = ap.parse_args()
     try:
         sys.exit(COMMANDS[args.command](args) or 0)
